@@ -80,4 +80,46 @@ class QuickActionTileBadgesTest {
         val own = carLock.copy(widget = QuickActionWidgetItem(power = false, badge = badge("99")))
         assertEquals(mapOf(own.key to "99 %"), texts(listOf(own), listOf(climate, own)))
     }
+
+    // A symbol without a value (Synology's shield, Proxmox's server) on one action of a device.
+    private val shield = "M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6z"
+    private val nas = QuickActionItem(
+        "gatecontrol-synology", "Synology", "nas:1:status", "Status", deviceId = "nas:1", deviceTitle = "NAS",
+        widget = QuickActionWidgetItem(badge = QuickActionReadingItem("badge", "Sicherheit", icon = shield, state = "good")),
+    )
+    private val nasBackup = QuickActionItem("gatecontrol-synology", "Synology", "nas:1:backup", "Sicherung starten", deviceId = "nas:1", deviceTitle = "NAS")
+    private val nasReboot = QuickActionItem("gatecontrol-synology", "Synology", "nas:1:reboot", "Neu starten", deviceId = "nas:1", deviceTitle = "NAS")
+
+    @Test
+    fun `a badge without a value is not passed on to the device's other buttons`() {
+        val all = actions + nas + nasBackup + nasReboot
+        val b = QuickActionTileBadges.of(listOf(nasBackup, nasReboot), all)
+        assertTrue(b.isEmpty(), "got $b")
+        // neither without the server's list
+        assertTrue(QuickActionTileBadges.of(listOf(nasBackup, nas), emptyList()).keys == setOf(nas.key))
+    }
+
+    @Test
+    fun `a badge without a value stays on its own button, wherever it stands - as before`() {
+        val all = actions + nas + nasBackup + nasReboot
+        val b = QuickActionTileBadges.of(listOf(nasBackup, nasReboot, nas), all)
+        assertEquals(setOf(nas.key), b.keys)
+        assertEquals(null, b[nas.key]?.text)
+        assertEquals("Sicherheit", b[nas.key]?.description)
+        assertEquals(setOf(nas.key), QuickActionTileBadges.of(listOf(nas, nasBackup), all).keys)
+    }
+
+    @Test
+    fun `a badge with a value is passed on, to the device's first button`() {
+        assertEquals(mapOf(carLock.key to "31 %"), texts(listOf(carLock, climate)))
+        assertEquals(mapOf(open.key to "40 %"), texts(listOf(heater, open, lockSwitch)))
+    }
+
+    @Test
+    fun `a device's value badge passes on, while a symbol badge of the same device stays put`() {
+        val car = climate.copy(deviceId = "nas:1", plugin = nas.plugin)
+        val all = listOf(nas, car, nasBackup)
+        val b = QuickActionTileBadges.of(listOf(nasBackup, nas, car), all)
+        assertEquals(mapOf(nasBackup.key to "31 %", nas.key to null), b.mapValues { it.value.text })
+    }
 }
