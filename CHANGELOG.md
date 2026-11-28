@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.168.1] - 2026-11-28
+
+### Fixes
+- fünf Schnellaktionen pro Zeile, Beschriftung ohne Silbentrennung (#323)
+
+---
+
 ## [1.168.0] - 2026-11-28
 
 ### Features
