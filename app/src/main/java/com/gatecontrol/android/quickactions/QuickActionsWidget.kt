@@ -67,7 +67,8 @@ class QuickActionsWidget : GlanceAppWidget() {
             .quickActionRepository()
         provideContent {
             val pins by repository.pins.collectAsState()
-            Content(pins)
+            val actions by repository.actions.collectAsState()
+            Content(pins, actions)
         }
     }
 
@@ -87,12 +88,14 @@ class QuickActionsWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun Content(pins: List<QuickActionItem>) {
+    private fun Content(pins: List<QuickActionItem>, actions: List<QuickActionItem>) {
         val context = LocalContext.current
         val size = LocalSize.current
         val perRow = (size.width.value / (BUTTON_WIDTH.value + 8f)).toInt().coerceIn(1, 4)
         val rows = (size.height.value / (ROW_HEIGHT.value + 4f)).toInt().coerceAtLeast(1)
         val shown = pins.take(perRow * rows)
+        // A device's badge (e.g. a lock's battery) on its first button only, like on the start tab.
+        val badges = QuickActionTileBadges.of(shown, actions)
         val openApp = actionStartActivity(
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
@@ -121,7 +124,7 @@ class QuickActionsWidget : GlanceAppWidget() {
                 Row(modifier = GlanceModifier.fillMaxWidth()) {
                     row.forEachIndexed { j, item ->
                         if (j > 0) Spacer(GlanceModifier.width(6.dp))
-                        ActionButton(context, item, GlanceModifier.defaultWeight())
+                        ActionButton(context, item, badges[item.key], GlanceModifier.defaultWeight())
                     }
                 }
             }
@@ -129,7 +132,7 @@ class QuickActionsWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun ActionButton(context: Context, item: QuickActionItem, modifier: GlanceModifier) {
+    private fun ActionButton(context: Context, item: QuickActionItem, badge: QuickActionBadgeView?, modifier: GlanceModifier) {
         // The action's own icon (SVG path from the server) drawn into a bitmap
         // in white and tinted here; the bolt when it has none.
         val iconPx = (ICON_SIZE.value * context.resources.displayMetrics.density).toInt()
@@ -162,7 +165,6 @@ class QuickActionsWidget : GlanceAppWidget() {
                     else -> item.subtitle ?: item.pluginName
                 }
                 val lineStyle = TextStyle(color = if (item.isOn) accent else muted, fontSize = 11.sp)
-                val badge = QuickActionBadgeView.of(item)
                 if (badge == null) {
                     Text(line, style = lineStyle, maxLines = 1)
                 } else {

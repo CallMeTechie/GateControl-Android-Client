@@ -68,6 +68,7 @@ import com.gatecontrol.android.quickactions.QuickActionDevices
 import com.gatecontrol.android.quickactions.QuickActionIcons
 import com.gatecontrol.android.quickactions.QuickActionItem
 import com.gatecontrol.android.quickactions.QuickActionLongPress
+import com.gatecontrol.android.quickactions.QuickActionTileBadges
 import com.gatecontrol.android.quickactions.QuickActionsLoad
 import com.gatecontrol.android.quickactions.StartWidgetPin
 import com.gatecontrol.android.ui.components.GcBanner
@@ -383,6 +384,9 @@ fun StartTiles(
         )
         is QuickActionsRow.Tiles -> if (row.items.isNotEmpty() || contactsHere) {
             val byKey = row.items.associateBy { it.key }
+            // A device's badge (a lock's battery, a car's charge level) on its first button in the arranged order only.
+            val tileItems = tileEntries.mapNotNull { (it as? StartEntry.Tile)?.let { t -> byKey[t.action] } }
+            val badges = QuickActionTileBadges.of(tileItems, actions)
             // Only what is shown takes a place in the rows (a pin the server no longer has, a contact gone).
             val cells: List<@Composable (Dp) -> Unit> = tileEntries.mapNotNull { entry ->
                 when (entry) {
@@ -394,6 +398,7 @@ fun StartTiles(
                                 item = item,
                                 width = w,
                                 running = running == item.key,
+                                badge = badges[item.key],
                                 onClick = { viewModel.ask(item) },
                                 onLongPress = door ?: { viewModel.openSheet(PinSheetRequest(item.deviceKey, widget = false, action = item.key, page = page)) },
                                 longPressLabel = if (door != null) stringResource(R.string.door_open_screen) else settingsLabel,
@@ -570,7 +575,9 @@ internal fun toneColors(tone: String?): Pair<Color, Color>? {
 /**
  * One pinned action: icon tile and its title below; [width] of the column.
  * A switch is filled while on — or, with its own look, tinted in the
- * state's tone with the state's icon; progress while it runs.
+ * state's tone with the state's icon; progress while it runs. [badge]: its
+ * device's badge in the corner (on the device's first button only, see
+ * [QuickActionTileBadges]).
  */
 @Composable
 internal fun QuickActionTile(
@@ -580,6 +587,7 @@ internal fun QuickActionTile(
     onClick: () -> Unit,
     onLongPress: (() -> Unit)?,
     longPressLabel: String? = null,
+    badge: QuickActionBadgeView? = QuickActionBadgeView.of(item),
 ) {
     val extra = GateControlTheme.extraColors
     val scheme = MaterialTheme.colorScheme
@@ -626,7 +634,11 @@ internal fun QuickActionTile(
             } else {
                 Icon(icon, contentDescription = null, tint = glyph, modifier = Modifier.size(28.dp))
             }
-            QuickActionBadgeView.of(item)?.let { TileBadge(it, Modifier.align(Alignment.TopEnd).padding(3.dp)) }
+            badge?.let {
+                // In the tile's own colour; a low battery (warn / crit) in its state's colour, except on a filled switch.
+                val tint = if (it.tone == "warn" || it.tone == "crit") (if (on && toned == null) glyph else stateColors(it.tone).first) else glyph
+                TileBadge(it, tint, Modifier.align(Alignment.TopEnd).padding(horizontal = 5.dp, vertical = 4.dp))
+            }
         }
         // Two lines, broken only between words; the size steps down until each
         // word fits whole: „Haustür öffnen“, „Aufgesperrt“ fit a fifth of a row.
@@ -636,20 +648,15 @@ internal fun QuickActionTile(
 
 /**
  * The widget's badge on a start-tab button (core 1.175+, e.g. a car's
- * battery): a small battery-like icon in the state's colour and the value
- * („78 %“) in the button's top right corner, on a light backing so it reads
- * on a filled switch as well.
+ * battery): a small battery-like icon and the value („78 %“) in the
+ * button's top right corner, without a backing, in [tint] — the tile's own
+ * colour, so it reads on every tone in light and dark.
  */
 @Composable
-internal fun TileBadge(badge: QuickActionBadgeView, modifier: Modifier = Modifier) {
-    val extra = GateControlTheme.extraColors
+internal fun TileBadge(badge: QuickActionBadgeView, tint: Color, modifier: Modifier = Modifier) {
     val glyph = remember(badge.icon) { QuickActionIcons.vectorOrNull(badge.icon) } ?: return
-    val tint = if (badge.tone != null) stateColors(badge.tone).first else extra.muted
     Row(
         modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
-            .padding(horizontal = 3.dp, vertical = 1.dp)
             .semantics { contentDescription = badge.description }
             .testTag(TILE_BADGE_TAG),
         verticalAlignment = Alignment.CenterVertically,
