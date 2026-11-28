@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.169.0] - 2026-11-28
+
+### Features
+- Akku-Abzeichen ohne Hintergrund, einmal je Gerät auf der ersten Kachel (#324)
+
+---
+
 ## [1.168.1] - 2026-11-28
 
 ### Fixes
