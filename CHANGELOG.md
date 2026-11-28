@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.169.1] - 2026-11-28
+
+### Fixes
+- Abzeichen ohne Wert nicht auf andere Kacheln des Geräts übertragen (#325)
+
+---
+
 ## [1.169.0] - 2026-11-28
 
 ### Features
