@@ -14,7 +14,13 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -26,6 +32,7 @@ import com.gatecontrol.android.quickactions.QuickActionItem
 import com.gatecontrol.android.quickactions.QuickActionLookItem
 import com.gatecontrol.android.quickactions.QuickActionLookStateItem
 import com.gatecontrol.android.quickactions.QuickActionReadingItem
+import com.gatecontrol.android.quickactions.QuickActionTileBadges
 import com.gatecontrol.android.quickactions.QuickActionWidgetItem
 import com.gatecontrol.android.ui.theme.GateControlTheme
 import org.junit.Assert.assertEquals
@@ -44,7 +51,9 @@ import kotlin.math.abs
  * The start tab's pinned buttons: five in one row on a normal (412 dp) and a
  * narrow (360 dp) phone — smaller, not wrapped — more on a tablet; titles
  * broken only between words („Haustür / öffnen“, „Aufgesperrt“ whole), the
- * battery badge inside the smaller tile. Screenshots with START_TILES_SHOTS=<dir>.
+ * battery badge inside the smaller tile — without a backing, on the device's
+ * first button only (the lock's on „Haustür öffnen“, the car's charge level
+ * on „Verriegelt“). Screenshots with START_TILES_SHOTS=<dir>.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -85,18 +94,65 @@ class StartTileRowsUiTest {
         ),
         verbOn = "Zusperren", verbOff = "Aufsperren",
     )
+    /** The car's climate action carries its widget with the charge level (not pinned here). */
+    private val climate = QuickActionItem(
+        plugin = "gatecontrol-skoda", pluginName = "Fahrzeuge", id = "climate:1", title = "Klimatisierung", toggle = true, state = "off",
+        deviceId = "car:1", deviceTitle = "Familienauto",
+        widget = QuickActionWidgetItem(
+            power = false,
+            badge = QuickActionReadingItem("badge", "Ladestand", value = "31", unit = "%", icon = "M2 7h16v10H2zM21 10v4M6 10v4", state = "good"),
+        ),
+    )
     private val phoneTiles = listOf(open, home, heater, car, unlocked)
+    private val serverActions = listOf(climate, car, open, unlocked, home, heater)
 
     private fun show(items: List<QuickActionItem>, dark: Boolean = false) = rule.setContent {
         GateControlTheme(darkTheme = dark) {
-            // As on Start: the screen's width less 16 dp on either side.
+            // As on Start: the screen's width less 16 dp on either side; badges per device as StartTiles picks them.
+            val badges = QuickActionTileBadges.of(items, serverActions)
             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).testTag("shot")) {
                 StartTileRows(
-                    items.map { item -> @Composable { w: Dp -> QuickActionTile(item = item, width = w, running = false, onClick = {}, onLongPress = null) } },
+                    items.map { item ->
+                        @Composable { w: Dp ->
+                            Box(Modifier.testTag("tile:${item.key}")) {
+                                QuickActionTile(item = item, width = w, running = false, onClick = {}, onLongPress = null, badge = badges[item.key])
+                            }
+                        }
+                    },
                     Modifier.padding(16.dp),
                 )
             }
         }
+    }
+
+    /** The device badges stand on „Haustür öffnen“ (the lock's first button) and „Verriegelt“ — once each, inside the tile. */
+    private fun assertBadges() {
+        rule.onAllNodesWithTag(TILE_BADGE_TAG, useUnmergedTree = true).assertCountEquals(2)
+        rule.onAllNodesWithText("42 %", useUnmergedTree = true).assertCountEquals(1)
+        rule.onAllNodesWithText("31 %", useUnmergedTree = true).assertCountEquals(1)
+        rule.onNode(hasText("42 %") and hasAnyAncestor(hasTestTag("tile:${open.key}")), useUnmergedTree = true).assertIsDisplayed()
+        rule.onNode(hasText("31 %") and hasAnyAncestor(hasTestTag("tile:${car.key}")), useUnmergedTree = true).assertIsDisplayed()
+        for (item in listOf(open, car)) {
+            val tile = rule.onNodeWithTag("tile:${item.key}").fetchSemanticsNode().boundsInRoot
+            val badge = rule.onNode(hasTestTag(TILE_BADGE_TAG) and hasAnyAncestor(hasTestTag("tile:${item.key}")), useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue("badge wider than the tile", badge.left >= tile.left && badge.right <= tile.right)
+        }
+    }
+
+    /** No backing behind the badge: its corner shows the tile's own colour (the green of „Verriegelt“), not a white chip. */
+    private fun assertTransparent(dark: Boolean) {
+        rule.waitForIdle()
+        val tile = rule.onNodeWithTag("tile:${car.key}").fetchSemanticsNode().boundsInRoot
+        val badge = rule.onNode(hasTestTag(TILE_BADGE_TAG) and hasAnyAncestor(hasTestTag("tile:${car.key}")), useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val img = rule.onNodeWithTag("shot").captureToImage().asAndroidBitmap()
+        val shot = rule.onNodeWithTag("shot").fetchSemanticsNode().boundsInRoot
+        val corner = img.getPixel((badge.left - shot.left).toInt() + 1, (badge.top - shot.top).toInt() + 1)
+        // a point of the tile's background left of the badge, away from the icon in the middle
+        val tileBg = img.getPixel((tile.left - shot.left + tile.width * 0.2f).toInt(), (badge.top - shot.top).toInt() + 1)
+        assertEquals("badge corner not the tile's colour (dark=$dark)", tileBg, corner)
+        assertTrue("the tile here is toned, not white", tileBg != android.graphics.Color.WHITE)
     }
 
     private fun layout(text: String): TextLayoutResult {
@@ -136,11 +192,9 @@ class StartTileRowsUiTest {
         assertEquals("„Haustür öffnen“ on two lines, broken at the space", 2, layout("Haustür öffnen").lineCount)
         assertEquals("Haustür ".length, layout("Haustür öffnen").getLineEnd(0))
         phoneTiles.forEach { assertWholeWords(it.title) }
-        // the battery badge inside the (smaller) tile
-        rule.onNodeWithText("42 %", useUnmergedTree = true).assertIsDisplayed()
-        val badge = rule.onNodeWithTag(TILE_BADGE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val tileLabel = rule.onNodeWithText("Aufgesperrt", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("badge wider than the tile", badge.left >= tileLabel.left && badge.right <= tileLabel.right)
+        // the battery badges inside the (smaller) tiles, one per device
+        assertBadges()
+        assertTransparent(dark = false)
         shot(shotName)
     }
 
@@ -157,7 +211,27 @@ class StartTileRowsUiTest {
     fun `dark theme`() {
         show(phoneTiles, dark = true)
         assertOneRow(phoneTiles.map { it.title })
+        assertBadges()
+        assertTransparent(dark = true)
         shot("start-tiles-412dp-dark")
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `the lock's switch first keeps the battery, its other button none`() {
+        val tiles = listOf(unlocked, home, heater, car, open)
+        show(tiles)
+        rule.onNode(hasText("42 %") and hasAnyAncestor(hasTestTag("tile:${unlocked.key}")), useUnmergedTree = true).assertIsDisplayed()
+        rule.onAllNodesWithText("42 %", useUnmergedTree = true).assertCountEquals(1)
+        shot("start-tiles-412dp-switch-first")
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `the lock's switch first keeps the battery, dark`() {
+        show(listOf(unlocked, home, heater, car, open), dark = true)
+        rule.onAllNodesWithText("42 %", useUnmergedTree = true).assertCountEquals(1)
+        shot("start-tiles-412dp-switch-first-dark")
     }
 
     @Test
