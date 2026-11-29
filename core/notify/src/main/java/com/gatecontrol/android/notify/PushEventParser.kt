@@ -167,6 +167,10 @@ object PushEventParser {
             "peer_state" -> ServerControl.PeerState(o.bool("enabled") ?: return PushEvent.Ignored("control", "invalid"))
             "config_changed" -> ServerControl.ConfigChanged
             "places" -> ServerControl.PlacesChanged(placeIds(o.get("ids")), o.bool("deleted") == true)
+            "household_session" -> ServerControl.HouseholdSession(
+                o.str("state")?.takeIf { it.length <= 32 } ?: return PushEvent.Ignored("control", "invalid"),
+                o.str("reason")?.takeIf { it.length <= 32 },
+            )
             else -> return PushEvent.Ignored("control", "unknown_control")
         }
         return PushEvent.Control(control)

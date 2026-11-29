@@ -21,6 +21,40 @@ data class PermissionsResponse(
     @SerializedName("policyVersion") val policyVersion: String? = null,
     /** DNS protection of the VPN devices (server 1.264+): null or missing = none (older server, plugin off, switched off). */
     @SerializedName("vpnDns") val vpnDns: VpnDnsInfo? = null,
+    /** What this device is (server ≥ 1.330.0): `household` (a TV that belongs to nobody) or `personal`; null on older servers. */
+    @SerializedName("device") val device: DeviceRoleInfo? = null,
+    /** Household devices only: how a person signs in and who is signed in now. */
+    @SerializedName("household") val household: HouseholdInfo? = null,
+)
+
+data class DeviceRoleInfo(
+    val role: String? = null,
+    val name: String? = null,
+)
+
+data class HouseholdInfo(
+    val signin: List<String>? = null,
+    val idleS: Long? = null,
+    val maxS: Long? = null,
+    val session: HouseholdSessionInfo? = null,
+)
+
+/** A person as the TV shows it (no username, no mail address); [color] is the key of the person's favourite colour. */
+data class HouseholdPerson(
+    val id: Long = 0,
+    val name: String? = null,
+    val initials: String? = null,
+    val color: String? = null,
+    val locked: Boolean? = null,
+    val retryAfter: Long? = null,
+)
+
+data class HouseholdSessionInfo(
+    val user: HouseholdPerson? = null,
+    val via: String? = null,
+    val expiresAt: Long? = null,
+    val idleS: Long? = null,
+    val maxS: Long? = null,
 )
 
 /** The plugin that serves the apps (`/api/v1/client/plugins/<plugin>/api/…`) and the filter's state (`starting` | `filtering` | `fallback`). */
@@ -790,3 +824,63 @@ data class PairApproveResponse(
     val error: String? = null,
     val retryAfter: Long? = null,
 )
+
+// ─── Personal sign-in on a household device (server ≥ 1.330.0) ────
+
+data class HouseholdSigninStartResponse(
+    val ok: Boolean = false,
+    val signinId: String? = null,
+    val pollSecret: String? = null,
+    val code: String? = null,
+    val expiresAt: Long? = null,
+    val interval: Int? = null,
+    val link: String? = null,
+    val idleS: Long? = null,
+    val maxS: Long? = null,
+)
+
+data class HouseholdSigninPollRequest(val signinId: String, val pollSecret: String)
+
+data class HouseholdSigninPinRequest(val userId: Long, val pin: String)
+
+/** Answer of `signin/poll` (status pending | approved) and `signin/pin` (always a session). */
+data class HouseholdSessionAnswer(
+    val ok: Boolean = false,
+    val status: String? = null,
+    val interval: Int? = null,
+    val session: String? = null,
+    val user: HouseholdPerson? = null,
+    val idleS: Long? = null,
+    val maxS: Long? = null,
+    val expiresAt: Long? = null,
+)
+
+data class HouseholdPeopleResponse(val ok: Boolean = false, val people: List<HouseholdPerson>? = null)
+
+data class HouseholdSessionResponse(val ok: Boolean = false, val session: HouseholdSessionInfo? = null)
+
+data class HouseholdSignOutRequest(val reason: String)
+
+data class HouseholdSignOutResponse(val ok: Boolean = false, val ended: Any? = null)
+
+/** The phone: the QR code's sign-in id or the typed code. */
+data class HouseholdSigninApproveRequest(val signinId: String? = null, val code: String? = null)
+
+data class HouseholdSigninInfoResponse(
+    val ok: Boolean = false,
+    val device: String? = null,
+    val idleS: Long? = null,
+    val maxS: Long? = null,
+)
+
+/** One running sign-in of the person on a TV (the phone's list). Times in ms. */
+data class TvSessionItem(
+    val id: Long = 0,
+    val device: String? = null,
+    val via: String? = null,
+    val createdAt: Long? = null,
+    val lastUsedAt: Long? = null,
+    val expiresAt: Long? = null,
+)
+
+data class TvSessionsResponse(val ok: Boolean = false, val sessions: List<TvSessionItem>? = null)

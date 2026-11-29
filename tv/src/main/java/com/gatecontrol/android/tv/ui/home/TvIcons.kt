@@ -69,6 +69,11 @@ internal object TvIcons {
     /** „Am Handy weiterschreiben“: a phone. */
     val Phone = icon("M9 2h6a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2")
 
+    /** Haushaltsmodus: „Anmelden“ (arrow into a door), „Abmelden“ (out of it), a person (the rail's entry). */
+    val SignIn = icon("M10 17l5-5-5-5", "M15 12H3", "M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5")
+    val SignOut = icon("M14 17l5-5-5-5", "M19 12H8", "M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5")
+    val Person = icon("M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8z", "M4 21a8 8 0 0 1 16 0")
+
     private val cache = object : LinkedHashMap<String, ImageVector?>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageVector?>): Boolean = size > 64
     }

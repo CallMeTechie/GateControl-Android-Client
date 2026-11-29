@@ -94,6 +94,8 @@ fun SettingsScreen(
     onNavigateToMedia: (() -> Unit)? = null,
     /** "TV koppeln" (GateControl TV through the server); null hides the row. */
     onNavigateToTvPair: (() -> Unit)? = null,
+    /** „Am TV anmelden“: this person on a household TV, and the sign-ins on TVs. */
+    onNavigateToTvSignin: (() -> Unit)? = null,
     /** Page shown next to the list on wide screens; its row is highlighted. */
     selectedPane: SettingsPane? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -244,6 +246,15 @@ fun SettingsScreen(
                     title = stringResource(R.string.tv_pair_title),
                     description = stringResource(R.string.tv_pair_row_desc),
                     onClick = onNavigateToTvPair,
+                    leading = { Icon(GcIcons.Tv, contentDescription = null, tint = extra.muted, modifier = Modifier.size(22.dp)) },
+                    trailing = { GcChevron() },
+                )
+            }
+            if (onNavigateToTvSignin != null) {
+                GcListRow(
+                    title = stringResource(R.string.tv_signin_title),
+                    description = stringResource(R.string.tv_signin_row_desc),
+                    onClick = onNavigateToTvSignin,
                     leading = { Icon(GcIcons.Tv, contentDescription = null, tint = extra.muted, modifier = Modifier.size(22.dp)) },
                     trailing = { GcChevron() },
                 )

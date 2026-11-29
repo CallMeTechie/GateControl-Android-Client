@@ -207,6 +207,16 @@ class PushEventParserTest {
     }
 
     @Test
+    fun `control household_session tells a TV that the person's sign-in ended`() {
+        assertEquals(
+            PushEvent.Control(ServerControl.HouseholdSession("ended", "phone")),
+            control("""{"type":"household_session","state":"ended","reason":"phone"}"""),
+        )
+        assertEquals(PushEvent.Control(ServerControl.HouseholdSession("ended", null)), control("""{"type":"household_session","state":"ended"}"""))
+        assertInstanceOf(PushEvent.Ignored::class.java, control("""{"type":"household_session"}"""))
+    }
+
+    @Test
     fun `hello state is parsed with every field`() {
         val hello = PushEventParser.parse(
             "hello", null,
