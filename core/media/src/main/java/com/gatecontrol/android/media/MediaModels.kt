@@ -77,6 +77,13 @@ data class MediaSource(
     val downloads: Boolean = true,
     /** What the plugin says is missing (`no_mapping`, `quick_connect_off`); null: nothing. */
     val problem: String? = null,
+    /**
+     * A household TV with a person signed in (plugin Medien 1.8.0): the access is the person's own Jellyfin user on this
+     * TV — dropped the moment the person signs out (and at the start of the app, the session never outlives it).
+     */
+    val personal: Boolean = false,
+    /** A person signed in, but the household's Jellyfin user stays (`no_mapping`, `no_access`); null: nothing. */
+    val personProblem: String? = null,
 ) {
     /** Can be asked: a Jellyfin source signed in, a share always (its password goes along on each connection). */
     val ready: Boolean get() = kind.share || token != null

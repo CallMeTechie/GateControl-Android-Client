@@ -352,6 +352,10 @@
     <string name="tv_media_no_route">Away, media need a route for the server – admin: update the Medien plugin.</string>
     <string name="tv_media_failed">The media could not be loaded.</string>
     <string name="tv_media_signed_out">The sign-in at the media server has expired.</string>
+    <string name="tv_media_person_own">Your media</string>
+    <string name="tv_media_person_household">Household media</string>
+    <string name="tv_media_person_no_mapping">No Jellyfin user is linked for you – Media shows the household\'s.</string>
+    <string name="tv_media_person_no_access">You have no media access of your own – Media shows the household\'s.</string>
     <string name="tv_media_signed_out_short">sign in again</string>
     <string name="tv_media_sign_in_again">Sign in again</string>
     <string name="tv_media_signing_in">Signing in …</string>

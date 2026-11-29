@@ -298,6 +298,8 @@ class MediaSourceStore internal constructor(private val secrets: MediaSecrets) :
                                 if (s.secretRev != 0) addProperty("secretRev", s.secretRev)
                                 if (!s.downloads) addProperty("downloads", false)
                                 s.problem?.let { addProperty("problem", it) }
+                                if (s.personal) addProperty("personal", true)
+                                s.personProblem?.let { addProperty("personProblem", it) }
                             },
                         )
                     }
@@ -336,6 +338,8 @@ class MediaSourceStore internal constructor(private val secrets: MediaSecrets) :
                     secretRev = s.get("secretRev")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: 0,
                     downloads = s.bool("downloads") != false,
                     problem = s.str("problem"),
+                    personal = s.bool("personal") == true,
+                    personProblem = s.str("personProblem"),
                 )
             }.distinctBy { it.id }.take(MAX_SOURCES).let { list ->
                 // a partner that is gone (or not a share of the other kind) is no partner

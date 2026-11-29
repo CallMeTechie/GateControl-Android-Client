@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
@@ -144,5 +147,22 @@ class TvMediaShotsTest {
         rule.waitForIdle()
         rule.onNodeWithText("♡ Favorit").assertExists()
         shot("tv-sammlung-dunkel")
+    }
+
+    @Test
+    fun `a person signed in on the household TV - their own media, or the household's with the hint`() {
+        val mine = source.copy(personal = true)
+        var screen by mutableStateOf(TvMediaScreen(ui.copy(sources = listOf(mine), source = mine), link = MediaLink(atHome = true), pictures = pictures(all())))
+        rule.setContent { Frame { TvMediaPage(screen, TvMediaActions(pictureKey = key)) } }
+        rule.waitForIdle()
+        rule.onNodeWithText("Deine Medien").assertExists()
+        shot("tv-medien-person-dunkel")
+        // no Jellyfin user for the person: the household's rows stay, the page says so
+        val house = source.copy(personProblem = "no_mapping")
+        screen = TvMediaScreen(ui.copy(sources = listOf(house), source = house), link = MediaLink(atHome = true), pictures = pictures(all()))
+        rule.waitForIdle()
+        rule.onNodeWithText("Medien des Haushalts").assertExists()
+        rule.onNodeWithText("Deine Medien").assertDoesNotExist()
+        shot("tv-medien-haushalt-hinweis-dunkel")
     }
 }
