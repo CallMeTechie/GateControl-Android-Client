@@ -88,6 +88,8 @@ object MediaServerMerge {
                         awayVpnAddress = r.awayVpnAddress,
                         downloads = r.downloads,
                         problem = r.problem,
+                        personal = r.personal,
+                        personProblem = r.personProblem,
                     )
                 }
                 MediaServerSource.Kind.SHARE -> {

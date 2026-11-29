@@ -169,6 +169,13 @@ private fun Header(screen: TvMediaScreen, onSources: (() -> Unit)?, modifier: Mo
         Text(stringResource(R.string.tv_nav_media), style = MaterialTheme.typography.titleMedium, color = colors.text)
         // only the kind of the sources, never a host or server name (those are on the page of the sources)
         screen.ui.source?.let { TvPill(MediaLogic.kindLabel(it), TvPillTone.Accent) }
+        // a household TV with a person signed in: their own Jellyfin user, or the household's stays (plugin Medien 1.8.0)
+        screen.ui.source?.let { s ->
+            when {
+                s.personal -> TvPill(stringResource(R.string.tv_media_person_own), TvPillTone.Accent)
+                s.personProblem != null -> TvPill(stringResource(R.string.tv_media_person_household), TvPillTone.Info)
+            }
+        }
         val shareWord = stringResource(R.string.tv_media_share)
         if (screen.ui.shares.isNotEmpty()) {
             if (screen.ui.shares.any { it.id in screen.ui.shareProblems }) {

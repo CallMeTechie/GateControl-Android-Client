@@ -556,6 +556,30 @@ class MediaServerSources internal constructor(
         refreshLater()
     }
 
+    /**
+     * A household TV whose person signed out (plugin Medien 1.8.0): the person's own Jellyfin accesses go from the
+     * device at once (the plugin deletes them in Jellyfin when the TV asks as the household). True: there was one.
+     */
+    fun dropPersonal(): Boolean {
+        val hit = store.sources.value.filter { it.managed && it.personal && it.token != null }
+        hit.forEach { s ->
+            store.dropToken(s.id)
+            hub.forget(s.id)
+        }
+        return hit.isNotEmpty()
+    }
+
+    /**
+     * A person signed in on or out of a household TV: the server's list as the TV is now (the person's or the
+     * household's Jellyfin user), then the sign-in at once (also where it was tried a moment ago). Waited for; never
+     * throws except for cancellation.
+     */
+    suspend fun viewerChanged() {
+        dropPersonal()
+        store.sources.value.filter { it.managed && it.kind == MediaSourceKind.JELLYFIN }.forEach { pairTried.remove(it.id) }
+        refresh(force = true)
+    }
+
     /** Forget everything of the server (unpaired; the store is cleared by [MediaHub.clear]). */
     fun clear() {
         cast?.clear()

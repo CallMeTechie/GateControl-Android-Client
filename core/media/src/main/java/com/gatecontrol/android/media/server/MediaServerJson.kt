@@ -58,6 +58,10 @@ data class MediaServerSource(
     val quickConnect: Boolean = true,
     val downloads: Boolean = true,
     val alwaysOriginal: Boolean = false,
+    /** Plugin 1.8.0, a person signed in on a household TV: the person's own Jellyfin user ([MediaSource.personal]). */
+    val personal: Boolean = false,
+    /** … or the household's stays: why (`no_mapping`, `no_access`). */
+    val personProblem: String? = null,
     /** Away without VPN (`away.mode = "direct"`): the HTTPS address; null: away only through the VPN. */
     val awayAddress: String? = null,
     /** Away through the VPN (`away.mode = "vpn"` with an address): the route's HTTPS address; null: the home address. */
@@ -120,6 +124,7 @@ data class MediaShareSecret(val user: String?, val password: String, val rev: In
 object MediaServerJson {
     private val SOURCE_ID = Regex("^[a-z]{1,8}-[A-Za-z0-9_-]{1,40}$")
     private val DEVICE_ID = Regex("^[A-Za-z0-9_.-]{4,64}$")
+    private val PERSON_PROBLEMS = setOf("no_mapping", "no_access")
     private val REV = Regex("^[A-Za-z0-9_.:-]{1,64}$")
     private val HEX = Regex("^[0-9a-f]{64}$")
     private const val MAX_SOURCES = 16
@@ -212,6 +217,8 @@ object MediaServerJson {
                     quickConnect = o.bool("quickConnect") != false,
                     downloads = o.bool("downloads") != false,
                     alwaysOriginal = o.bool("alwaysOriginal") == true,
+                    personal = o.bool("personal") == true,
+                    personProblem = o.str("personProblem")?.takeIf { it in PERSON_PROBLEMS },
                     awayAddress = away(o.obj("away"), MediaSourceKind.JELLYFIN, "direct"),
                     awayVpnAddress = away(o.obj("away"), MediaSourceKind.JELLYFIN, "vpn"),
                 )

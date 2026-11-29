@@ -464,4 +464,34 @@ class TvMediaViewModelTest {
         advanceUntilIdle()
         assertFalse(rowsCache.fresh(source))
     }
+
+    @Test
+    fun `a person signs in or out - the rows go at once, nothing loads until the list is there, then anew`() = runTest(dispatcher) {
+        val switch = MutableStateFlow(TvMediaSwitch())
+        val person = mockk<TvMediaPerson> { every { this@mockk.switch } returns switch }
+        emptyLibrary()
+        coEvery { lib.detail("m1") } returns MediaResult.Ok(MediaDetail(kobalt, listOf(MediaVersion("v1"))))
+        val vm = TvMediaViewModel(media, selection, servers, rowsCache, noConvert, person)
+        vm.refresh()
+        advanceUntilIdle()
+        vm.open(kobalt)
+        advanceUntilIdle()
+        assertEquals(listOf("m1"), vm.ui.value.resume.map { it.id })
+        // signed out: the person's rows and pages go at once; the start page asks nothing meanwhile
+        switch.value = TvMediaSwitch(cleared = 1, ready = 0)
+        advanceUntilIdle()
+        assertTrue(vm.ui.value.resume.isEmpty())
+        assertTrue(vm.details.value.isEmpty())
+        assertTrue(vm.ui.value.loading)
+        coEvery { lib.resume(any()) } returns MediaResult.Ok(listOf(sternwarte))
+        vm.refreshResume()
+        vm.show()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { lib.resume(any()) }
+        // the household's list is there: loaded anew
+        switch.value = TvMediaSwitch(cleared = 1, ready = 1)
+        advanceUntilIdle()
+        assertEquals(listOf("m9"), vm.ui.value.resume.map { it.id })
+        assertFalse(vm.ui.value.loading)
+    }
 }

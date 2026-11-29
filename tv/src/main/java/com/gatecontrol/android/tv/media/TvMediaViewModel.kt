@@ -119,6 +119,8 @@ class TvMediaViewModel @Inject constructor(
     private val rowsCache: MediaRowsCache,
     /** „Videos umwandeln“ of the plugin Medien: the states asked together and kept a few minutes. */
     private val convert: com.gatecontrol.android.media.server.MediaConvert,
+    /** A household TV: Medien follows the person signed in (their Jellyfin user) and goes back to the household's. */
+    private val person: TvMediaPerson? = null,
 ) : ViewModel() {
 
     private val browse = MediaBrowse(media) { publish() }
@@ -154,7 +156,27 @@ class TvMediaViewModel @Inject constructor(
 
     private var loadJob: Job? = null
 
+    /** A person signed in or out a moment ago: nothing is loaded until the TV has the list of who uses it now. */
+    @Volatile
+    private var held = false
+
     init {
+        person?.let { p ->
+            viewModelScope.launch {
+                var seen = p.switch.value
+                p.switch.collect { s ->
+                    if (s.cleared != seen.cleared) {
+                        held = s.ready < s.cleared
+                        forget()
+                    }
+                    if (s.ready != seen.ready && s.ready >= s.cleared) {
+                        held = false
+                        refresh()
+                    }
+                    seen = s
+                }
+            }
+        }
         viewModelScope.launch {
             media.store.sources.collect { list ->
                 val before = _ui.value.source
@@ -204,7 +226,22 @@ class TvMediaViewModel @Inject constructor(
     /** „Erneut versuchen“, the VPN up, signed in again, another server: everything again, with the spinner. */
     fun refresh() = load(force = true)
 
+    /**
+     * Who uses the TV changed: the rows, the open detail pages and the pictures of the person (or of the household)
+     * go at once; [held] until the TV has the new list.
+     */
+    private fun forget() {
+        loadJob?.cancel()
+        moreJob?.cancel()
+        browse.clear()
+        _details.value = emptyList()
+        cache.evictAll()
+        _pictures.value = emptyMap()
+        _ui.update { TvMediaUi(sources = it.sources, source = it.source, shares = it.shares, loading = held) }
+    }
+
     private fun load(force: Boolean) {
+        if (held) return
         // the list of the server (opening Medien), at most every half minute
         servers.refreshSoon()
         val source = media.currentSource()
@@ -256,6 +293,7 @@ class TvMediaViewModel @Inject constructor(
 
     /** Back from the player: "Weiterschauen" and the open detail page show where it is now. */
     fun onResumed() {
+        if (held) return
         servers.refreshIfStale()
         if (media.store.sources.value.isEmpty()) return
         refreshResume()
@@ -264,6 +302,7 @@ class TvMediaViewModel @Inject constructor(
 
     /** Only "Weiterschauen" (the start page): of the Jellyfin server and of the shares. */
     fun refreshResume() {
+        if (held) return
         val source = media.currentSource()?.takeIf { it.token != null }
         val shares = media.shares()
         if (source == null && shares.isEmpty()) {

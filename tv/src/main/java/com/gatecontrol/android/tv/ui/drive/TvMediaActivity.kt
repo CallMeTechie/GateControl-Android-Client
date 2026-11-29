@@ -10,6 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import com.gatecontrol.android.drive.DriveMediaLogic
 import com.gatecontrol.android.drive.DriveVideoPlaces
 import com.gatecontrol.android.tv.drive.TvDriveMedia
@@ -36,6 +40,7 @@ class TvMediaActivity : ComponentActivity() {
     @Inject lateinit var mediaLibrary: com.gatecontrol.android.media.MediaHub
     @Inject lateinit var pinUnlocks: com.gatecontrol.android.tv.security.TvPinUnlocks
     @Inject lateinit var cast: com.gatecontrol.android.tv.cast.TvCast
+    @Inject lateinit var household: com.gatecontrol.android.tv.household.TvHousehold
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,6 +56,14 @@ class TvMediaActivity : ComponentActivity() {
         }
         // a video or a slide show must not fall asleep
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // a household TV: the person signed out (also automatically) — what they play or look at closes; the player
+        // saves where it stopped while closing (a file of GateDrop received by the TV stays open: it is the household's)
+        if (queue != null || items.isNotEmpty() || photos != null) {
+            lifecycleScope.launch {
+                household.signedOut.drop(1).first()
+                finish()
+            }
+        }
         val start = selection.at
         val document = selection.document
         setContent {
