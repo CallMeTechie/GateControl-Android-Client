@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.171.0] - 2026-11-29
+
+### Features
+- Am TV anmelden – Haushaltsmodus, Sitzung, automatische Abmeldung, Handy-Bestätigung (#328)
+
+---
+
 ## [1.170.0] - 2026-11-29
 
 ### Features
