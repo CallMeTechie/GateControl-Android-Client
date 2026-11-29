@@ -105,6 +105,8 @@ class TvSupervisor @Inject constructor(
         when (control) {
             is ServerControl.PeerState -> if (!control.enabled) launchSafely { peerDisabled("push") }
             ServerControl.ConfigChanged -> launchSafely { syncConfig("push") }
+            // the person's sign-in on this household TV ended (phone, administrator, expired): forgotten at once
+            is ServerControl.HouseholdSession -> if (control.state == "ended") com.gatecontrol.android.network.DeviceSession.expired(null)
             else -> Unit
         }
     }

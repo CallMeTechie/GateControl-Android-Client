@@ -876,4 +876,30 @@
     <string name="tv_pair_err_not_tv">Das ist nicht der QR-Code von GateControl TV.</string>
     <string name="tv_pair_err_not_set_up">Richte dieses Handy zuerst mit deinem Server ein.</string>
     <string name="tv_pair_err_network">Der Server ist nicht erreichbar. Prüfe die Verbindung und versuche es noch einmal.</string>
+    <!-- Am TV anmelden (Haushalts-Fernseher) -->
+    <string name="tv_signin_title">Am TV anmelden</string>
+    <string name="tv_signin_row_desc">Am Haushalts-Fernseher als du anmelden oder abmelden</string>
+    <string name="tv_signin_hint">Am Fernseher „Anmelden“ wählen. Scanne den QR-Code oder gib den Code ein, der dort steht. Danach siehst du am Fernseher deine Mails, Chats, Notizen und Drive.</string>
+    <string name="tv_signin_code_label">Code am Fernseher</string>
+    <string name="tv_signin_button">Am TV anmelden</string>
+    <string name="tv_signin_scan">QR-Code am Fernseher scannen</string>
+    <string name="tv_signin_confirm_title">Am Fernseher anmelden?</string>
+    <string name="tv_signin_confirm_title_named">Am „%1$s“ anmelden?</string>
+    <string name="tv_signin_confirm_text">Der Fernseher zeigt dann deine Mails, Chats, Notizen und Drive – alle im Raum sehen mit. Er meldet dich nach %1$d Minuten ohne Taste ab, beim Ausschalten sofort und spätestens nach 4 Stunden.</string>
+    <string name="tv_signin_not_this">Nicht dieser Fernseher</string>
+    <string name="tv_signin_done">Du bist am Fernseher angemeldet.</string>
+    <string name="tv_signin_done_named">Du bist am „%1$s“ angemeldet.</string>
+    <string name="tv_signin_sessions">Angemeldet auf</string>
+    <string name="tv_signin_sessions_none">Du bist an keinem Fernseher angemeldet.</string>
+    <string name="tv_signin_session_desc">seit %1$s · %2$s</string>
+    <string name="tv_signin_via_phone">mit dem Handy</string>
+    <string name="tv_signin_via_pin">mit PIN</string>
+    <string name="tv_signin_tv">Fernseher</string>
+    <string name="tv_signin_end">Am TV abmelden</string>
+    <string name="tv_signin_footer">Der Fernseher gehört dem Haushalt. Deine Anmeldung gilt nur dort und nur kurz; Mitteilungen bleiben auf dem Handy.</string>
+    <string name="tv_signin_err_code">Code falsch oder abgelaufen. Am Fernseher steht nach 5 Minuten ein neuer.</string>
+    <string name="tv_signin_err_child">Dein Konto darf sich noch nicht am Fernseher anmelden. Frag deinen Administrator.</string>
+    <string name="tv_signin_err_not_allowed">Dieses Konto darf sich nicht am Fernseher anmelden.</string>
+    <string name="tv_signin_err_server_old">Dein GateControl-Server kennt die Anmeldung am Fernseher noch nicht (ab Version 1.330.0).</string>
+    <string name="tv_signin_err_not_tv">Das ist nicht der Anmelde-QR-Code von GateControl TV.</string>
 </resources>

@@ -116,6 +116,14 @@ class TvMailViewModel @Inject constructor(
     private var movedJob: Job? = null
     private var noteJob: Job? = null
 
+    /** The person signed out of the household TV: no mail open, no draft, no note (the data itself: TvMail.clear). */
+    fun reset() {
+        readJob?.cancel()
+        sentJob?.cancel()
+        _reader.value = Reader()
+        _extras.value = Extras()
+    }
+
     /** The draft went to „Am Handy weiterschreiben“: closing the composer keeps it on the server. */
     private var handedOff = false
 

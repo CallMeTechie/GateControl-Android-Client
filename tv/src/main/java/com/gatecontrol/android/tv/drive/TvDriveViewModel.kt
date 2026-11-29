@@ -63,6 +63,15 @@ class TvDriveViewModel @Inject constructor(
     /** "Zuletzt in Drive" on the start page: the files opened last (Drive 1.18 overview), never a vault's. */
     val recent: StateFlow<List<DNode>> = _recent.asStateFlow()
 
+    /** The person signed out of the household TV: nothing of their Drive stays (pages, previews, „Zuletzt in Drive“). */
+    fun reset() {
+        loadJob?.cancel()
+        loadJob = null
+        _ui.value = TvDriveUi()
+        _previews.value = emptyMap()
+        _recent.value = emptyList()
+    }
+
     /** The start page came to the front: the files opened last, when this Drive has the overview. */
     fun loadRecent() {
         viewModelScope.launch {

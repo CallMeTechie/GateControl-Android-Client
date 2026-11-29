@@ -49,6 +49,45 @@ interface ApiClient {
     @POST("api/v1/client/pair/approve")
     suspend fun pairApprove(@Body request: PairApproveRequest): Response<PairApproveResponse>
 
+    // ─── Personal sign-in on a household device (server ≥ 1.330.0; 404 before) ────
+    // The TV (household device token): start, poll, people, PIN, its session. The phone (own token): info, approve,
+    // its sessions on TVs. Errors as 4xx with `error` (+ `retryAfter`, `attemptsLeft`).
+
+    @POST("api/v1/client/household/signin/start")
+    suspend fun householdSigninStart(@Body body: Map<String, String>): Response<HouseholdSigninStartResponse>
+
+    @POST("api/v1/client/household/signin/poll")
+    suspend fun householdSigninPoll(@Body request: HouseholdSigninPollRequest): Response<HouseholdSessionAnswer>
+
+    @GET("api/v1/client/household/people")
+    suspend fun householdPeople(): Response<HouseholdPeopleResponse>
+
+    @POST("api/v1/client/household/signin/pin")
+    suspend fun householdSigninPin(@Body request: HouseholdSigninPinRequest): Response<HouseholdSessionAnswer>
+
+    /** The session the TV sends (header [DeviceSession.HEADER]); keeps it alive while somebody uses the TV. */
+    @GET("api/v1/client/household/session")
+    suspend fun householdSession(): Response<HouseholdSessionResponse>
+
+    /** Signs out of [session] (given explicitly: the TV has forgotten it already when it tells the server). */
+    @HTTP(method = "DELETE", path = "api/v1/client/household/session", hasBody = true)
+    suspend fun householdSignOutWith(
+        @Header(DeviceSession.HEADER) session: String,
+        @Body request: HouseholdSignOutRequest,
+    ): Response<HouseholdSignOutResponse>
+
+    @POST("api/v1/client/household/signin/info")
+    suspend fun householdSigninInfo(@Body request: HouseholdSigninApproveRequest): Response<HouseholdSigninInfoResponse>
+
+    @POST("api/v1/client/household/signin/approve")
+    suspend fun householdSigninApprove(@Body request: HouseholdSigninApproveRequest): Response<HouseholdSigninInfoResponse>
+
+    @GET("api/v1/client/me/tv-sessions")
+    suspend fun myTvSessions(): Response<TvSessionsResponse>
+
+    @HTTP(method = "DELETE", path = "api/v1/client/me/tv-sessions/{id}")
+    suspend fun endMyTvSession(@Path("id") id: Long): Response<HouseholdSignOutResponse>
+
     /**
      * Public (GateControl ≥ 1.201.0): company sign-in methods. 404 on older
      * servers — the app then offers only the setup code.

@@ -130,6 +130,10 @@
                 <data
                     android:scheme="gatecontrol"
                     android:host="tv-pair" />
+                <!-- QR code of „Wer bist du?“ on a household TV: "Am TV anmelden" (this person on that TV). -->
+                <data
+                    android:scheme="gatecontrol"
+                    android:host="tv-signin" />
             </intent-filter>
             <!-- Chats: share target of the sharing shortcuts (one per recent
                  conversation, published at runtime by ChatShortcuts). -->

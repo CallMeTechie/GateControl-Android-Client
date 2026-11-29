@@ -76,6 +76,7 @@ import com.gatecontrol.android.ui.settings.SettingsScreen
 import com.gatecontrol.android.ui.settings.SplitTunnelScreen
 import com.gatecontrol.android.ui.settings.TrustedNetworksScreen
 import com.gatecontrol.android.ui.settings.TvPairScreen
+import com.gatecontrol.android.ui.settings.TvSigninScreen
 import com.gatecontrol.android.ui.location.LocationSharingScreen
 import com.gatecontrol.android.ui.diagnosis.DiagnosisScreen
 import com.gatecontrol.android.ui.quickactions.QuickActionsScreen
@@ -725,6 +726,7 @@ fun AppNavigation(
                                 onOpenPrinting = if (plugins.print) { { com.gatecontrol.android.ui.print.PrintInfoActivity.open(context) } } else null,
                                 onNavigateToPages = { paneKey = SettingsPane.Pages.key },
                                 onNavigateToTvPair = { navController.navigate(Screen.TvPair.create()) { launchSingleTop = true } },
+                                onNavigateToTvSignin = { navController.navigate(Screen.TvSignin.create()) { launchSingleTop = true } },
                                 selectedPane = pane,
                                 viewModel = settingsViewModel,
                             )
@@ -762,6 +764,7 @@ fun AppNavigation(
                         onOpenPrinting = if (plugins.print) { { com.gatecontrol.android.ui.print.PrintInfoActivity.open(context) } } else null,
                         onNavigateToPages = { navController.navigate(Screen.SettingsPages.route) { launchSingleTop = true } },
                         onNavigateToTvPair = { navController.navigate(Screen.TvPair.create()) { launchSingleTop = true } },
+                                onNavigateToTvSignin = { navController.navigate(Screen.TvSignin.create()) { launchSingleTop = true } },
                     )
                 }
             }
@@ -1193,6 +1196,27 @@ fun AppNavigation(
                 }
             }
 
+            composable(
+                route = Screen.TvSignin.route,
+                arguments = listOf(
+                    navArgument(Screen.TvSignin.ARG_LINK) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                ),
+            ) { backStackEntry ->
+                // An opened link arrives as an argument, a scan from the in-app scanner via savedStateHandle.
+                val scanned by backStackEntry.savedStateHandle.getStateFlow<String?>("qr_result", null).collectAsStateWithLifecycle()
+                GcContentWidth {
+                    TvSigninScreen(
+                        onBack = { navController.popBackStack() },
+                        onScan = { navController.navigate(Screen.QrScanner.route) },
+                        link = scanned ?: backStackEntry.arguments?.getString(Screen.TvSignin.ARG_LINK),
+                    )
+                }
+            }
+
             composable(Screen.SettingsServer.route) {
                 GcContentWidth {
                     ServerSettingsScreen(
@@ -1423,7 +1447,9 @@ fun AppNavigation(
         // QR code of GateControl TV (camera app, link): "TV koppeln" — the screen itself says when this phone is not set up.
         LaunchedEffect(pendingTvPairLink) {
             if (pendingTvPairLink != null) {
-                navController.navigate(Screen.TvPair.create(pendingTvPairLink))
+                // the QR code of „Wer bist du?“ on a household TV: „Am TV anmelden“; else „TV koppeln“
+                val signin = com.gatecontrol.android.common.TvSigninLink.parse(pendingTvPairLink) != null
+                navController.navigate(if (signin) Screen.TvSignin.create(pendingTvPairLink) else Screen.TvPair.create(pendingTvPairLink))
                 onTvPairLinkConsumed()
             }
         }

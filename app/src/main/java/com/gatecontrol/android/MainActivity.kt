@@ -163,6 +163,8 @@ class MainActivity : FragmentActivity() {
         val raw = intent?.dataString ?: return
         if (EnrollmentLink.parse(raw) != null) pendingSetupLink = raw
         if (TvPairLink.parse(raw) != null) pendingTvPairLink = raw
+        // „Wer bist du?“ on a household TV: the same way in, the navigation opens „Am TV anmelden“
+        if (com.gatecontrol.android.common.TvSigninLink.parse(raw) != null) pendingTvPairLink = raw
         // Answer of "Mit Microsoft anmelden" (via SigninRedirectActivity): for the setup screen.
         if (com.gatecontrol.android.common.SigninRedirect.isSigninLink(raw)) {
             com.gatecontrol.android.ui.setup.SigninRedirects.offer(raw)

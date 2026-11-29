@@ -99,6 +99,8 @@ class ServerControlHandler @Inject constructor(
             ServerControl.ConfigChanged -> launchSafely { syncConfig("push") }
             // „Meine Orte“: the list, the choice and the geofences load them again (PlacesRepository)
             is ServerControl.PlacesChanged -> com.gatecontrol.android.places.PlacesSignals.changed(control.ids, control.deleted)
+            // only for household devices (GateControl TV): a phone is never one
+            is ServerControl.HouseholdSession -> Unit
         }
     }
 

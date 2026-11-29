@@ -12,7 +12,8 @@ import okhttp3.Response
  * `Authorization` on a cross-host redirect, not custom headers — so for any
  * request that ends up at another scheme/host/port this removes
  * `X-API-Token` (added by [AuthInterceptor] or explicitly by a connection
- * test) and never adds `X-Machine-Fingerprint`. Requests to the server get
+ * test) and the household session ([DeviceSession.HEADER]), and never adds
+ * `X-Machine-Fingerprint`. Requests to the server get
  * the fingerprint for its machine binding.
  */
 class ServerScopedHeadersInterceptor(
@@ -32,6 +33,7 @@ class ServerScopedHeadersInterceptor(
             if (FINGERPRINT_RE.matches(fingerprint)) builder.header(FINGERPRINT_HEADER, fingerprint)
         } else {
             builder.removeHeader(TOKEN_HEADER)
+            builder.removeHeader(DeviceSession.HEADER)
         }
         return chain.proceed(builder.build())
     }

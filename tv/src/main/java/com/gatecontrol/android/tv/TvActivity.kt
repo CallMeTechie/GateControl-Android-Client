@@ -119,6 +119,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
+import android.view.KeyEvent
+import com.gatecontrol.android.tv.household.TvHousehold
+import com.gatecontrol.android.tv.household.TvHouseholdMode
+import com.gatecontrol.android.tv.household.TvSessionClock
+import com.gatecontrol.android.tv.household.TvSigninViewModel
+import com.gatecontrol.android.tv.ui.household.TvHouseholdBar
+import com.gatecontrol.android.tv.ui.household.TvSigninActions
+import com.gatecontrol.android.tv.ui.household.TvSigninDialog
+import com.gatecontrol.android.tv.ui.household.TvStillThereDialog
 import dagger.hilt.android.AndroidEntryPoint
 import timber.log.Timber
 import javax.inject.Inject
@@ -142,6 +151,7 @@ class TvActivity : ComponentActivity() {
     private val notes: TvNotizenViewModel by viewModels()
     private val chats: TvChatsViewModel by viewModels()
     private val mailVm: TvMailViewModel by viewModels()
+    private val signin: TvSigninViewModel by viewModels()
 
     @Inject lateinit var pairingApi: TvPairingApi
     @Inject lateinit var supervisor: TvSupervisor
@@ -157,6 +167,14 @@ class TvActivity : ComponentActivity() {
     @Inject lateinit var chatsData: TvChats
     @Inject lateinit var mailData: TvMail
     @Inject lateinit var composerKit: TvComposerKit
+    @Inject lateinit var household: TvHousehold
+
+    /** „Wer bist du?“ is open (the menu key or „Anmelden“). */
+    private var signinOpen by mutableStateOf(false)
+
+    /** The menu key went down at (elapsed realtime); held long it signs out at once. */
+    private var menuDownAt = 0L
+    private var menuHandled = false
 
     /** GateControl's own viewer or player is opening over this activity: leaving for it keeps what the PIN opened. */
     @Volatile
@@ -165,10 +183,11 @@ class TvActivity : ComponentActivity() {
     /** Left while a text field had the focus (dictation): when (elapsed realtime), for [TvPinLeave.lockOnReturn]. */
     private var leftTypingAt: Long? = null
 
-    /** The screen saver or the screen going off: what the PIN opened always closes. */
+    /** The screen saver or the screen going off: what the PIN opened always closes, a person signed in is signed out. */
     private val screenAway = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             pinUnlocks.lockAll()
+            household.signOut(if (intent?.action == Intent.ACTION_DREAMING_STARTED) TvSessionClock.REASON_SCREENSAVER else TvSessionClock.REASON_STANDBY)
         }
     }
 
@@ -221,6 +240,9 @@ class TvActivity : ComponentActivity() {
         if (TvPinLeave.lockOnReturn(leftTypingAt, SystemClock.elapsedRealtime())) pinUnlocks.lockAll()
         leftTypingAt = null
         toOwnActivity = false
+        // back from the own viewer or another app: the household sign-in counts the keys again (or ends: 2 min away)
+        household.inViewer(false)
+        household.started()
         TvForeground.onStart()
         pairing.setVisible(true)
     }
@@ -233,6 +255,8 @@ class TvActivity : ComponentActivity() {
             TvLeave.KEEP -> Unit
             TvLeave.WAIT -> leftTypingAt = SystemClock.elapsedRealtime()
         }
+        // GateControl's own viewer or player: still in the app; anything else: signed out after 2 minutes away
+        if (toOwnActivity) household.inViewer(true) else household.stopped()
         pairing.setVisible(false)
         TvForeground.onStop()
         super.onStop()
@@ -307,6 +331,37 @@ class TvActivity : ComponentActivity() {
         super.onUserInteraction()
         lastKeyAt = SystemClock.elapsedRealtime()
         pinUnlocks.touch()
+        household.key()
+    }
+
+    /**
+     * The menu key on a household TV: pressed — „Wer bist du?“ (nobody signed in); held — sign out at once, without a
+     * question. Elsewhere it does what it always did.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_MENU || !household.isHousehold || pairing.state.value !is PairState.Paired) {
+            return super.dispatchKeyEvent(event)
+        }
+        household.key()
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (event.repeatCount == 0) {
+                    menuDownAt = SystemClock.elapsedRealtime()
+                    menuHandled = false
+                } else if (!menuHandled && (event.isLongPress || SystemClock.elapsedRealtime() - menuDownAt >= MENU_LONG_MS)) {
+                    menuHandled = true
+                    if (household.signedIn.value != null) {
+                        signinOpen = false
+                        household.signOut(TvSessionClock.REASON_MENU_KEY)
+                    }
+                }
+            }
+            KeyEvent.ACTION_UP -> {
+                if (!menuHandled && household.signedIn.value == null) signinOpen = true
+                menuHandled = false
+            }
+        }
+        return true
     }
 
     override fun onPause() {
@@ -317,6 +372,8 @@ class TvActivity : ComponentActivity() {
     /** By hand: always (the frame itself says when nothing is shared). */
     private fun startFrame() {
         pinUnlocks.lockAll()
+        // the frame shows the household's photos: a person signed in is signed out first
+        household.signOut(TvSessionClock.REASON_FRAME)
         startActivity(Intent(this, TvFrameActivity::class.java))
     }
 
@@ -332,6 +389,8 @@ class TvActivity : ComponentActivity() {
         if (pairing.state.value is PairState.Paired) gatedrop.poll()
         // Medien: back from the player, "Weiterschauen" and the detail page show where it is now
         if (pairing.state.value is PairState.Paired) mediaVm.onResumed()
+        // household device or not (the administrator may have changed it), and whether the session still counts
+        if (pairing.state.value is PairState.Paired) lifecycleScope.launch { household.refresh() }
     }
 
     /** Plays a film or episode of the media source in the player (Medien). */
@@ -410,6 +469,26 @@ class TvActivity : ComponentActivity() {
         val bellCameras by prefs.cameras.collectAsStateWithLifecycle()
         val push by prefs.pushEnabled.collectAsStateWithLifecycle()
         var requested by remember { mutableStateOf<TvDestination?>(null) }
+        // Haushaltsmodus: the TV belongs to nobody; Drive, Notizen and Nachrichten only while a person is signed in
+        val hhMode by household.mode.collectAsStateWithLifecycle()
+        val signedIn by household.signedIn.collectAsStateWithLifecycle()
+        val stillThere by household.warning.collectAsStateWithLifecycle()
+        val signOuts by household.signedOut.collectAsStateWithLifecycle()
+        val hh = hhMode as? TvHouseholdMode.Household
+        val personalLocked = hh != null && signedIn == null
+        LaunchedEffect(Unit) { household.refresh() }
+        // signed out: every page forgets the person, the start page, „Abgemeldet“ for a moment
+        var seenSignOuts by remember { mutableStateOf(signOuts) }
+        LaunchedEffect(signOuts) {
+            if (signOuts == seenSignOuts) return@LaunchedEffect
+            seenSignOuts = signOuts
+            drive.reset()
+            notes.reset()
+            chats.reset()
+            mailVm.reset()
+            requested = TvDestination.Start
+            Toast.makeText(this@TvActivity, R.string.tv_hh_signed_out, Toast.LENGTH_LONG).show()
+        }
         var wanted by remember { mutableStateOf<String?>(null) }
         // A page waiting for the TV PIN (Einstellungen).
         var pinFor by remember { mutableStateOf<Pair<TvPinFunction, () -> Unit>?>(null) }
@@ -474,6 +553,8 @@ class TvActivity : ComponentActivity() {
         }
         val askPin: (TvPinFunction, () -> Unit) -> Unit = { function, open ->
             when {
+                // a household TV: Notizen, Nachrichten and Drive are behind the person's sign-in, not the TV PIN
+                hh != null && function != TvPinFunction.SETTINGS && function != TvPinFunction.DOOR -> open()
                 pinState.offersPin(function) -> offerFor = function to open
                 pinState.needsPin(function) && !(function.holds && pinUnlocks.isOpen(function)) -> pinFor = function to open
                 else -> open()
@@ -524,8 +605,9 @@ class TvActivity : ComponentActivity() {
                 picture = mailVm::picture,
             )
         }
-        // the rail's count, also before Nachrichten was opened
-        LaunchedEffect(Unit) {
+        // the rail's count, also before Nachrichten was opened (on a household TV only for the person signed in)
+        LaunchedEffect(personalLocked) {
+            if (personalLocked) return@LaunchedEffect
             chats.refresh()
             mailVm.refresh()
         }
@@ -564,18 +646,18 @@ class TvActivity : ComponentActivity() {
                     home.setVisible(true)
                     if (TvStartRow.HOME_TODAY !in rowsOff) {
                         zuhause.refresh()
-                        notes.refresh()
+                        if (!personalLocked) notes.refresh()
                     }
-                    if (TvStartRow.MESSAGES !in rowsOff) {
+                    if (TvStartRow.MESSAGES !in rowsOff && !personalLocked) {
                         chats.refresh()
                         mailVm.refresh()
                     }
-                    drive.loadRecent()
+                    if (!personalLocked) drive.loadRecent()
                     mediaVm.refreshResume()
                     onDispose { home.setVisible(false) }
                 }
-                // with a TV PIN for Drive its files do not show on the start page either
-                val driveOpen = !pinState.needsPin(TvPinFunction.DRIVE)
+                // with a TV PIN for Drive its files do not show on the start page either (on a household TV: the sign-in)
+                val driveOpen = if (hh != null) !personalLocked else !pinState.needsPin(TvPinFunction.DRIVE)
                 TvStartRows(
                     ui = TvStartUi(
                         tiles, busy, if (TvStartRow.CAMERAS in rowsOff) emptyList() else cameras, previews, notice,
@@ -681,7 +763,7 @@ class TvActivity : ComponentActivity() {
             notesPage = {
                 // back after the frame or the screen saver (or ten minutes without a key): the PIN again
                 val until by pinUnlocks.until.collectAsStateWithLifecycle()
-                val locked = pinState.needsPin(TvPinFunction.NOTES) && !TvPinHold.isOpen(until, TvPinFunction.NOTES, SystemClock.elapsedRealtime())
+                val locked = hh == null && pinState.needsPin(TvPinFunction.NOTES) && !TvPinHold.isOpen(until, TvPinFunction.NOTES, SystemClock.elapsedRealtime())
                 if (locked) {
                     TvPinDialog(
                         title = stringResource(R.string.tv_pin_for_notes),
@@ -696,7 +778,7 @@ class TvActivity : ComponentActivity() {
             messagesPage = {
                 // like Notizen: after the frame, the screen saver, leaving the app or ten minutes without a key: the PIN
                 val until by pinUnlocks.until.collectAsStateWithLifecycle()
-                val locked = pinState.needsPin(TvPinFunction.MESSAGES) && !TvPinHold.isOpen(until, TvPinFunction.MESSAGES, SystemClock.elapsedRealtime())
+                val locked = hh == null && pinState.needsPin(TvPinFunction.MESSAGES) && !TvPinHold.isOpen(until, TvPinFunction.MESSAGES, SystemClock.elapsedRealtime())
                 if (locked) {
                     TvPinDialog(
                         title = stringResource(R.string.tv_pin_for_messages),
@@ -715,15 +797,25 @@ class TvActivity : ComponentActivity() {
                     )
                 }
             },
-            badges = mapOf(TvDestination.Messages to chatsUi.unread + mailUi.unread),
-            // Medien only while the server's plugin „Medien“ gives it (the right, a source, its licence)
-            hidden = if (mediaServer.visible) emptySet() else setOf(TvDestination.Media),
+            badges = if (personalLocked) emptyMap() else mapOf(TvDestination.Messages to chatsUi.unread + mailUi.unread),
+            // Medien only while the server's plugin „Medien“ gives it (the right, a source, its licence);
+            // Drive, Notizen, Nachrichten on a household TV only while a person is signed in
+            hidden = (if (mediaServer.visible) emptySet() else setOf(TvDestination.Media)) + (if (personalLocked) PERSONAL_PAGES else emptySet()),
             onOpen = { destination, open ->
-                val function = pinFunctionOf(destination)
+                val function = pinFunctionOf(destination, household = hh != null)
                 if (function != null) askPin(function, open) else open()
             },
             // a page behind the TV PIN (or its first offer) waits for OK; every other one opens on the focus
-            opensOnFocus = { destination -> pinFunctionOf(destination)?.let(pinFree) ?: true },
+            opensOnFocus = { destination -> pinFunctionOf(destination, household = hh != null)?.let(pinFree) ?: true },
+            household = hh?.let { mode ->
+                TvHouseholdBar(
+                    deviceName = mode.name ?: pairingApi.deviceName(),
+                    person = signedIn?.person,
+                    idleMinutes = (mode.idleMs / 60_000L).toInt().coerceAtLeast(1),
+                    onSignIn = { signinOpen = true },
+                    onSignOut = { household.signOut(TvSessionClock.REASON_BUTTON) },
+                )
+            },
             requested = requested,
             onRequestedShown = { requested = null },
             settingsPage = {
@@ -763,7 +855,14 @@ class TvActivity : ComponentActivity() {
                         TvFrameOptions(frame, frameStatus, prefs.frameServer(), prefs::setFrame, ::startFrame, prefs::refreshFrame)
                     },
                     messages = {
-                        TvMessagesOptions(
+                        // a household TV: the person's chats and mail accounts only while somebody is signed in
+                        if (personalLocked) {
+                            androidx.tv.material3.Text(
+                                stringResource(R.string.tv_hh_settings_locked),
+                                style = androidx.tv.material3.MaterialTheme.typography.bodyMedium,
+                                color = GateControlTvTheme.colors.muted,
+                            )
+                        } else TvMessagesOptions(
                             chats = chatsUi.choosable,
                             chosen = chatsUi.chosen,
                             state = chatsUi.state,
@@ -788,6 +887,38 @@ class TvActivity : ComponentActivity() {
                 )
             },
         )
+        if (signinOpen && hh != null && signedIn == null) {
+            val signinUi by signin.ui.collectAsStateWithLifecycle()
+            LaunchedEffect(Unit) { signin.open() }
+            TvSigninDialog(
+                ui = signinUi,
+                actions = TvSigninActions(
+                    onChoose = signin::choose,
+                    onPin = signin::submitPin,
+                    onCancel = {
+                        signinOpen = false
+                        signin.close()
+                    },
+                ),
+                idleMinutes = (hh.idleMs / 60_000L).toInt().coerceAtLeast(1),
+            )
+        }
+        // signed in (phone or PIN): the dialog closes and stops asking the server
+        LaunchedEffect(signedIn) {
+            if (signedIn != null && signinOpen) {
+                signinOpen = false
+                signin.close()
+            }
+        }
+        val person = signedIn?.person
+        if (stillThere != null && person != null) {
+            TvStillThereDialog(
+                person = person,
+                secondsLeft = stillThere ?: 0,
+                onStay = household::key,
+                onSignOut = { household.signOut(TvSessionClock.REASON_BUTTON) },
+            )
+        }
         pinFor?.let { (function, open) ->
             TvPinDialog(
                 title = stringResource(
@@ -943,14 +1074,23 @@ class TvActivity : ComponentActivity() {
         /** The side of a send's picture on its card (px). */
         const val COVER_PX = 160
         const val IDLE_CHECK_MS = 30_000L
+
+        /** Held this long the menu key signs out (if the system sends no long press). */
+        const val MENU_LONG_MS = 800L
     }
 }
 
-/** The TV PIN function in front of a page of the rail, null: none. */
-private fun pinFunctionOf(destination: TvDestination): TvPinFunction? = when (destination) {
+/**
+ * The TV PIN function in front of a page of the rail, null: none. On a household TV Drive, Notizen and Nachrichten have
+ * none: they are only there while a person is signed in (the sign-in is the lock).
+ */
+private fun pinFunctionOf(destination: TvDestination, household: Boolean = false): TvPinFunction? = when (destination) {
     TvDestination.Settings -> TvPinFunction.SETTINGS
-    TvDestination.Drive -> TvPinFunction.DRIVE
-    TvDestination.Notes -> TvPinFunction.NOTES
-    TvDestination.Messages -> TvPinFunction.MESSAGES
+    TvDestination.Drive -> if (household) null else TvPinFunction.DRIVE
+    TvDestination.Notes -> if (household) null else TvPinFunction.NOTES
+    TvDestination.Messages -> if (household) null else TvPinFunction.MESSAGES
     else -> null
 }
+
+/** The pages of a person: on a household TV only while somebody is signed in. */
+private val PERSONAL_PAGES = setOf(TvDestination.Drive, TvDestination.Notes, TvDestination.Messages)

@@ -29,10 +29,30 @@ class AuthInterceptor(
         requestBuilder.header("X-Client-Version", sanitizeHeaderValue(versionProvider()))
         requestBuilder.header("X-Client-Platform", sanitizeHeaderValue(platformProvider()))
 
+        // A person signed in on this household device (GateControl TV, DeviceSession): its session goes along, only
+        // to the stored server.
+        val session = DeviceSession.value
+        val sent = if (session != null && chain.request().header(DeviceSession.HEADER) == null && isStoredServer(chain.request().url)) {
+            requestBuilder.header(DeviceSession.HEADER, session)
+            session
+        } else {
+            null
+        }
+
         // ServerScopedHeadersInterceptor adds X-Machine-Fingerprint and strips the
         // token from any hop that leaves the configured server (redirects).
 
-        return chain.proceed(requestBuilder.build())
+        val response = chain.proceed(requestBuilder.build())
+        // the server no longer accepts the session: the TV forgets the person at once
+        if (sent != null && response.code == 401) {
+            val body = runCatching { response.peekBody(PEEK_BYTES).string() }.getOrNull()
+            if (DeviceSession.isExpiredAnswer(body)) DeviceSession.expired(sent)
+        }
+        return response
+    }
+
+    private companion object {
+        const val PEEK_BYTES = 2048L
     }
 
     private fun isStoredServer(url: HttpUrl): Boolean {

@@ -446,6 +446,12 @@ sealed class Screen(val route: String) {
         fun create(link: String? = null): String =
             if (link == null) "settings/tv-pair" else "settings/tv-pair?link=" + android.net.Uri.encode(link)
     }
+    /** "Am TV anmelden": this person on a household TV; `link` = a `gatecontrol://tv-signin` link (QR code, camera app). */
+    data object TvSignin : Screen("settings/tv-signin?link={link}") {
+        const val ARG_LINK = "link"
+        fun create(link: String? = null): String =
+            if (link == null) "settings/tv-signin" else "settings/tv-signin?link=" + android.net.Uri.encode(link)
+    }
     data object SplitTunnel : Screen("settings/split")
     data object TrustedNetworks : Screen("settings/trusted-networks")
     data object LocationSharing : Screen("settings/location")

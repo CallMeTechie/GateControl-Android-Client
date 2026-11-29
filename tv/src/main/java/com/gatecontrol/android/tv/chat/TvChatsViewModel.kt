@@ -48,6 +48,11 @@ class TvChatsViewModel @Inject constructor(
 
     private val _open = MutableStateFlow<Long?>(null)
 
+    /** The person signed out of the household TV: no chat open (the data itself: TvChats.clear). */
+    fun reset() {
+        _open.value = null
+    }
+
     val ui: StateFlow<TvChatsUi> = combine(chats.data, settings.chats, _open) { d, chosen, openId ->
         val visible = TvChatLogic.visible(d.conversations, chosen)
         val open = openId?.let { id -> visible.firstOrNull { it.id == id } }

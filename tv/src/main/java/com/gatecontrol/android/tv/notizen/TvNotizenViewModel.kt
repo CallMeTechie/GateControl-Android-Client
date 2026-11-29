@@ -80,6 +80,16 @@ class TvNotizenViewModel @Inject constructor(private val notizen: TvNotizen) : V
     private var undoJob: Job? = null
     private var messageJob: Job? = null
 
+    /** The person signed out of the household TV: back to „Mein Tag“, nothing open (the data itself: TvNotizen.clear). */
+    fun reset() {
+        undoJob?.cancel()
+        messageJob?.cancel()
+        _place.value = TvNotesPlace.MyDay
+        _undo.value = null
+        _add.value = TvNotesAdd.Closed
+        _message.value = null
+    }
+
     val ui: StateFlow<TvNotizenUi> = combine(notizen.data, _place, _undo, _add, _message) { d, wanted, undo, add, message ->
         val place = TvNotizenLogic.valid(wanted, d.nav)
         val view = d.views[place.key]

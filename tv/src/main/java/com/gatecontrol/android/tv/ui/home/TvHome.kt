@@ -66,6 +66,11 @@ import androidx.tv.material3.Text
 import com.gatecontrol.android.tv.R
 import com.gatecontrol.android.tv.ui.components.TvPill
 import com.gatecontrol.android.tv.ui.components.TvPillTone
+import com.gatecontrol.android.tv.ui.household.TvAvatar
+import com.gatecontrol.android.tv.ui.household.TvHouseholdBar
+import com.gatecontrol.android.tv.ui.household.TvHouseholdButton
+import com.gatecontrol.android.tv.ui.household.TvHouseholdHints
+import com.gatecontrol.android.tv.ui.household.TvHouseholdPills
 import com.gatecontrol.android.tv.ui.theme.GateControlTvTheme
 import com.gatecontrol.android.tv.ui.theme.TV_FOCUS_SCALE
 import kotlinx.coroutines.delay
@@ -139,6 +144,11 @@ fun TvHome(
     /** Another part of the app asks for a page (OK on a camera of the start page). */
     requested: TvDestination? = null,
     onRequestedShown: () -> Unit = {},
+    /**
+     * A household device (the TV belongs to nobody): the pill „Haushalt · <Gerätename>“ or „angemeldet als …“,
+     * „Anmelden“ / „Abmelden“ at the top and at the bottom of the rail, the line of hints. null: a personal TV.
+     */
+    household: TvHouseholdBar? = null,
 ) {
     var current by rememberSaveable { mutableStateOf(TvDestination.Start) }
     val colors = GateControlTvTheme.colors
@@ -146,8 +156,52 @@ fun TvHome(
 
     Box(modifier.fillMaxSize().background(colors.bg)) {
         Column(Modifier.fillMaxSize().padding(start = ContentStart)) {
-            TopBar(status, Modifier.padding(top = 18.dp, end = 30.dp))
+            TopBar(status, household, Modifier.padding(top = 18.dp, end = 30.dp))
             Spacer(Modifier.height(20.dp))
+            Box(Modifier.weight(1f).fillMaxWidth()) { Page(current, startPage, camerasPage, drivePage, mediaPage, gatedropPage, notesPage, messagesPage, homePage, settingsPage) }
+            if (household != null) TvHouseholdHints(household, Modifier.padding(top = 6.dp, bottom = 12.dp, end = 30.dp))
+        }
+        Rail(
+            current = current,
+            badges = badges,
+            hidden = hidden,
+            onSelect = { d -> if (d != current) onOpen(d) { current = d } },
+            opensOnFocus = opensOnFocus,
+            startFocus = startFocus,
+            household = household,
+            modifier = Modifier.align(Alignment.CenterStart),
+        )
+    }
+    // The remote starts on the rail's current page, as in the mockup.
+    LaunchedEffect(Unit) { startFocus.requestFocus() }
+    // a page that leaves the rail (Medien switched off in the server, Drive after the sign-out) is left for the start page
+    LaunchedEffect(hidden) {
+        if (current in hidden) current = TvDestination.Start
+    }
+    LaunchedEffect(requested) {
+        if (requested != null && requested !in hidden) {
+            current = requested
+            onRequestedShown()
+        }
+    }
+}
+
+/** The page of the rail that is open. */
+@Composable
+private fun Page(
+    current: TvDestination,
+    startPage: (@Composable () -> Unit)?,
+    camerasPage: (@Composable () -> Unit)?,
+    drivePage: (@Composable () -> Unit)?,
+    mediaPage: (@Composable () -> Unit)?,
+    gatedropPage: (@Composable () -> Unit)?,
+    notesPage: (@Composable () -> Unit)?,
+    messagesPage: (@Composable () -> Unit)?,
+    homePage: (@Composable () -> Unit)?,
+    settingsPage: (@Composable () -> Unit)?,
+) {
+    val colors = GateControlTvTheme.colors
+    Column(Modifier.fillMaxSize()) {
             if (current == TvDestination.Start) {
                 if (startPage != null) startPage() else StartPage()
             } else if (current == TvDestination.Cameras && camerasPage != null) {
@@ -173,28 +227,6 @@ fun TvHome(
                     color = colors.muted,
                 )
             }
-        }
-        Rail(
-            current = current,
-            badges = badges,
-            hidden = hidden,
-            onSelect = { d -> if (d != current) onOpen(d) { current = d } },
-            opensOnFocus = opensOnFocus,
-            startFocus = startFocus,
-            modifier = Modifier.align(Alignment.CenterStart),
-        )
-    }
-    // The remote starts on the rail's current page, as in the mockup.
-    LaunchedEffect(Unit) { startFocus.requestFocus() }
-    // a page that leaves the rail (Medien switched off in the server) is left for the start page
-    LaunchedEffect(hidden) {
-        if (current in hidden) current = TvDestination.Start
-    }
-    LaunchedEffect(requested) {
-        if (requested != null && requested !in hidden) {
-            current = requested
-            onRequestedShown()
-        }
     }
 }
 
@@ -214,6 +246,7 @@ private fun Rail(
     onSelect: (TvDestination) -> Unit,
     opensOnFocus: (TvDestination) -> Boolean,
     startFocus: FocusRequester,
+    household: TvHouseholdBar?,
     modifier: Modifier = Modifier,
 ) {
     val colors = GateControlTvTheme.colors
@@ -294,11 +327,44 @@ private fun Rail(
                 }
             }
         }
+        if (household != null) {
+            Spacer(Modifier.weight(1f))
+            RailPerson(household, Modifier.padding(bottom = 14.dp))
+        }
+    }
+}
+
+/** The rail's last entry on a household device: „Anmelden“ (a person) or the avatar of who is signed in (OK: sign out). */
+@Composable
+private fun RailPerson(bar: TvHouseholdBar, modifier: Modifier = Modifier) {
+    val colors = GateControlTvTheme.colors
+    val person = bar.person
+    val shape = RoundedCornerShape(9.dp)
+    val ring = Border(BorderStroke(2.dp, colors.focus), shape = shape)
+    val label = if (person == null) stringResource(R.string.tv_hh_sign_in) else stringResource(R.string.tv_hh_rail_signed_in, person.name)
+    Surface(
+        onClick = if (person == null) bar.onSignIn else bar.onSignOut,
+        modifier = modifier.size(32.dp).semantics { contentDescription = label },
+        shape = ClickableSurfaceDefaults.shape(shape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent,
+            contentColor = colors.faint,
+            focusedContainerColor = colors.panel2,
+            focusedContentColor = colors.text,
+        ),
+        border = ClickableSurfaceDefaults.border(focusedBorder = ring),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    ) {
+        if (person == null) {
+            Icon(TvIcons.Person, contentDescription = null, modifier = Modifier.align(Alignment.Center).size(15.dp))
+        } else {
+            TvAvatar(person, 26.dp, Modifier.align(Alignment.Center))
+        }
     }
 }
 
 @Composable
-private fun TopBar(status: TvTopStatus?, modifier: Modifier = Modifier) {
+private fun TopBar(status: TvTopStatus?, household: TvHouseholdBar?, modifier: Modifier = Modifier) {
     val colors = GateControlTvTheme.colors
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
@@ -308,8 +374,12 @@ private fun TopBar(status: TvTopStatus?, modifier: Modifier = Modifier) {
             Icon(TvIcons.Mark, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(14.dp))
         }
         Text(stringResource(R.string.tv_brand), style = MaterialTheme.typography.titleMedium, color = colors.text)
-        if (status != null) TvPill(status.text, status.tone) else TvPill(stringResource(R.string.tv_status_not_paired))
-        Spacer(Modifier.weight(1f))
+        // the pills take what is left; the button and the clock keep their size
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (status != null) TvPill(status.text, status.tone) else TvPill(stringResource(R.string.tv_status_not_paired))
+            if (household != null) TvHouseholdPills(household)
+        }
+        if (household != null) TvHouseholdButton(household)
         Clock()
     }
 }
@@ -335,7 +405,7 @@ internal fun Clock() {
         onDispose { context.unregisterReceiver(receiver) }
     }
     val text = remember(now) { DateFormat.getTimeFormat(context).format(Date(now)) }
-    Text(text, style = MaterialTheme.typography.headlineSmall, color = GateControlTvTheme.colors.muted)
+    Text(text, style = MaterialTheme.typography.headlineSmall, color = GateControlTvTheme.colors.muted, maxLines = 1, softWrap = false)
 }
 
 @Composable
