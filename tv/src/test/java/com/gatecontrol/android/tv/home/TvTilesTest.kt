@@ -3,6 +3,8 @@ package com.gatecontrol.android.tv.home
 import com.gatecontrol.android.common.SplitTunnelMode
 import com.gatecontrol.android.quickactions.QuickActionControlItem
 import com.gatecontrol.android.quickactions.QuickActionItem
+import com.gatecontrol.android.quickactions.QuickActionLookItem
+import com.gatecontrol.android.quickactions.QuickActionLookStateItem
 import com.gatecontrol.android.quickactions.QuickActionWidgetItem
 import com.gatecontrol.android.tunnel.SplitTunnelConfig
 import com.gatecontrol.android.tv.tunnel.TvSplitTunnel
@@ -103,5 +105,55 @@ class TvTilesTest {
         assertEquals(SplitTunnelConfig(), TvSplitTunnel.config(TvSplitTunnelSettings(SplitTunnelMode.INCLUDE, setOf("not a package")), own, allowed))
         assertEquals(SplitTunnelConfig(), TvSplitTunnel.config(TvSplitTunnelSettings(SplitTunnelMode.EXCLUDE, setOf(own)), own, allowed))
         assertEquals(SplitTunnelConfig(), TvSplitTunnel.config(TvSplitTunnelSettings(SplitTunnelMode.INCLUDE, setOf("org.example.media")), own, ""))
+    }
+
+    // ─── what an action tile says ──────────────────────────────────────────
+
+    private val lockLook = QuickActionLookItem(QuickActionLookStateItem("M1", "good"), QuickActionLookStateItem("M2", "warn"))
+    private val homeLook = QuickActionLookItem(QuickActionLookStateItem("A", "good"), QuickActionLookStateItem("H", "neutral"))
+
+    /** The door plugin's lock switch: on = zugesperrt, off = aufgesperrt; the title is the state, the subtitle the lock. */
+    private fun lock(state: String?, title: String) = QuickActionItem(
+        "gatecontrol-door", "Tür", "1:toggle", title, subtitle = "Haustür", toggle = true, state = state, look = lockLook,
+        verbOn = "Zusperren", verbOff = "Aufsperren",
+    )
+
+    /** The door plugin's Ring mode: on = away („Abwesend“), off = home („Zuhause“). */
+    private fun ringMode(state: String?, title: String) = QuickActionItem(
+        "gatecontrol-door", "Tür", "mode:1", title, subtitle = "Wohnung", toggle = true, state = state, look = homeLook,
+        verbOn = "Abwesend", verbOff = "Zuhause",
+    )
+
+    @Test
+    fun `a switch with its own look names its state in the title - no On or Off below`() {
+        // the report: „Aufgesperrt · Aus“ and „Zuhause · Aus“ — now the state word and the lock's / location's name
+        assertEquals(TvTileLine.Text("Haustür"), TvTileText.line(lock("off", "Aufgesperrt")))
+        assertEquals(TvTileLine.Text("Haustür"), TvTileText.line(lock("on", "Zugesperrt")))
+        assertEquals(TvTileLine.Text("Wohnung"), TvTileText.line(ringMode("off", "Zuhause")))
+        assertEquals(TvTileLine.Text("Wohnung"), TvTileText.line(ringMode("on", "Abwesend")))
+        // unknown state (moving, unclear): still no On / Off
+        assertEquals(TvTileLine.Text("Haustür"), TvTileText.line(lock(null, "Zustand unklar")))
+        assertEquals(null, TvTileText.line(lock("off", "Aufgesperrt").copy(subtitle = null)))
+    }
+
+    @Test
+    fun `the colour follows the state's look - off is unlocked, amber`() {
+        assertEquals("warn", TvTileText.tone(lock("off", "Aufgesperrt")))
+        assertEquals("good", TvTileText.tone(lock("on", "Zugesperrt")))
+        assertEquals("neutral", TvTileText.tone(ringMode("off", "Zuhause")))
+        assertEquals(null, TvTileText.tone(lock(null, "Zustand unklar")))
+        // what OK does next: the verb of the other state
+        assertEquals("Zusperren", lock("off", "Aufgesperrt").confirmLabel)
+        assertEquals("Aufsperren", lock("on", "Zugesperrt").confirmLabel)
+    }
+
+    @Test
+    fun `a plain switch (a lamp, its title is its name) still says On or Off, a button its subtitle`() {
+        val lamp = QuickActionItem("gatecontrol-smarthome", "Smart Home", "light:1", "Stehlampe", subtitle = "Licht", toggle = true, state = "on", verbOn = "Einschalten", verbOff = "Ausschalten")
+        assertEquals(TvTileLine.On, TvTileText.line(lamp))
+        assertEquals(TvTileLine.Off, TvTileText.line(lamp.copy(state = "off")))
+        assertEquals(TvTileLine.Text("Licht"), TvTileText.line(lamp.copy(state = null)))
+        assertEquals(TvTileLine.Text("Szene"), TvTileText.line(light.copy(subtitle = "Szene")))
+        assertEquals(null, TvTileText.line(light))
     }
 }

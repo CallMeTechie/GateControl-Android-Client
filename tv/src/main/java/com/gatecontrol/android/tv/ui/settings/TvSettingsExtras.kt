@@ -5,9 +5,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
@@ -28,6 +31,7 @@ import com.gatecontrol.android.tv.ui.components.TvPill
 import com.gatecontrol.android.tv.ui.components.TvPillTone
 import com.gatecontrol.android.tv.ui.components.TvPinDialog
 import com.gatecontrol.android.tv.ui.components.TvRowEnd
+import com.gatecontrol.android.tv.ui.drive.requestSoon
 import com.gatecontrol.android.tv.ui.theme.GateControlTvTheme
 
 /** The one-time ADB command for "Über anderen Apps einblenden" (Fire OS has no setting for it). */
@@ -50,6 +54,23 @@ fun TvNoticeOptions(
     onLoadCameras: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onLoadCameras() }
+    // „Einmal per ADB“: the step-by-step page instead of the options; back on the row afterwards
+    var guide by rememberSaveable { mutableStateOf(false) }
+    var back by rememberSaveable { mutableStateOf(false) }
+    val overlayRow = remember { FocusRequester() }
+    if (guide) {
+        TvAdbGuide(TvAdbTask.OVERLAY) {
+            guide = false
+            back = true
+        }
+        return
+    }
+    LaunchedEffect(back) {
+        if (back) {
+            overlayRow.requestSoon()
+            back = false
+        }
+    }
     TvOptionRow(
         title = stringResource(R.string.tv_notices_push),
         description = stringResource(R.string.tv_notices_push_desc),
@@ -69,13 +90,12 @@ fun TvNoticeOptions(
         end = TvRowEnd.Arrow,
         onClick = { onBell(bell.copy(mode = modes[(modes.indexOf(bell.mode) + 1) % modes.size])) },
     )
-    var showAdb by rememberSaveable { mutableStateOf(false) }
     TvOptionRow(
         title = stringResource(R.string.tv_overlay_right),
-        description = if (showAdb) stringResource(R.string.tv_overlay_howto, OVERLAY_ADB)
-        else stringResource(if (canDrawOverlays) R.string.tv_overlay_granted else R.string.tv_overlay_missing),
+        description = stringResource(if (canDrawOverlays) R.string.tv_overlay_granted else R.string.tv_overlay_missing),
         end = TvRowEnd.Arrow,
-        onClick = { showAdb = !showAdb },
+        onClick = { guide = true },
+        modifier = Modifier.focusRequester(overlayRow),
         badge = {
             if (canDrawOverlays) TvPill(stringResource(R.string.tv_overlay_on), TvPillTone.Accent, dot = false)
             else TvPill(stringResource(R.string.tv_adb_once), TvPillTone.Warn, dot = false)

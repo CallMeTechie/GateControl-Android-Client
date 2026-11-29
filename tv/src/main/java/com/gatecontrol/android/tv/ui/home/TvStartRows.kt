@@ -65,6 +65,8 @@ import com.gatecontrol.android.tv.ui.components.TvPillTone
 import com.gatecontrol.android.tv.home.TvRunNotice
 import com.gatecontrol.android.tv.home.TvSetpoint
 import com.gatecontrol.android.tv.home.TvTile
+import com.gatecontrol.android.tv.home.TvTileLine
+import com.gatecontrol.android.tv.home.TvTileText
 import com.gatecontrol.android.tv.ui.theme.GateControlTvTheme
 import com.gatecontrol.android.tv.ui.theme.TV_FOCUS_SCALE
 import com.gatecontrol.android.tv.ui.zuhause.dayWord
@@ -367,18 +369,26 @@ private val TileHeight = 74.dp
 private fun ActionTile(tile: TvTile.Action, busy: Boolean, onClick: () -> Unit) {
     val colors = GateControlTvTheme.colors
     val item = tile.item
-    val subtitle = when {
-        busy -> stringResource(R.string.tv_tile_running)
-        item.toggle && item.state == "on" -> stringResource(R.string.tv_tile_on)
-        item.toggle && item.state == "off" -> stringResource(R.string.tv_tile_off)
-        else -> item.subtitle
+    val subtitle = if (busy) stringResource(R.string.tv_tile_running) else when (val line = TvTileText.line(item)) {
+        TvTileLine.On -> stringResource(R.string.tv_tile_on)
+        TvTileLine.Off -> stringResource(R.string.tv_tile_off)
+        is TvTileLine.Text -> line.text
+        null -> null
+    }
+    // the state's own colour (a lock: green locked, amber unlocked), else accent while on
+    val tint = when (TvTileText.tone(item)) {
+        "good" -> colors.accentText
+        "warn" -> colors.warn
+        "crit" -> colors.error
+        "neutral" -> colors.muted
+        else -> if (item.isOn) colors.accentText else colors.muted
     }
     TvCard(TileWidth, TileHeight, onClick = { if (!busy) onClick() }, on = item.isOn, description = listOfNotNull(item.title, subtitle).joinToString(", ")) {
         Column(Modifier.fillMaxSize().padding(9.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Icon(
                 TvIcons.fromPath(item.displayIcon, if (tile.door) TvIcons.Door else TvIcons.Bolt),
                 contentDescription = null,
-                tint = if (item.isOn) colors.accentText else colors.muted,
+                tint = tint,
                 modifier = Modifier.size(16.dp),
             )
             Column {

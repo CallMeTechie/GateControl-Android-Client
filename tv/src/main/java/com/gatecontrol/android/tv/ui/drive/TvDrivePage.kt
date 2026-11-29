@@ -50,6 +50,7 @@ import com.gatecontrol.android.tv.ui.components.TvPill
 import com.gatecontrol.android.tv.ui.components.TvPillTone
 import com.gatecontrol.android.tv.ui.home.TvCard
 import com.gatecontrol.android.tv.ui.home.TvIcons
+import com.gatecontrol.android.tv.ui.home.TvRailFocus
 import com.gatecontrol.android.tv.ui.theme.GateControlTvTheme
 
 private val PictureBg = Color(0xFF0B0F14)
@@ -112,10 +113,12 @@ fun TvDrivePage(
 
 /**
  * Focus [this] as soon as its element is there: a lazy grid composes its cards a frame later, a request before that
- * fails. Gives up after a few frames.
+ * fails. Gives up after a few frames — and does nothing while the remote is on the rail ([TvRailFocus]).
  */
 internal suspend fun FocusRequester.requestSoon() {
     repeat(FOCUS_FRAMES) {
+        // the remote moves over the rail (the page opened by itself): it stays there
+        if (TvRailFocus.active) return
         if (runCatching { requestFocus() }.getOrDefault(false)) return
         withFrameNanos { }
     }

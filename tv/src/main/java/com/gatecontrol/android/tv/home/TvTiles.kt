@@ -97,3 +97,31 @@ object TvSetpoint {
     /** The value differs from what the server has (worth sending). */
     fun changed(control: QuickActionControlItem, value: Double): Boolean = abs(value - control.number) > control.step / 1000
 }
+
+/** The second line of an action tile (besides „Läuft …“ while it runs). */
+sealed interface TvTileLine {
+    data object On : TvTileLine
+
+    data object Off : TvTileLine
+
+    data class Text(val text: String) : TvTileLine
+}
+
+/** What an action tile says, by the server's contract of a switch. Pure, unit-tested. */
+object TvTileText {
+    /**
+     * A switch with its own `look` names its state in the title („Zugesperrt“ / „Aufgesperrt“ of a lock, „Zuhause“ /
+     * „Abwesend“ of the Ring mode — the plugin sends the title of the current state, as the phone shows it): the
+     * second line is then the subtitle (the lock's or the location's name), never „An“ / „Aus“ — „Aufgesperrt · Aus“
+     * read as if the lock were off. A plain switch (a lamp: the title is its name) still says „An“ / „Aus“.
+     */
+    fun line(item: QuickActionItem): TvTileLine? = when {
+        item.toggle && item.look != null -> item.subtitle?.let { TvTileLine.Text(it) }
+        item.toggle && item.state == "on" -> TvTileLine.On
+        item.toggle && item.state == "off" -> TvTileLine.Off
+        else -> item.subtitle?.let { TvTileLine.Text(it) }
+    }
+
+    /** The tone of the icon: the current state's own one („good“ locked, „warn“ unlocked), else null (on / off). */
+    fun tone(item: QuickActionItem): String? = item.currentLook?.tone
+}

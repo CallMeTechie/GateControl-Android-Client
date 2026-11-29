@@ -37,12 +37,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,6 +68,7 @@ import com.gatecontrol.android.tv.ui.components.TvPill
 import com.gatecontrol.android.tv.ui.components.TvPillTone
 import com.gatecontrol.android.tv.ui.theme.GateControlTvTheme
 import com.gatecontrol.android.tv.ui.theme.TV_FOCUS_SCALE
+import kotlinx.coroutines.delay
 import java.util.Date
 
 /** The pages of the rail on the left (mockup "GateControl TV", start page). */
@@ -98,7 +104,7 @@ internal val StartRows = listOf(
 private val RailWidth = 56.dp
 private val ContentStart = 75.dp
 
-/** The pill of the status bar: the VPN once paired ("VPN verbunden · gate.example.com"). */
+/** The pill of the status bar: the VPN once paired ("VPN verbunden", never the server's address). */
 data class TvTopStatus(val text: String, val tone: TvPillTone)
 
 /**
@@ -125,6 +131,11 @@ fun TvHome(
     hidden: Set<TvDestination> = emptySet(),
     /** Asked before a page opens (the TV PIN of Einstellungen); calls `open` when it may. */
     onOpen: (TvDestination, open: () -> Unit) -> Unit = { _, open -> open() },
+    /**
+     * Whether a page opens as soon as the remote rests on its icon in the rail (no OK): every page that would open
+     * without asking; one behind the TV PIN (or its first offer) waits for OK, so no PIN dialog pops up while moving.
+     */
+    opensOnFocus: (TvDestination) -> Boolean = { true },
     /** Another part of the app asks for a page (OK on a camera of the start page). */
     requested: TvDestination? = null,
     onRequestedShown: () -> Unit = {},
@@ -168,6 +179,7 @@ fun TvHome(
             badges = badges,
             hidden = hidden,
             onSelect = { d -> if (d != current) onOpen(d) { current = d } },
+            opensOnFocus = opensOnFocus,
             startFocus = startFocus,
             modifier = Modifier.align(Alignment.CenterStart),
         )
@@ -186,18 +198,45 @@ fun TvHome(
     }
 }
 
+/** How long the remote rests on a rail icon before its page opens: moving over several icons opens none of them. */
+internal const val RAIL_OPEN_DELAY_MS = 350L
+
+/**
+ * The rail: ▲ ▼ moves over the pages, the page under the focus opens by itself after [RAIL_OPEN_DELAY_MS] (no OK
+ * needed, [opensOnFocus]); OK on the open page's icon goes into the page (▶ too). Coming back with ◀ lands on the
+ * open page's icon, not on the one beside the focused card.
+ */
 @Composable
 private fun Rail(
     current: TvDestination,
     badges: Map<TvDestination, Int>,
     hidden: Set<TvDestination>,
     onSelect: (TvDestination) -> Unit,
+    opensOnFocus: (TvDestination) -> Boolean,
     startFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     val colors = GateControlTvTheme.colors
+    val focusManager = LocalFocusManager.current
+    val requesters = remember { TvDestination.entries.associateWith { if (it == TvDestination.Start) startFocus else FocusRequester() } }
+    var focused by remember { mutableStateOf<TvDestination?>(null) }
+    LaunchedEffect(focused, current) {
+        val d = focused ?: return@LaunchedEffect
+        if (d == current || d in hidden || !opensOnFocus(d)) return@LaunchedEffect
+        delay(RAIL_OPEN_DELAY_MS)
+        onSelect(d)
+    }
+    DisposableEffect(Unit) { onDispose { TvRailFocus.active = false } }
     Column(
         modifier
+            .onFocusChanged { TvRailFocus.active = it.hasFocus }
+            .focusProperties {
+                onEnter = {
+                    // into the rail: on the open page's icon
+                    if (current !in hidden) requesters.getValue(current).requestFocus()
+                }
+            }
+            .focusGroup()
             .width(RailWidth)
             .fillMaxHeight()
             .background(colors.rail)
@@ -216,11 +255,15 @@ private fun Rail(
             val ring = Border(BorderStroke(2.dp, colors.focus), shape = shape)
             Surface(
                 selected = destination == current,
-                onClick = { onSelect(destination) },
+                // OK: the page if not open yet (behind a PIN), else into it
+                onClick = { if (destination == current) focusManager.moveFocus(FocusDirection.Right) else onSelect(destination) },
                 modifier = Modifier
                     .size(32.dp)
                     .semantics { contentDescription = label }
-                    .then(if (destination == TvDestination.Start) Modifier.focusRequester(startFocus) else Modifier),
+                    .focusRequester(requesters.getValue(destination))
+                    .onFocusChanged { state ->
+                        if (state.isFocused) focused = destination else if (focused == destination) focused = null
+                    },
                 shape = SelectableSurfaceDefaults.shape(shape),
                 colors = SelectableSurfaceDefaults.colors(
                     containerColor = Color.Transparent,
@@ -343,4 +386,14 @@ private fun PlaceholderCard(width: Dp, height: Dp) {
             modifier = Modifier.align(Alignment.BottomStart).padding(9.dp),
         )
     }
+}
+
+/**
+ * Whether the remote is on the rail right now. A page opened by moving over its icon must not pull the focus into
+ * itself (its first card once loaded, [com.gatecontrol.android.tv.ui.drive.requestSoon]) — the next ▼ would otherwise
+ * not reach the next icon. Main thread only (Compose focus).
+ */
+object TvRailFocus {
+    var active: Boolean = false
+        internal set
 }

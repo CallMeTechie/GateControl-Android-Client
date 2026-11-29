@@ -95,6 +95,7 @@ import com.gatecontrol.android.tv.security.TvPinUnlocks
 import com.gatecontrol.android.tv.ui.notizen.TvNotizenActions
 import com.gatecontrol.android.tv.ui.notizen.TvNotizenPage
 import com.gatecontrol.android.common.ContinueLink
+import com.gatecontrol.android.tv.cameras.TvCameraList
 import com.gatecontrol.android.tv.chat.TvChatPhotos
 import com.gatecontrol.android.tv.chat.TvChats
 import com.gatecontrol.android.tv.chat.TvChatsViewModel
@@ -388,15 +389,15 @@ class TvActivity : ComponentActivity() {
         val consentDenied by main.consentDenied.collectAsStateWithLifecycle()
         val check by updates.check.collectAsStateWithLifecycle()
         val download by updates.download.collectAsStateWithLifecycle()
-        val host = main.serverHost()
         val status = when (tunnel) {
-            is TunnelState.Connected -> TvTopStatus(stringResource(R.string.tv_status_vpn_on, host), TvPillTone.Accent)
+            is TunnelState.Connected -> TvTopStatus(stringResource(R.string.tv_status_vpn_on), TvPillTone.Accent)
             is TunnelState.Connecting, is TunnelState.Reconnecting -> TvTopStatus(stringResource(R.string.tv_vpn_connecting), TvPillTone.Info)
-            else -> TvTopStatus(stringResource(R.string.tv_status_vpn_off, host), TvPillTone.Neutral)
+            else -> TvTopStatus(stringResource(R.string.tv_status_vpn_off), TvPillTone.Neutral)
         }
         val tiles by home.tiles.collectAsStateWithLifecycle()
         val busy by home.busy.collectAsStateWithLifecycle()
         val cameras by home.cameras.collectAsStateWithLifecycle()
+        val cameraList by home.cameraList.collectAsStateWithLifecycle()
         val previews by home.previews.collectAsStateWithLifecycle()
         val notice by home.notice.collectAsStateWithLifecycle()
         val load by home.load.collectAsStateWithLifecycle()
@@ -467,6 +468,10 @@ class TvActivity : ComponentActivity() {
         var offerFor by remember { mutableStateOf<Pair<TvPinFunction, () -> Unit>?>(null) }
         var newPinFor by remember { mutableStateOf<Pair<TvPinFunction, () -> Unit>?>(null) }
         // A page behind the TV PIN; Notizen and Nachrichten stay open for a while after it (TvPinHold).
+        // opens without a dialog: no PIN offer, no PIN or one still open
+        val pinFree: (TvPinFunction) -> Boolean = { function ->
+            !pinState.offersPin(function) && !(pinState.needsPin(function) && !(function.holds && pinUnlocks.isOpen(function)))
+        }
         val askPin: (TvPinFunction, () -> Unit) -> Unit = { function, open ->
             when {
                 pinState.offersPin(function) -> offerFor = function to open
@@ -549,6 +554,9 @@ class TvActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(Unit) { home.refresh() }
+        // the VPN (again) up: the home cameras may only now be reachable
+        val vpnUp = tunnel is TunnelState.Connected
+        LaunchedEffect(vpnUp) { if (vpnUp) home.reloadCameras() }
         TvHome(
             status = status,
             startPage = {
@@ -621,9 +629,12 @@ class TvActivity : ComponentActivity() {
                 )
             },
             camerasPage = {
+                // the page asks again each time (the list at the app's start may have come before the network)
+                LaunchedEffect(Unit) { home.reloadCameras() }
                 LaunchedEffect(wanted) { home.showLive(wanted) }
                 TvCamerasPage(
                     cameras = cameras,
+                    line = TvCameraList.line(cameraList),
                     live = live,
                     sourceFactory = home.live::sourceFactory,
                     onShow = { wanted = it },
@@ -708,20 +719,16 @@ class TvActivity : ComponentActivity() {
             // Medien only while the server's plugin „Medien“ gives it (the right, a source, its licence)
             hidden = if (mediaServer.visible) emptySet() else setOf(TvDestination.Media),
             onOpen = { destination, open ->
-                val function = when (destination) {
-                    TvDestination.Settings -> TvPinFunction.SETTINGS
-                    TvDestination.Drive -> TvPinFunction.DRIVE
-                    TvDestination.Notes -> TvPinFunction.NOTES
-                    TvDestination.Messages -> TvPinFunction.MESSAGES
-                    else -> null
-                }
+                val function = pinFunctionOf(destination)
                 if (function != null) askPin(function, open) else open()
             },
+            // a page behind the TV PIN (or its first offer) waits for OK; every other one opens on the focus
+            opensOnFocus = { destination -> pinFunctionOf(destination)?.let(pinFree) ?: true },
             requested = requested,
             onRequestedShown = { requested = null },
             settingsPage = {
                 TvSettingsPage(
-                    connection = TvConnectionUi(tunnel, host, main.tunnelAddress(), autostart, openOnBoot, consentDenied),
+                    connection = TvConnectionUi(tunnel, main.tunnelAddress(), autostart, openOnBoot, consentDenied),
                     update = TvUpdateUi(updates.version, check, download),
                     deviceName = pairingApi.deviceName(),
                     onVpn = ::setVpn,
@@ -937,4 +944,13 @@ class TvActivity : ComponentActivity() {
         const val COVER_PX = 160
         const val IDLE_CHECK_MS = 30_000L
     }
+}
+
+/** The TV PIN function in front of a page of the rail, null: none. */
+private fun pinFunctionOf(destination: TvDestination): TvPinFunction? = when (destination) {
+    TvDestination.Settings -> TvPinFunction.SETTINGS
+    TvDestination.Drive -> TvPinFunction.DRIVE
+    TvDestination.Notes -> TvPinFunction.NOTES
+    TvDestination.Messages -> TvPinFunction.MESSAGES
+    else -> null
 }
