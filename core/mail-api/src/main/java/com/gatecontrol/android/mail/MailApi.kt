@@ -347,6 +347,10 @@ class MailApi @Inject constructor(
     suspend fun todoToFamily(messageId: Long, index: Int): MResult<String> =
         post("ai/$messageId/todo/${index.coerceAtLeast(0)}", MailJson.todoBody(), parse = MailJson::where)
 
+    /** Mail 1.19.0: a to-do taken over as a task into „Notizen & Aufgaben“ (`on`) or out again → taken now. */
+    suspend fun todoTask(messageId: Long, index: Int, on: Boolean): MResult<Boolean> =
+        post("ai/$messageId/todo/${index.coerceAtLeast(0)}", MailJson.taskBody(on), parse = { MailJson.taken(it) ?: on })
+
     // ─── Drive ──────────────────────────────────────────────────────
 
     suspend fun suggest(messageId: Long, attachmentId: Long): MResult<MSuggest> =
