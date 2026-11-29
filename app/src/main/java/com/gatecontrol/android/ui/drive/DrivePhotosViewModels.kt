@@ -501,6 +501,18 @@ class DriveAlbumViewModel @Inject constructor(
         viewModelScope.launch { changed(api.updateAlbum(albumId, frame = on), if (on) "album_frame_on" else "album_frame_off") }
     }
 
+    /** Drive 1.34: the household TV shows this family album without a sign-in, or not; then the album is loaded again. */
+    fun setHousehold(on: Boolean) {
+        viewModelScope.launch {
+            val r = api.patchAlbum(albumId, household = on)
+            _message.value = DriveHouseholdAlbum.message(r, on)
+            if (r is DResult.Ok) {
+                _album.value = DriveLoad.Ready(r.value)
+                pager.reload(quiet = true)
+            }
+        }
+    }
+
     /** The ticked photo as the album's cover. */
     fun coverSelected() {
         val id = _selected.value.singleOrNull() ?: return
@@ -563,4 +575,18 @@ class DriveAlbumViewModel @Inject constructor(
     }
 
     suspend fun fetch(node: DNode): DResult<File> = transfers.fetch(node)
+}
+
+/** The household switch of an album (Drive 1.34), pure. */
+internal object DriveHouseholdAlbum {
+    /** The switch shows with the right to switch it and the feature, whatever `canFrame` says. */
+    fun shows(album: com.gatecontrol.android.drive.DAlbum, me: com.gatecontrol.android.drive.DMe?): Boolean =
+        album.canHousehold && me?.has(com.gatecontrol.android.drive.DMe.FEATURE_HOUSEHOLD_ALBUMS) == true
+
+    /** The message after `PATCH`: done, „nicht erlaubt“ (403 forbidden, field household), else the Drive code. */
+    fun message(r: DResult<*>, on: Boolean): String = when {
+        r is DResult.Ok -> if (on) "album_household_on" else "album_household_off"
+        r is DResult.Failed && r.http == 403 && (r.code == "forbidden" || r.body?.get("field")?.takeIf { it.isJsonPrimitive }?.asString == "household") -> "album_household_forbidden"
+        else -> r.errorCode() ?: "failed"
+    }
 }

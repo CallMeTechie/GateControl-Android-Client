@@ -112,6 +112,14 @@
     <string name="drive_album_frame_desc">Das Wandtablet zeigt die Fotos dieses Albums als Diashow.</string>
     <string name="drive_album_frame_on">Das Album läuft jetzt im Fotorahmen.</string>
     <string name="drive_album_frame_off">Das Album ist nicht mehr im Fotorahmen.</string>
+    <string name="drive_album_household">Am Fernseher ohne Anmeldung zeigen</string>
+    <string name="drive_album_household_desc">Jeder vor dem Fernseher sieht die Bilder, auch ohne Anmeldung. Jedes Familienmitglied kann das zurücknehmen.</string>
+    <string name="drive_album_household_on">Der Haushalts-TV zeigt dieses Album jetzt.</string>
+    <string name="drive_album_household_off">Der Haushalts-TV zeigt dieses Album nicht mehr.</string>
+    <string name="drive_album_household_forbidden">Das darfst du bei diesem Album nicht ändern.</string>
+    <string name="drive_album_household_confirm_title">„%1$s“ am Fernseher zeigen?</string>
+    <string name="drive_album_household_confirm">Jeder vor dem Fernseher sieht die Bilder dieses Albums, auch ohne Anmeldung – auch Besuch. Jedes Familienmitglied kann das zurücknehmen.</string>
+    <string name="drive_album_household_confirm_yes">Am Fernseher zeigen</string>
     <plurals name="drive_album_add_confirm">
         <item quantity="one">%1$d Foto hinzufügen</item>
         <item quantity="other">%1$d Fotos hinzufügen</item>

@@ -442,6 +442,15 @@ class DriveApi @Inject constructor(
         return patch("albums/$album", DriveJson.albumPatchBody(name, coverId, frame), DriveJson::albumAnswer)
     }
 
+    /**
+     * Drive 1.34: show the family album on the household TV without a sign-in, or not (`household` alone, read access
+     * is enough). 403 `forbidden` with `field: household`: not allowed.
+     */
+    suspend fun patchAlbum(id: String, household: Boolean): DResult<DAlbum> {
+        val album = DriveJson.albumId(id) ?: return bad()
+        return patch("albums/$album", DriveJson.albumPatchBody(household = household), DriveJson::albumAnswer)
+    }
+
     /** The album goes, its photos stay. */
     suspend fun deleteAlbum(id: String): DResult<Unit> {
         val album = DriveJson.albumId(id) ?: return bad()

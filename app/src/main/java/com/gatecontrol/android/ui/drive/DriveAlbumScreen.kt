@@ -52,6 +52,7 @@ fun DriveAlbumScreen(onBack: () -> Unit, viewModel: DriveAlbumViewModel = hiltVi
     val me by viewModel.live.me.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var askHousehold by remember { mutableStateOf(false) }
     var viewing by rememberSaveable { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(message) {
@@ -77,9 +78,20 @@ fun DriveAlbumScreen(onBack: () -> Unit, viewModel: DriveAlbumViewModel = hiltVi
         when (val s = album) {
             DriveLoad.Loading -> if (!photos.loaded) DriveLoading()
             is DriveLoad.Error -> DriveErrorBox(s.code, onRetry = viewModel::refresh)
-            // the photo frame only with its own right (`canFrame`), not with `canEdit` alone
-            is DriveLoad.Ready -> if (s.value.canFrame && me?.has(DMe.FEATURE_FRAME) == true) {
-                Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { FrameCard(s.value, onFrame = viewModel::setFrame) }
+            // the photo frame only with its own right (`canFrame`), not with `canEdit` alone; the household TV
+            // (Drive 1.34) with `canHousehold`, whatever `canFrame` says
+            is DriveLoad.Ready -> {
+                val frame = s.value.canFrame && me?.has(DMe.FEATURE_FRAME) == true
+                val household = DriveHouseholdAlbum.shows(s.value, me)
+                if (frame || household) {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        FrameCard(
+                            s.value,
+                            onFrame = if (frame) viewModel::setFrame else null,
+                            onHousehold = if (household) ({ on -> if (on) askHousehold = true else viewModel.setHousehold(false) }) else null,
+                        )
+                    }
+                }
             }
         }
         if (album !is DriveLoad.Error) {
@@ -125,6 +137,13 @@ fun DriveAlbumScreen(onBack: () -> Unit, viewModel: DriveAlbumViewModel = hiltVi
             onDismiss = { renaming = false },
         )
     }
+    if (askHousehold && a != null) {
+        HouseholdAlbumDialog(
+            name = a.name,
+            onConfirm = { askHousehold = false; viewModel.setHousehold(true) },
+            onDismiss = { askHousehold = false },
+        )
+    }
     if (deleting && a != null) {
         AlertDialog(
             onDismissRequest = { deleting = false },
@@ -159,4 +178,16 @@ private fun AlbumBar(title: String, canEdit: Boolean, onBack: () -> Unit, onAdd:
             }
         }
     }
+}
+
+/** Before the household TV shows a family album without a sign-in (like the portal asks). */
+@Composable
+internal fun HouseholdAlbumDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.drive_album_household_confirm_title, name)) },
+        text = { Text(stringResource(R.string.drive_album_household_confirm)) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.drive_album_household_confirm_yes)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.drive_cancel), color = GateControlTheme.extraColors.muted) } },
+    )
 }
