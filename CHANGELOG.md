@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.169.2] - 2026-11-29
+
+### Fixes
+- Kameras ohne Antwort neu laden, Seite beim Fokus öffnen, Schalter mit Zustandswort, keine Server-Adresse, ADB-Anleitung (#326)
+
+---
+
 ## [1.169.1] - 2026-11-28
 
 ### Fixes
