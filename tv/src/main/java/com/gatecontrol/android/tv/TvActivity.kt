@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -14,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gatecontrol.android.media.MediaHub
@@ -127,6 +130,7 @@ import com.gatecontrol.android.tv.household.TvSigninViewModel
 import com.gatecontrol.android.tv.ui.household.TvHouseholdBar
 import com.gatecontrol.android.tv.ui.household.TvSigninActions
 import com.gatecontrol.android.tv.ui.household.TvSigninDialog
+import com.gatecontrol.android.tv.ui.household.TvSessionNoticeOverlay
 import com.gatecontrol.android.tv.ui.household.TvStillThereDialog
 import dagger.hilt.android.AndroidEntryPoint
 import timber.log.Timber
@@ -168,6 +172,7 @@ class TvActivity : ComponentActivity() {
     @Inject lateinit var mailData: TvMail
     @Inject lateinit var composerKit: TvComposerKit
     @Inject lateinit var household: TvHousehold
+    @Inject lateinit var sessionNotices: com.gatecontrol.android.tv.household.TvSessionNotices
 
     /** „Wer bist du?“ is open (the menu key or „Anmelden“). */
     private var signinOpen by mutableStateOf(false)
@@ -227,7 +232,12 @@ class TvActivity : ComponentActivity() {
                     setVpn(true)
                 }
             }
-            Paired()
+            Box(Modifier.fillMaxSize()) {
+                Paired()
+                // a new mail / chat message of the person signed in on this household TV, a few seconds, never kept
+                val sessionNotice by sessionNotices.current.collectAsStateWithLifecycle()
+                TvSessionNoticeOverlay(sessionNotice)
+            }
         } else {
             TvPairScreen(state, onEvent = pairing::dispatch)
         }
@@ -853,7 +863,7 @@ class TvActivity : ComponentActivity() {
                     notices = {
                         TvNoticeOptions(push, prefs::setPush, bell, prefs::setDoorbell, prefs.canDrawOverlays(), bellCameras, prefs::loadCameras)
                     },
-                    security = { TvSecurityOptions(pinState, prefs::checkPin, prefs::setPin, prefs::removePin, prefs::setRequired) },
+                    security = { TvSecurityOptions(pinState, prefs::checkPin, prefs::setPin, prefs::removePin, prefs::setRequired, household = hh != null) },
                     frame = {
                         val frameStatus by prefs.frameStatus.collectAsStateWithLifecycle()
                         TvFrameOptions(frame, frameStatus, prefs.frameServer(), prefs::setFrame, ::startFrame, prefs::refreshFrame)

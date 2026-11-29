@@ -4,7 +4,9 @@ import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
@@ -27,7 +30,13 @@ import com.gatecontrol.android.quickactions.QuickActionItem
 import com.gatecontrol.android.quickactions.QuickActionLookItem
 import com.gatecontrol.android.quickactions.QuickActionLookStateItem
 import com.gatecontrol.android.tv.home.TvTiles
+import com.gatecontrol.android.notify.model.HouseholdNotice
 import com.gatecontrol.android.tv.household.TvPerson
+import com.gatecontrol.android.tv.household.TvSessionNotice
+import com.gatecontrol.android.tv.security.TvPinCheck
+import com.gatecontrol.android.tv.security.TvPinHash
+import com.gatecontrol.android.tv.security.TvPinRules
+import com.gatecontrol.android.tv.security.TvPinState
 import com.gatecontrol.android.tv.household.TvPersonTile
 import com.gatecontrol.android.tv.household.TvSigninProblem
 import com.gatecontrol.android.tv.household.TvSigninQr
@@ -88,7 +97,12 @@ class TvHouseholdUiTest {
     )
 
     @Composable
-    private fun Screen(bar: TvHouseholdBar, hidden: Set<TvDestination>, overlay: (@Composable () -> Unit)? = null) {
+    private fun Screen(
+        bar: TvHouseholdBar,
+        hidden: Set<TvDestination>,
+        notice: TvSessionNotice? = null,
+        overlay: (@Composable () -> Unit)? = null,
+    ) {
         GateControlTvTheme {
             Box(Modifier.fillMaxSize().background(GateControlTvTheme.colors.bg).testTag("shot")) {
                 TvHome(
@@ -97,6 +111,7 @@ class TvHouseholdUiTest {
                     hidden = hidden,
                     household = bar,
                 )
+                TvSessionNoticeOverlay(notice)
                 if (overlay != null) {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) { overlay() }
                 }
@@ -116,6 +131,9 @@ class TvHouseholdUiTest {
         for (page in listOf("Drive", "Notizen", "Nachrichten")) rule.onNodeWithContentDescription(page).assertDoesNotExist()
         // no server address anywhere
         rule.onNodeWithText("example", substring = true).assertDoesNotExist()
+        // „Haustür öffnen“ without a PIN badge: the door opens without sign-in and without the TV PIN
+        rule.onNodeWithText("Haustür öffnen").assertExists()
+        rule.onNodeWithText("PIN").assertDoesNotExist()
         shot("tv-haushalt-start")
         rule.onNode(hasText("Anmelden") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         rule.onNodeWithContentDescription("Anmelden").performSemanticsAction(SemanticsActions.OnClick)
@@ -190,5 +208,68 @@ class TvHouseholdUiTest {
         assertEquals(1, out)
         left = 5
         rule.onNodeWithText("0:05", substring = true).assertExists()
+    }
+
+    @Test
+    fun aNewMailOfThePersonSignedInAppearsAtTheBottomRightWithSenderAndSubjectOnly() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            Screen(
+                TvHouseholdBar("Wohnzimmer-TV", alex, 15, {}, {}),
+                emptySet(),
+                notice = TvSessionNotice(1, HouseholdNotice.Kind.MAIL, "Mila Muster", "Treffen morgen um 10 Uhr im Café", "Alex"),
+            )
+        }
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.onNodeWithText("Neue Mail für Alex").assertExists()
+        rule.onNodeWithText("Mila Muster").assertExists()
+        rule.onNodeWithText("Treffen morgen um 10 Uhr im Café").assertExists()
+        shot("tv-haushalt-hinweis-mail")
+    }
+
+    @Test
+    fun aChatMessageWithoutPreviewShowsOnlyWhoWrote() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            Screen(
+                TvHouseholdBar("Wohnzimmer-TV", alex, 15, {}, {}),
+                emptySet(),
+                notice = TvSessionNotice(2, HouseholdNotice.Kind.CHAT, "Neue Nachricht von Sam", "", "Alex"),
+            )
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Neue Nachricht für Alex").assertExists()
+        rule.onNodeWithText("Neue Nachricht von Sam").assertExists()
+        shot("tv-haushalt-hinweis-chat")
+    }
+
+    @Test
+    fun nothingShowsWithoutANotice() {
+        rule.setContent { Screen(TvHouseholdBar("Wohnzimmer-TV", null, 15, {}, {}), personal, notice = null) }
+        rule.onNodeWithText("Neue Mail", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Neue Nachricht", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun theTvPinOfAHouseholdTvIsOnlyForTheSettings() {
+        rule.setContent {
+            GateControlTvTheme {
+                Column(Modifier.fillMaxSize().background(GateControlTvTheme.colors.bg).padding(24.dp).testTag("shot")) {
+                    com.gatecontrol.android.tv.ui.settings.TvSecurityOptions(
+                        pin = TvPinRules.setPin(TvPinState(), TvPinHash.hash("1357")),
+                        checkPin = { TvPinCheck.Ok },
+                        onSetPin = {},
+                        onRemovePin = {},
+                        onRequired = { _, _ -> },
+                        household = true,
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("Einstellungen öffnen").assertExists()
+        rule.onNodeWithText("Tür öffnen, auf- und zusperren").assertDoesNotExist()
+        rule.onNodeWithText("Drive").assertDoesNotExist()
+        rule.onNodeWithText("Die Haustür öffnet ohne PIN", substring = true).assertExists()
+        shot("tv-haushalt-tv-pin")
     }
 }

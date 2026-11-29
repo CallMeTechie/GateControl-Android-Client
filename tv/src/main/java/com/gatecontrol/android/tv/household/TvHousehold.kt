@@ -77,8 +77,10 @@ class TvSignOutCleaner @Inject constructor(
     private val mail: TvMail,
     private val notes: TvNotizen,
     private val selection: TvMediaSelection,
+    private val notices: TvSessionNotices,
 ) {
     fun clean() {
+        runCatching { notices.clear() }
         runCatching { chats.clear() }
         runCatching { mail.clear() }
         runCatching { notes.clear() }

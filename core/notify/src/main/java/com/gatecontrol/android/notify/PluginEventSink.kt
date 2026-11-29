@@ -1,5 +1,6 @@
 package com.gatecontrol.android.notify
 
+import com.gatecontrol.android.notify.model.HouseholdNotice
 import com.google.gson.JsonElement
 
 /**
@@ -17,6 +18,12 @@ interface PluginEventSink {
 
     /** `hello` of a new connection: what happened while offline is missing. */
     fun onStreamOpen() {}
+
+    /**
+     * `event: household_notice`: a new mail or chat message of the person signed in on this household TV (core
+     * 1.331+). Only GateControl TV shows it; the phone app never gets one and ignores it.
+     */
+    fun onHouseholdNotice(notice: HouseholdNotice) {}
 
     companion object {
         /** Ignores everything (tests, builds without plugin features). */

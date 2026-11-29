@@ -233,3 +233,25 @@ sealed interface ServerControl {
     /** GateControl 1.330 (household devices): the personal sign-in on this TV ended (phone, administrator, expired). */
     data class HouseholdSession(val state: String, val reason: String?) : ServerControl
 }
+
+/**
+ * `event: household_notice` (GateControl 1.331, household devices): a new mail ([Kind.MAIL]) or chat message
+ * ([Kind.CHAT]) of the person signed in on this TV — [title] (the sender) and [body] (subject or short text, may be
+ * empty) exactly like the phone's push, nothing else. Never stored; [sid] is the start of the SHA-256 of the session
+ * the server sent it for (the TV shows it only while that is its own session).
+ */
+data class HouseholdNotice(val id: Long, val kind: Kind, val title: String, val body: String, val sid: String) {
+    enum class Kind(val wire: String) {
+        MAIL("mail"),
+        CHAT("chat");
+
+        companion object {
+            fun fromWire(raw: String?): Kind? = entries.firstOrNull { it.wire == raw }
+        }
+    }
+
+    companion object {
+        const val MAX_TITLE = 120
+        const val MAX_BODY = 160
+    }
+}

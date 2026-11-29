@@ -192,4 +192,21 @@ class TvPinTest {
         assertFalse(TvPinLeave.lockOnReturn(1_000L, 1_000L + TvPinLeave.DICTATION_GRACE_MS))
         assertTrue(TvPinLeave.lockOnReturn(1_000L, 1_000L + TvPinLeave.DICTATION_GRACE_MS + 1))
     }
+
+    @Test
+    fun `a household TV opens the front door without the TV PIN, only Einstellungen asks`() {
+        var state = TvPinRules.setPin(TvPinState(), hash("1357"))
+        state = TvPinRules.setRequired(state, TvPinFunction.SETTINGS, true)
+        state = TvPinRules.setRequired(state, TvPinFunction.DRIVE, true)
+        // a personal TV: the door asks (the first PIN switches it on), like before
+        assertTrue(state.needsPin(TvPinFunction.DOOR, household = false))
+        assertTrue(state.needsPin(TvPinFunction.DRIVE, household = false))
+        // a household TV: never the door; Drive, Notizen, Nachrichten are behind the person's sign-in
+        assertFalse(state.needsPin(TvPinFunction.DOOR, household = true))
+        assertFalse(state.needsPin(TvPinFunction.DRIVE, household = true))
+        assertFalse(state.needsPin(TvPinFunction.MESSAGES, household = true))
+        assertTrue(state.needsPin(TvPinFunction.SETTINGS, household = true))
+        assertEquals(listOf(TvPinFunction.SETTINGS), TvPinFunction.shown(household = true))
+        assertEquals(TvPinFunction.AVAILABLE, TvPinFunction.shown(household = false))
+    }
 }

@@ -46,6 +46,7 @@ class TvDoorbellViewModel @Inject constructor(
     private val door: DoorRepository,
     private val media: TvCameraMedia,
     private val pins: TvPinStore,
+    private val household: com.gatecontrol.android.tv.household.TvHousehold,
     private val settings: TvSettings,
     val live: TvLiveCamera,
 ) : ViewModel() {
@@ -103,7 +104,7 @@ class TvDoorbellViewModel @Inject constructor(
         media.decodeImage(image)?.let { _ui.value = _ui.value.copy(picture = it) }
     }
 
-    /** "Tür öffnen": the confirmation if the plugin asks for one, the TV PIN if set so, then the action. */
+    /** "Tür öffnen": the confirmation if the plugin asks for one, the TV PIN if set so (never on a household TV), then the action. */
     fun open() {
         val lock = _ui.value.lock ?: return
         val a = action ?: return
@@ -112,7 +113,7 @@ class TvDoorbellViewModel @Inject constructor(
         _ui.value = _ui.value.copy(
             step = when {
                 DoorLogic.Step.CONFIRM in steps -> OpenStep.Confirm
-                pins.needsPin(TvPinFunction.DOOR) -> OpenStep.Pin
+                pins.needsPin(TvPinFunction.DOOR, household.isHousehold) -> OpenStep.Pin
                 else -> OpenStep.Running
             },
         )
@@ -122,7 +123,7 @@ class TvDoorbellViewModel @Inject constructor(
     fun confirmed() {
         val lock = _ui.value.lock ?: return
         val a = action ?: return
-        if (pins.needsPin(TvPinFunction.DOOR)) {
+        if (pins.needsPin(TvPinFunction.DOOR, household.isHousehold)) {
             _ui.value = _ui.value.copy(step = OpenStep.Pin)
         } else {
             _ui.value = _ui.value.copy(step = OpenStep.Running)

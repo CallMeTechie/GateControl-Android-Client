@@ -149,19 +149,24 @@ fun TvSecurityOptions(
     onSetPin: (String) -> Unit,
     onRemovePin: () -> Unit,
     onRequired: (TvPinFunction, Boolean) -> Unit,
+    /** A household TV: only Einstellungen asks for the PIN (the door never; Drive, Notizen, Nachrichten need a sign-in). */
+    household: Boolean = false,
 ) {
     val colors = GateControlTvTheme.colors
     // What waits for the old PIN: change, remove or switching a function off.
     var verifyFor by rememberSaveable { mutableStateOf<String?>(null) }
     var newPin by rememberSaveable { mutableStateOf(false) }
     Text(stringResource(R.string.tv_pin_intro), style = MaterialTheme.typography.bodySmall, color = colors.muted, modifier = Modifier.padding(bottom = 4.dp))
+    if (household) {
+        Text(stringResource(R.string.tv_pin_household_note), style = MaterialTheme.typography.bodySmall, color = colors.muted, modifier = Modifier.padding(bottom = 4.dp))
+    }
     if (!pin.hasPin) {
         TvOptionRow(stringResource(R.string.tv_pin_set), stringResource(R.string.tv_pin_set_desc), TvRowEnd.Arrow, onClick = { newPin = true })
     } else {
         TvOptionRow(stringResource(R.string.tv_pin_change), null, TvRowEnd.Arrow, onClick = { verifyFor = "change" })
         TvOptionRow(stringResource(R.string.tv_pin_remove), stringResource(R.string.tv_pin_remove_desc), TvRowEnd.Arrow, onClick = { verifyFor = "remove" })
     }
-    for (f in TvPinFunction.AVAILABLE) {
+    for (f in TvPinFunction.shown(household)) {
         val on = pin.needsPin(f)
         TvOptionRow(
             title = stringResource(

@@ -378,4 +378,32 @@ class PushEventParserTest {
         assertFalse(old.known)
         assertEquals(com.gatecontrol.android.notify.model.EmailChannel.UNKNOWN, old)
     }
+
+    @Test
+    fun `household notice - mail or chat, plain text, cut, bound to a session id`() {
+        val e = PushEventParser.parse(
+            "household_notice",
+            null,
+            """{"id":52,"kind":"chat","title":"Anna\u0007","body":"Bist du\nschon unterwegs?","at":"2026-11-29T18:02:11.000Z","sid":"3f9a0c1b7d2e4a65"}""",
+        ) as PushEvent.Household
+        val n = e.notice
+        assertEquals(52L, n.id)
+        assertEquals(com.gatecontrol.android.notify.model.HouseholdNotice.Kind.CHAT, n.kind)
+        assertEquals("Anna", n.title)
+        assertEquals("Bist du schon unterwegs?", n.body)
+        assertEquals("3f9a0c1b7d2e4a65", n.sid)
+
+        val long = PushEventParser.parse("household_notice", null, """{"kind":"mail","title":"${"t".repeat(300)}","body":"${"b".repeat(400)}","sid":"0000000000000000"}""")
+            as PushEvent.Household
+        assertEquals(120, long.notice.title.length)
+        assertEquals(160, long.notice.body.length)
+        assertEquals(0L, long.notice.id)
+
+        // unknown kind, missing or malformed session id, no sender: ignored
+        assertTrue(PushEventParser.parse("household_notice", null, """{"kind":"notes","title":"A","sid":"3f9a0c1b7d2e4a65"}""") is PushEvent.Ignored)
+        assertTrue(PushEventParser.parse("household_notice", null, """{"kind":"mail","title":"A"}""") is PushEvent.Ignored)
+        assertTrue(PushEventParser.parse("household_notice", null, """{"kind":"mail","title":"A","sid":"3F9A0C1B7D2E4A65"}""") is PushEvent.Ignored)
+        assertTrue(PushEventParser.parse("household_notice", null, """{"kind":"mail","title":" ","sid":"3f9a0c1b7d2e4a65"}""") is PushEvent.Ignored)
+        assertTrue(PushEventParser.parse("household_notice", null, "kaputt") is PushEvent.Ignored)
+    }
 }

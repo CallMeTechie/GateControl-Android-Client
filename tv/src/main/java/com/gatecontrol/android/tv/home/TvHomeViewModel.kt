@@ -49,6 +49,7 @@ class TvHomeViewModel @Inject constructor(
     private val doorApi: DoorApi,
     private val media: TvCameraMedia,
     private val pins: TvPinStore,
+    private val household: com.gatecontrol.android.tv.household.TvHousehold,
     /** The page "Kameras": one camera live. */
     val live: TvLiveCamera,
 ) : ViewModel() {
@@ -151,7 +152,7 @@ class TvHomeViewModel @Inject constructor(
 
     // ─── Running a tile ─────────────────────────────────────────────
 
-    /** OK on [tile]: its action, or first the PIN (door, if set so) and / or the confirmation. */
+    /** OK on [tile]: its action, or first the PIN (door, if set so and not a household TV) and / or the confirmation. */
     fun press(tile: TvTile) {
         val item = when (tile) {
             is TvTile.Action -> tile.item
@@ -159,7 +160,8 @@ class TvHomeViewModel @Inject constructor(
         }
         if (item.key in _busy.value) return
         val door = tile is TvTile.Action && tile.door
-        val needsPin = door && pins.needsPin(TvPinFunction.DOOR)
+        // a household TV: the front door opens without the TV PIN
+        val needsPin = door && pins.needsPin(TvPinFunction.DOOR, household.isHousehold)
         if (needsPin || item.needsConfirm) {
             _pending.value = TvPendingRun(tile, item, needsPin, item.needsConfirm)
             return

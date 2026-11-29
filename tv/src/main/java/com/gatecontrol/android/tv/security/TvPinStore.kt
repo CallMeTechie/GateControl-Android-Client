@@ -29,6 +29,9 @@ class TvPinStore @Inject constructor(@ApplicationContext context: Context) {
 
     fun needsPin(function: TvPinFunction): Boolean = _state.value.needsPin(function)
 
+    /** [needsPin] on this TV ([household]: the front door never asks, see [TvPinFunction.HOUSEHOLD]). */
+    fun needsPin(function: TvPinFunction, household: Boolean): Boolean = _state.value.needsPin(function, household)
+
     suspend fun check(pin: String): TvPinCheck = withContext(Dispatchers.Default) {
         synchronized(this@TvPinStore) {
             val (next, result) = TvPinRules.check(_state.value, pin, clock())

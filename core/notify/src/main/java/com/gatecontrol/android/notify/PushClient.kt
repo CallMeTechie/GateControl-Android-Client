@@ -219,6 +219,8 @@ class PushClient @Inject constructor(
                         }
                         is PushEvent.Plugin -> runCatching { pluginEvents.onPluginEvent(event.plugin, event.type, event.data) }
                             .onFailure { Timber.w("Push: plugin event not handled (%s)", it.javaClass.simpleName) }
+                        is PushEvent.Household -> runCatching { pluginEvents.onHouseholdNotice(event.notice) }
+                            .onFailure { Timber.w("Push: household notice not handled (%s)", it.javaClass.simpleName) }
                         is PushEvent.Ignored -> Timber.d("Push: event %s ignored (%s)", event.type, event.reason)
                     }
                 },

@@ -4,6 +4,7 @@ import com.gatecontrol.android.network.PushHelloDto
 import com.gatecontrol.android.network.PushIdsDto
 import com.gatecontrol.android.network.PushNotificationDto
 import com.gatecontrol.android.notify.model.EmailChannel
+import com.gatecontrol.android.notify.model.HouseholdNotice
 import com.gatecontrol.android.notify.model.PushAction
 import com.gatecontrol.android.notify.model.PushActionType
 import com.gatecontrol.android.notify.model.PushMessage
@@ -50,6 +51,13 @@ sealed interface PushEvent {
      * the app feature that knows the plugin validates every field.
      */
     data class Plugin(val plugin: String, val type: String, val data: JsonElement?) : PushEvent
+
+    /**
+     * `event: household_notice` (core 1.331+, no id, not acked, never stored): a new mail or chat message of the person
+     * signed in on this household TV right now. Only GateControl TV looks at it, and only while [HouseholdNotice.sid]
+     * is its own session.
+     */
+    data class Household(val notice: HouseholdNotice) : PushEvent
 
     /** Unknown or malformed event (future types, `policy`, …): ignored. */
     data class Ignored(val type: String?, val reason: String) : PushEvent
@@ -107,6 +115,7 @@ object PushEventParser {
             "read" -> PushEvent.Read(ids(gson.fromJson(data, PushIdsDto::class.java)))
             "revoke" -> PushEvent.Revoke(ids(gson.fromJson(data, PushIdsDto::class.java)))
             "plugin" -> plugin(data)
+            "household_notice" -> householdNotice(data)
             else -> PushEvent.Ignored(type, "unknown_type")
         }
     } catch (e: Exception) {
@@ -152,6 +161,21 @@ object PushEventParser {
             ?: return PushEvent.Ignored("plugin", "invalid_type")
         val data = o.get("data")?.takeIf { !it.isJsonNull }
         return PushEvent.Plugin(plugin, type, data)
+    }
+
+    private val SID_RE = Regex("^[0-9a-f]{16}$")
+
+    /** `{ id, kind: mail|chat, title, body, at, sid }`; plain text, title ≤ 120, body ≤ 160; anything else is ignored. */
+    private fun householdNotice(raw: String): PushEvent {
+        if (raw.length > MAX_DATA_JSON) return PushEvent.Ignored("household_notice", "too_large")
+        val o = JsonParser.parseString(raw).takeIf { it.isJsonObject }?.asJsonObject
+            ?: return PushEvent.Ignored("household_notice", "invalid")
+        val kind = HouseholdNotice.Kind.fromWire(o.str("kind")) ?: return PushEvent.Ignored("household_notice", "invalid_kind")
+        val sid = o.str("sid")?.takeIf { SID_RE.matches(it) } ?: return PushEvent.Ignored("household_notice", "invalid_sid")
+        val title = clean(o.str("title"), HouseholdNotice.MAX_TITLE)
+        if (title.isBlank()) return PushEvent.Ignored("household_notice", "invalid_title")
+        val id = o.get("id")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong?.takeIf { it > 0 } ?: 0L
+        return PushEvent.Household(HouseholdNotice(id, kind, title, clean(o.str("body"), HouseholdNotice.MAX_BODY), sid))
     }
 
     /** `ids` of the control `places`: at most 100 positive ids, never a name or a point. */
