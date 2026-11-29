@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.170.0] - 2026-11-29
+
+### Features
+- „Zu tun“ der KI als Aufgabe übernehmen oder herausnehmen (#327)
+
+---
+
 ## [1.169.2] - 2026-11-29
 
 ### Fixes
