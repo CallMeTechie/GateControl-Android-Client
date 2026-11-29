@@ -172,8 +172,7 @@ class TvActivity : ComponentActivity() {
     /** „Wer bist du?“ is open (the menu key or „Anmelden“). */
     private var signinOpen by mutableStateOf(false)
 
-    /** The menu key went down at (elapsed realtime); held long it signs out at once. */
-    private var menuDownAt = 0L
+    /** The menu key was held (signed out): its release opens nothing. */
     private var menuHandled = false
 
     /** GateControl's own viewer or player is opening over this activity: leaving for it keeps what the PIN opened. */
@@ -338,29 +337,34 @@ class TvActivity : ComponentActivity() {
      * The menu key on a household TV: pressed — „Wer bist du?“ (nobody signed in); held — sign out at once, without a
      * question. Elsewhere it does what it always did.
      */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode != KeyEvent.KEYCODE_MENU || !household.isHousehold || pairing.state.value !is PairState.Paired) {
-            return super.dispatchKeyEvent(event)
-        }
+    private fun menuForHousehold(keyCode: Int): Boolean =
+        keyCode == KeyEvent.KEYCODE_MENU && household.isHousehold && pairing.state.value is PairState.Paired
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (!menuForHousehold(keyCode)) return super.onKeyDown(keyCode, event)
         household.key()
-        when (event.action) {
-            KeyEvent.ACTION_DOWN -> {
-                if (event.repeatCount == 0) {
-                    menuDownAt = SystemClock.elapsedRealtime()
-                    menuHandled = false
-                } else if (!menuHandled && (event.isLongPress || SystemClock.elapsedRealtime() - menuDownAt >= MENU_LONG_MS)) {
-                    menuHandled = true
-                    if (household.signedIn.value != null) {
-                        signinOpen = false
-                        household.signOut(TvSessionClock.REASON_MENU_KEY)
-                    }
-                }
-            }
-            KeyEvent.ACTION_UP -> {
-                if (!menuHandled && household.signedIn.value == null) signinOpen = true
-                menuHandled = false
-            }
+        if (event.repeatCount == 0) {
+            menuHandled = false
+            // onKeyLongPress follows when the key is held
+            event.startTracking()
         }
+        return true
+    }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+        if (!menuForHousehold(keyCode)) return super.onKeyLongPress(keyCode, event)
+        menuHandled = true
+        if (household.signedIn.value != null) {
+            signinOpen = false
+            household.signOut(TvSessionClock.REASON_MENU_KEY)
+        }
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (!menuForHousehold(keyCode)) return super.onKeyUp(keyCode, event)
+        if (!menuHandled && !event.isCanceled && household.signedIn.value == null) signinOpen = true
+        menuHandled = false
         return true
     }
 
@@ -1075,8 +1079,6 @@ class TvActivity : ComponentActivity() {
         const val COVER_PX = 160
         const val IDLE_CHECK_MS = 30_000L
 
-        /** Held this long the menu key signs out (if the system sends no long press). */
-        const val MENU_LONG_MS = 800L
     }
 }
 

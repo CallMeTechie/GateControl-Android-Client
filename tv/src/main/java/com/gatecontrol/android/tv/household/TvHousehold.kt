@@ -15,7 +15,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -222,7 +221,7 @@ class TvHousehold @Inject constructor(
         cleaner.clean()
         _signedOut.value += 1
         if (tellServer && session != null) {
-            scope.launch(NonCancellable) {
+            scope.launch {
                 val server = setupRepository.getServerUrl()
                 runCatching {
                     withTimeoutOrNull(5_000) {
