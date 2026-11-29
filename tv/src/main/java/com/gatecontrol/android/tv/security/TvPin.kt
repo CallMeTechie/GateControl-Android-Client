@@ -39,6 +39,16 @@ enum class TvPinFunction(val wire: String, val holds: Boolean = false, val defau
         /** Shown in the settings now (the vault once it exists on the TV). */
         val AVAILABLE = listOf(DOOR, SETTINGS, DRIVE, NOTES, MESSAGES)
 
+        /**
+         * A household TV (it belongs to nobody): only Einstellungen asks for the TV PIN. The front door opens without
+         * sign-in and without a PIN (the household's decision); Drive, Notizen and Nachrichten are behind the person's
+         * sign-in instead.
+         */
+        val HOUSEHOLD = listOf(SETTINGS)
+
+        /** The functions the settings offer, and the only ones that ask for the PIN, on this TV. */
+        fun shown(household: Boolean): List<TvPinFunction> = if (household) HOUSEHOLD else AVAILABLE
+
         fun fromWire(raw: String?): TvPinFunction? = entries.firstOrNull { it.wire == raw }
     }
 }
@@ -128,6 +138,10 @@ data class TvPinState(
     /** [function] asks for the PIN: a PIN exists and the settings say "mit PIN" for it (or it is on by default). */
     fun needsPin(function: TvPinFunction): Boolean =
         hasPin && (function in required || (function.defaultOn && function !in off))
+
+    /** [needsPin] on this TV: a household TV asks only for the functions of [TvPinFunction.HOUSEHOLD] (never the door). */
+    fun needsPin(function: TvPinFunction, household: Boolean): Boolean =
+        function in TvPinFunction.shown(household) && needsPin(function)
 
     /** Opening [function] first asks whether to set a PIN: none exists, it is meant to have one, not asked before. */
     fun offersPin(function: TvPinFunction): Boolean = !hasPin && function.defaultOn && function !in offered

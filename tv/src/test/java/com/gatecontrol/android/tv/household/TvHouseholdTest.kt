@@ -43,6 +43,7 @@ class TvHouseholdTest {
     private val mail = mockk<TvMail>(relaxed = true)
     private val notes = mockk<TvNotizen>(relaxed = true)
     private val selection = TvMediaSelection()
+    private val notices = TvSessionNotices().apply { scope = CoroutineScope(UnconfinedTestDispatcher()) }
     private val api = mockk<ApiClient>(relaxed = true)
     private val provider = mockk<ApiClientProvider> { every { getClient(any()) } returns api }
     private val setup = mockk<SetupRepository> { every { getServerUrl() } returns "https://gate.example.com" }
@@ -53,7 +54,7 @@ class TvHouseholdTest {
 
     @BeforeEach
     fun setUp() {
-        household = TvHousehold(provider, setup, TvSignOutCleaner(chats, mail, notes, selection)).apply {
+        household = TvHousehold(provider, setup, TvSignOutCleaner(chats, mail, notes, selection, notices)).apply {
             clock = { now }
             // no ticker loop in these tests: the clock rules have their own test
             scope = CoroutineScope(UnconfinedTestDispatcher())
@@ -96,6 +97,19 @@ class TvHouseholdTest {
         verify { notes.clear() }
         assertEquals(1, household.signedOut.value)
         coVerify { api.householdSignOutWith(session, HouseholdSignOutRequest("menu_key")) }
+    }
+
+    @Test
+    fun `a notice on screen goes the moment the person signs out, a late one is not shown`() {
+        signIn()
+        val sid = TvSessionNoticeRules.sidOf(session)!!
+        val notice = com.gatecontrol.android.notify.model.HouseholdNotice(1, com.gatecontrol.android.notify.model.HouseholdNotice.Kind.MAIL, "Mila", "Treffen", sid)
+        notices.show(notice, DeviceSession.value, household.signedIn.value?.person)
+        assertNotNull(notices.current.value)
+        household.signOut(TvSessionClock.REASON_BUTTON)
+        assertNull(notices.current.value)
+        notices.show(notice, DeviceSession.value, household.signedIn.value?.person)
+        assertNull(notices.current.value)
     }
 
     @Test

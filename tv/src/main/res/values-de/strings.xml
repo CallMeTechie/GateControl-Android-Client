@@ -191,6 +191,7 @@
     <string name="tv_pin_fn_on">Mit PIN</string>
     <string name="tv_pin_fn_off">Ohne PIN</string>
     <string name="tv_pin_fn_needs_pin">Erst eine PIN festlegen</string>
+    <string name="tv_pin_household_note">Auf einem Haushalts-TV fragt nur Einstellungen nach der PIN. Die Haustür öffnet ohne PIN; Drive, Notizen und Nachrichten gibt es erst nach der Anmeldung einer Person.</string>
     <string name="tv_pin_current">Aktuelle PIN</string>
     <string name="tv_pin_for_door">TV-PIN für die Tür</string>
     <string name="tv_pin_for_settings">TV-PIN für die Einstellungen</string>
@@ -797,6 +798,9 @@
     <string name="tv_hh_stay">Angemeldet bleiben</string>
     <string name="tv_hh_sign_out_now">Jetzt abmelden</string>
     <string name="tv_hh_signed_out">Abgemeldet. Der TV zeigt nur noch Haushaltsfunktionen.</string>
+    <!-- a new mail / chat message of the person signed in, a few seconds at the bottom right -->
+    <string name="tv_hh_notice_mail">Neue Mail für %1$s</string>
+    <string name="tv_hh_notice_chat">Neue Nachricht für %1$s</string>
     <string name="tv_hh_rail_signed_in">Angemeldet als %1$s, abmelden</string>
     <string name="tv_hh_settings_locked">Melde dich zuerst an: Chats und Mail-Konten gehören der Person, die angemeldet ist.</string>
 </resources>

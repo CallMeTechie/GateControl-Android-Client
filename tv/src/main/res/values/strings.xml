@@ -191,6 +191,7 @@
     <string name="tv_pin_fn_on">With PIN</string>
     <string name="tv_pin_fn_off">Without PIN</string>
     <string name="tv_pin_fn_needs_pin">Set a PIN first</string>
+    <string name="tv_pin_household_note">A household TV asks for the PIN only for the settings. The front door opens without it; Drive, Notes and Messages need a person to sign in.</string>
     <string name="tv_pin_current">Current PIN</string>
     <string name="tv_pin_for_door">TV PIN for the door</string>
     <string name="tv_pin_for_settings">TV PIN for the settings</string>
@@ -797,6 +798,9 @@
     <string name="tv_hh_stay">Stay signed in</string>
     <string name="tv_hh_sign_out_now">Sign out now</string>
     <string name="tv_hh_signed_out">Signed out. The TV only shows household features now.</string>
+    <!-- a new mail / chat message of the person signed in, a few seconds at the bottom right -->
+    <string name="tv_hh_notice_mail">New mail for %1$s</string>
+    <string name="tv_hh_notice_chat">New message for %1$s</string>
     <string name="tv_hh_rail_signed_in">Signed in as %1$s, sign out</string>
     <string name="tv_hh_settings_locked">Sign in first: chats and mail accounts belong to the person signed in.</string>
 </resources>

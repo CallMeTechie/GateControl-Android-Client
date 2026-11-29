@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,7 +31,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,7 +50,10 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.gatecontrol.android.tv.R
+import com.gatecontrol.android.notify.model.HouseholdNotice
 import com.gatecontrol.android.tv.household.TvPerson
+import com.gatecontrol.android.tv.household.TvSessionNotice
+import com.gatecontrol.android.tv.household.TvSessionNoticeRules
 import com.gatecontrol.android.tv.household.TvSigninError
 import com.gatecontrol.android.tv.household.TvSigninProblem
 import com.gatecontrol.android.tv.household.TvSigninQr
@@ -409,6 +416,46 @@ fun TvStillTherePanel(person: TvPerson, secondsLeft: Int, onStay: () -> Unit, on
         }
     }
     LaunchedEffect(Unit) { runCatching { stay.requestFocus() } }
+}
+
+/**
+ * A new mail or chat message of the person signed in (server ≥ 1.331.0): at the bottom right like the doorbell's window,
+ * sender and subject / short text only, for [TvSessionNoticeRules.SHOW_MS] with a bar running down. Never takes the
+ * focus (the remote keeps working where it was); gone at once when the person signs out.
+ */
+@Composable
+fun TvSessionNoticeOverlay(notice: TvSessionNotice?, modifier: Modifier = Modifier) {
+    val n = notice ?: return
+    val colors = GateControlTvTheme.colors
+    var left by remember(n.key) { mutableFloatStateOf(1f) }
+    LaunchedEffect(n.key) {
+        val steps = 100
+        for (i in steps downTo 0) {
+            left = i / steps.toFloat()
+            delay(TvSessionNoticeRules.SHOW_MS / steps)
+        }
+    }
+    val label = stringResource(if (n.kind == HouseholdNotice.Kind.MAIL) R.string.tv_hh_notice_mail else R.string.tv_hh_notice_chat, n.person)
+    Box(modifier.fillMaxSize()) {
+        Column(
+            Modifier.align(Alignment.BottomEnd).padding(28.dp).width(380.dp)
+                .background(colors.panel, RoundedCornerShape(12.dp))
+                .border(BorderStroke(1.dp, colors.line2), RoundedCornerShape(12.dp))
+                .padding(12.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(if (n.kind == HouseholdNotice.Kind.MAIL) TvIcons.Mail else TvIcons.Chat, contentDescription = null, tint = colors.accentText, modifier = Modifier.size(16.dp))
+                Text(label, style = MaterialTheme.typography.labelMedium, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(n.title, style = MaterialTheme.typography.titleMedium, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (n.body.isNotBlank()) Text(n.body, style = MaterialTheme.typography.bodySmall, color = colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.fillMaxWidth().height(3.dp).background(colors.line, RoundedCornerShape(2.dp))) {
+                Box(Modifier.fillMaxWidth(left).height(3.dp).background(colors.accent, RoundedCornerShape(2.dp)))
+            }
+        }
+    }
 }
 
 private const val MAX_TILES = 6
