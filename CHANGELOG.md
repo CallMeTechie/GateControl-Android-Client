@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.174.0] - 2026-11-29
+
+### Features
+- Familien-Album am Fernseher ohne Anmeldung zeigen (#330)
+
+---
+
 ## [1.173.0] - 2026-11-29
 
 ### Features
