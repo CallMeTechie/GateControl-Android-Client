@@ -92,6 +92,16 @@ class DriveJsonPhotosTest {
         assertNull(DriveJson.albumPage(json("""{"items":[]}""")))
         assertEquals("""{"ids":[1,2]}""", DriveJson.idsBody(listOf(1, 2)).toString())
         assertEquals("""{"frame":true}""", DriveJson.albumPatchBody(frame = true).toString())
+        // Drive 1.34: household alone (read access is enough only without name, cover or frame)
+        assertEquals("""{"household":true}""", DriveJson.albumPatchBody(household = true).toString())
+        assertEquals("""{"household":false}""", DriveJson.albumPatchBody(name = "N", coverId = 3, frame = true, household = false).toString())
+        val hh = DriveJson.album(json("""{"id":"f1","name":"Familie","household":true,"householdBy":7,"canHousehold":true,"canFrame":false}"""))!!
+        assertTrue(hh.household)
+        assertEquals(7L, hh.householdBy)
+        assertTrue(hh.canHousehold)
+        assertFalse(list[0].household)
+        assertNull(list[0].householdBy)
+        assertFalse(list[0].canHousehold)
         assertEquals("""{"name":"N","areaId":"mine:7"}""", DriveJson.albumBody("N", "mine:7").toString())
     }
 

@@ -112,6 +112,14 @@
     <string name="drive_album_frame_desc">The wall tablet shows the photos of this album as a slide show.</string>
     <string name="drive_album_frame_on">The album now runs in the photo frame.</string>
     <string name="drive_album_frame_off">The album is no longer in the photo frame.</string>
+    <string name="drive_album_household">Show on the TV without signing in</string>
+    <string name="drive_album_household_desc">Everyone in front of the TV sees the photos, also without signing in. Every family member can take this back.</string>
+    <string name="drive_album_household_on">The household TV now shows this album.</string>
+    <string name="drive_album_household_off">The household TV no longer shows this album.</string>
+    <string name="drive_album_household_forbidden">You may not change this for this album.</string>
+    <string name="drive_album_household_confirm_title">Show „%1$s“ on the TV?</string>
+    <string name="drive_album_household_confirm">Everyone in front of the TV sees the photos of this album, also without signing in — visitors too. Every family member can take this back.</string>
+    <string name="drive_album_household_confirm_yes">Show on the TV</string>
     <plurals name="drive_album_add_confirm">
         <item quantity="one">Add %1$d photo</item>
         <item quantity="other">Add %1$d photos</item>

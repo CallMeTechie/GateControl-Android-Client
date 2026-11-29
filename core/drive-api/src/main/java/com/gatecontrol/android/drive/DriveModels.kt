@@ -74,6 +74,8 @@ data class DMe(
         const val FEATURE_ALBUMS = "albums"
         /** Drive 1.7: albums can feed the photo frame of the wall tablet. */
         const val FEATURE_FRAME = "frame"
+        /** Drive 1.34: a family album released for the household TV (`PATCH albums/<id>` with `household` alone). */
+        const val FEATURE_HOUSEHOLD_ALBUMS = "householdAlbums"
         const val FEATURE_STORAGE = "storage"
         /** Drive 1.8: AI for documents (what a file is, a suggested name and folder, its deadlines). */
         const val FEATURE_DOC_AI = "docAi"
@@ -415,6 +417,12 @@ data class DAlbum(
     val canEdit: Boolean,
     /** May switch [frame] (the area's rights, for family areas also an administrator or a parent). */
     val canFrame: Boolean = false,
+    /** Drive 1.34 (feature `householdAlbums`): the household TV shows this family album without a sign-in. */
+    val household: Boolean = false,
+    /** Who released it for the household (user id), null: nobody. */
+    val householdBy: Long? = null,
+    /** May switch [household] (read access to the family album is enough; every member may take it back). */
+    val canHousehold: Boolean = false,
 )
 
 /**

@@ -139,6 +139,9 @@ internal fun photosText(context: Context, code: String): String {
         code == "album_cover" -> context.getString(R.string.drive_album_cover_done)
         code == "album_frame_on" -> context.getString(R.string.drive_album_frame_on)
         code == "album_frame_off" -> context.getString(R.string.drive_album_frame_off)
+        code == "album_household_on" -> context.getString(R.string.drive_album_household_on)
+        code == "album_household_off" -> context.getString(R.string.drive_album_household_off)
+        code == "album_household_forbidden" -> context.getString(R.string.drive_album_household_forbidden)
         code == "work_undone" -> context.getString(R.string.drive_work_snack_undone)
         else -> workText(context, code)
     }
@@ -1035,14 +1038,25 @@ internal fun PhotoPickerDialog(
 
 /** The album page's card about the photo frame (feature `frame`, only with the right to switch it, `canFrame`). */
 @Composable
-internal fun FrameCard(album: DAlbum, onFrame: (Boolean) -> Unit) {
+internal fun FrameCard(album: DAlbum, onFrame: ((Boolean) -> Unit)?, onHousehold: ((Boolean) -> Unit)? = null) {
     GcCard(contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        com.gatecontrol.android.ui.components.GcSwitchRow(
-            label = stringResource(R.string.drive_album_frame),
-            description = stringResource(R.string.drive_album_frame_desc),
-            checked = album.frame,
-            onCheckedChange = onFrame,
-        )
+        if (onFrame != null) {
+            com.gatecontrol.android.ui.components.GcSwitchRow(
+                label = stringResource(R.string.drive_album_frame),
+                description = stringResource(R.string.drive_album_frame_desc),
+                checked = album.frame,
+                onCheckedChange = onFrame,
+            )
+        }
+        // Drive 1.34: the household TV shows the album without a sign-in (asked before switching on)
+        if (onHousehold != null) {
+            com.gatecontrol.android.ui.components.GcSwitchRow(
+                label = stringResource(R.string.drive_album_household),
+                description = stringResource(R.string.drive_album_household_desc),
+                checked = album.household,
+                onCheckedChange = onHousehold,
+            )
+        }
     }
 }
 

@@ -593,6 +593,9 @@ object DriveJson {
             updatedAt = o.str("updatedAt")?.take(40),
             canEdit = o.bool("canEdit") ?: false,
             canFrame = o.bool("canFrame") ?: false,
+            household = o.bool("household") ?: false,
+            householdBy = o.long("householdBy")?.takeIf { it > 0 },
+            canHousehold = o.bool("canHousehold") ?: false,
         )
     }
 
@@ -611,7 +614,15 @@ object DriveJson {
         if (areaId != null) addProperty("areaId", areaId)
     }
 
-    fun albumPatchBody(name: String? = null, coverId: Long? = null, frame: Boolean? = null) = JsonObject().apply {
+    /**
+     * `PATCH albums/<id>`. [household] (Drive 1.34) goes alone — with name, cover or frame the server asks for the
+     * right to change the album, for `household` read access is enough.
+     */
+    fun albumPatchBody(name: String? = null, coverId: Long? = null, frame: Boolean? = null, household: Boolean? = null) = JsonObject().apply {
+        if (household != null) {
+            addProperty("household", household)
+            return@apply
+        }
         if (name != null) addProperty("name", name)
         if (coverId != null) addProperty("coverId", coverId)
         if (frame != null) addProperty("frame", frame)
