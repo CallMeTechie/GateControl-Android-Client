@@ -51,6 +51,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.gatecontrol.android.door.HomeCamera
 import com.gatecontrol.android.tv.R
+import com.gatecontrol.android.tv.cameras.TvCamerasLine
 import com.gatecontrol.android.tv.cameras.TvLiveUi
 import com.gatecontrol.android.tv.ui.components.TvPill
 import com.gatecontrol.android.tv.ui.components.TvPillTone
@@ -70,12 +71,19 @@ fun TvCamerasPage(
     onShow: (String) -> Unit,
     onLeave: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Without cameras: still loading, not reachable or really none ([com.gatecontrol.android.tv.cameras.TvCameraList.line]). */
+    line: TvCamerasLine? = if (cameras.isEmpty()) TvCamerasLine.NONE else null,
 ) {
     val colors = GateControlTvTheme.colors
     LaunchedEffect(cameras.isNotEmpty()) { if (cameras.isNotEmpty() && live.cameraId == null) onShow(cameras.first().id) }
     DisposableEffect(Unit) { onDispose { onLeave() } }
     if (cameras.isEmpty()) {
-        Text(stringResource(R.string.tv_cameras_none), style = MaterialTheme.typography.bodyLarge, color = colors.muted)
+        val text = when (line) {
+            TvCamerasLine.LOADING -> R.string.tv_cameras_loading
+            TvCamerasLine.UNREACHABLE -> R.string.tv_cameras_unreachable
+            else -> R.string.tv_cameras_none
+        }
+        Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, color = colors.muted)
         return
     }
     Row(modifier.fillMaxSize().padding(end = 30.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {

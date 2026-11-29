@@ -11,7 +11,10 @@ import com.gatecontrol.android.quickactions.QuickActionItem
 import com.gatecontrol.android.quickactions.QuickActionRepository
 import com.gatecontrol.android.quickactions.QuickActionResult
 import com.gatecontrol.android.quickactions.QuickActionsLoad
+import com.gatecontrol.android.tv.cameras.TvCameraList
+import com.gatecontrol.android.tv.cameras.TvCameraListState
 import com.gatecontrol.android.tv.cameras.TvCameraMedia
+import com.gatecontrol.android.tv.cameras.TvCamerasLoad
 import com.gatecontrol.android.tv.cameras.TvLiveCamera
 import com.gatecontrol.android.tv.cameras.TvLiveUi
 import com.gatecontrol.android.tv.security.TvPinFunction
@@ -24,6 +27,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -55,8 +59,15 @@ class TvHomeViewModel @Inject constructor(
 
     val load: StateFlow<QuickActionsLoad> = quickActions.load
 
-    private val _cameras = MutableStateFlow<List<HomeCamera>>(emptyList())
-    val cameras: StateFlow<List<HomeCamera>> = _cameras.asStateFlow()
+    private val _cameraList = MutableStateFlow(TvCameraListState())
+
+    /** The home cameras and whether the server answered (the page "Kameras" tells loading / unreachable / none). */
+    val cameraList: StateFlow<TvCameraListState> = _cameraList.asStateFlow()
+
+    val cameras: StateFlow<List<HomeCamera>> = _cameraList.map { it.cameras }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private var camerasJob: Job? = null
 
     private val _previews = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
     val previews: StateFlow<Map<String, Bitmap>> = _previews.asStateFlow()
@@ -77,7 +88,27 @@ class TvHomeViewModel @Inject constructor(
     fun refresh() {
         viewModelScope.launch { tabLayout.refresh() }
         viewModelScope.launch { quickActions.refresh() }
-        viewModelScope.launch { loadCameras() }
+        reloadCameras()
+    }
+
+    /**
+     * Asks for the home cameras again (the page "Kameras" opened, the VPN just connected); while there is no answer,
+     * again after a few seconds ([TvCameraList.retryInMs]) — not only once at the app's start.
+     */
+    fun reloadCameras() {
+        camerasJob?.cancel()
+        camerasJob = viewModelScope.launch {
+            var failures = 0
+            while (true) {
+                if (_cameraList.value.load is TvCamerasLoad.Failed && _cameraList.value.cameras.isEmpty()) {
+                    _cameraList.value = _cameraList.value.copy(load = TvCamerasLoad.Loading)
+                }
+                loadCameras()
+                if (_cameraList.value.load !is TvCamerasLoad.Failed) break
+                failures++
+                delay(TvCameraList.retryInMs(failures))
+            }
+        }
     }
 
     /** The start page is in front: previews every few seconds; gone: stop. */
@@ -86,19 +117,15 @@ class TvHomeViewModel @Inject constructor(
         if (!visible) return
         stills = viewModelScope.launch {
             while (true) {
-                _cameras.value.forEach { cam -> loadPreview(cam.id) }
+                _cameraList.value.cameras.forEach { cam -> loadPreview(cam.id) }
                 delay(CameraStillEveryMs)
             }
         }
     }
 
     private suspend fun loadCameras() {
-        when (val r = doorApi.homeCameras()) {
-            is DoorResult.Ok -> _cameras.value = if (r.value.supported) r.value.cameras else emptyList()
-            is DoorResult.Failed -> if (r.http == 403 || r.http == 404) _cameras.value = emptyList()
-            else -> Unit
-        }
-        _cameras.value.forEach { cam -> media.peekPreview(cam.id)?.let { bmp -> _previews.value = _previews.value + (cam.id to bmp) } }
+        _cameraList.value = TvCameraList.after(doorApi.homeCameras(), _cameraList.value)
+        _cameraList.value.cameras.forEach { cam -> media.peekPreview(cam.id)?.let { bmp -> _previews.value = _previews.value + (cam.id to bmp) } }
     }
 
     private suspend fun loadPreview(cameraId: String) {
@@ -111,7 +138,7 @@ class TvHomeViewModel @Inject constructor(
 
     /** The page "Kameras" shows [cameraId] live (null: the first online one). */
     fun showLive(cameraId: String?) {
-        val id = com.gatecontrol.android.door.HomeCameraLogic.pick(_cameras.value, cameraId, live.ui.value.cameraId) ?: return
+        val id = com.gatecontrol.android.door.HomeCameraLogic.pick(_cameraList.value.cameras, cameraId, live.ui.value.cameraId) ?: return
         live.start(viewModelScope, id)
     }
 

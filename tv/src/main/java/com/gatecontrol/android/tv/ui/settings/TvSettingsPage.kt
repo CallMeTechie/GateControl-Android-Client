@@ -18,10 +18,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
@@ -37,6 +40,7 @@ import com.gatecontrol.android.tv.ui.components.TvOptionRow
 import com.gatecontrol.android.tv.ui.components.TvPill
 import com.gatecontrol.android.tv.ui.components.TvPillTone
 import com.gatecontrol.android.tv.ui.components.TvRowEnd
+import com.gatecontrol.android.tv.ui.drive.requestSoon
 import com.gatecontrol.android.tv.ui.theme.GateControlTvTheme
 import com.gatecontrol.android.tv.update.TvUpdateCheck
 import com.gatecontrol.android.ui.theme.MonoFontFamily
@@ -45,7 +49,6 @@ import com.gatecontrol.android.update.ApkUpdateState
 /** What the connection part shows. */
 data class TvConnectionUi(
     val tunnel: TunnelState,
-    val host: String,
     val address: String,
     val autostartTunnel: Boolean,
     val openOnBoot: Boolean,
@@ -98,6 +101,9 @@ fun TvSettingsPage(
     voiceTest: @Composable () -> Unit = {},
 ) {
     var category by rememberSaveable { mutableStateOf(TvSettingsCategory.Connection) }
+    // Verbindung › Immer-an-VPN › „Einmal per ADB“: the step-by-step page instead of the options
+    var alwaysOnGuide by rememberSaveable { mutableStateOf(false) }
+    var alwaysOnBack by rememberSaveable { mutableStateOf(false) }
     Row(modifier.fillMaxSize().padding(end = 30.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         Column(Modifier.width(170.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             for (c in TvSettingsCategory.entries) CategoryItem(c, selected = c == category, onClick = { category = c })
@@ -107,8 +113,13 @@ fun TvSettingsPage(
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             when (category) {
-                TvSettingsCategory.Connection -> {
-                    ConnectionOptions(connection, onVpn, onAutostartTunnel, onOpenOnBoot)
+                TvSettingsCategory.Connection -> if (alwaysOnGuide) {
+                    TvAdbGuide(TvAdbTask.ALWAYS_ON) {
+                        alwaysOnGuide = false
+                        alwaysOnBack = true
+                    }
+                } else {
+                    ConnectionOptions(connection, onVpn, onAutostartTunnel, onOpenOnBoot, onAlwaysOn = { alwaysOnGuide = true }, focusAlwaysOn = alwaysOnBack, onFocused = { alwaysOnBack = false })
                     splitTunnel()
                 }
                 TvSettingsCategory.Notices -> notices()
@@ -120,7 +131,7 @@ fun TvSettingsPage(
                 TvSettingsCategory.Updates -> UpdateOptions(update, onCheckUpdate, onInstallUpdate)
                 TvSettingsCategory.Device -> {
                     voiceTest()
-                    DeviceOptions(connection.host, deviceName, onUnpair)
+                    DeviceOptions(deviceName, onUnpair)
                 }
             }
         }
@@ -173,8 +184,18 @@ private fun ConnectionOptions(
     onVpn: (Boolean) -> Unit,
     onAutostartTunnel: (Boolean) -> Unit,
     onOpenOnBoot: (Boolean) -> Unit,
+    onAlwaysOn: () -> Unit,
+    focusAlwaysOn: Boolean,
+    onFocused: () -> Unit,
 ) {
     val colors = GateControlTvTheme.colors
+    val alwaysOnRow = remember { FocusRequester() }
+    LaunchedEffect(focusAlwaysOn) {
+        if (focusAlwaysOn) {
+            alwaysOnRow.requestSoon()
+            onFocused()
+        }
+    }
     val connected = ui.tunnel is TunnelState.Connected
     val busy = ui.tunnel is TunnelState.Connecting || ui.tunnel is TunnelState.Reconnecting || ui.tunnel is TunnelState.Disconnecting
     // .vpnhead
@@ -196,12 +217,12 @@ private fun ConnectionOptions(
             style = MaterialTheme.typography.headlineSmall,
             color = if (connected) colors.accentText else colors.text,
         )
-        val detail = buildList {
-            add(stringResource(R.string.tv_vpn_tunnel_to, ui.host))
+        val detail = buildList<String> {
+            // no server address on the screen (only the TV's own VPN address)
             if (ui.address.isNotEmpty()) add(ui.address)
             (ui.tunnel as? TunnelState.Connected)?.let { add(sinceText(it.connectedSince)) }
         }.joinToString(" · ")
-        Text(detail, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily), color = colors.muted, modifier = Modifier.padding(top = 2.dp))
+        if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily), color = colors.muted, modifier = Modifier.padding(top = 2.dp))
     }
     TvOptionRow(
         title = stringResource(R.string.tv_vpn),
@@ -221,12 +242,12 @@ private fun ConnectionOptions(
         end = TvRowEnd.Switch(ui.openOnBoot),
         onClick = { onOpenOnBoot(!ui.openOnBoot) },
     )
-    var showAdb by rememberSaveable { mutableStateOf(false) }
     TvOptionRow(
         title = stringResource(R.string.tv_always_on),
-        description = if (showAdb) stringResource(R.string.tv_always_on_howto, ALWAYS_ON_ADB) else stringResource(R.string.tv_always_on_desc),
+        description = stringResource(R.string.tv_always_on_desc),
         end = TvRowEnd.Arrow,
-        onClick = { showAdb = !showAdb },
+        onClick = onAlwaysOn,
+        modifier = Modifier.focusRequester(alwaysOnRow),
         badge = { TvPill(stringResource(R.string.tv_adb_once), TvPillTone.Warn, dot = false) },
     )
 }
@@ -270,9 +291,8 @@ private fun UpdateOptions(ui: TvUpdateUi, onCheck: () -> Unit, onInstall: () -> 
 }
 
 @Composable
-private fun DeviceOptions(host: String, deviceName: String, onUnpair: () -> Unit) {
+private fun DeviceOptions(deviceName: String, onUnpair: () -> Unit) {
     var confirm by rememberSaveable { mutableStateOf(false) }
-    TvOptionRow(title = stringResource(R.string.tv_device_server), description = host, end = TvRowEnd.None, onClick = {})
     TvOptionRow(title = stringResource(R.string.tv_device_name), description = deviceName, end = TvRowEnd.None, onClick = {})
     TvOptionRow(
         title = stringResource(R.string.tv_unpair),

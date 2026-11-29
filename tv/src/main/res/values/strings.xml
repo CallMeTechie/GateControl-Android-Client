@@ -18,8 +18,8 @@
     <string name="tv_placeholder">Coming soon</string>
     <string name="tv_page_soon">%1$s is coming in a later version.</string>
     <!-- Status bar once paired -->
-    <string name="tv_status_vpn_on">VPN connected · %1$s</string>
-    <string name="tv_status_vpn_off">VPN off · %1$s</string>
+    <string name="tv_status_vpn_on">VPN connected</string>
+    <string name="tv_status_vpn_off">VPN off</string>
 
     <!-- Pairing with the phone (through the server, also outside the own Wi-Fi) -->
     <string name="tv_pair_heading">Pair with your phone</string>
@@ -73,7 +73,6 @@
     <string name="tv_vpn_connecting">VPN connecting …</string>
     <string name="tv_vpn_disconnected">Not connected</string>
     <string name="tv_vpn_error">Connection failed</string>
-    <string name="tv_vpn_tunnel_to">Tunnel to %1$s</string>
     <string name="tv_since_minutes">for %1$d min</string>
     <string name="tv_since_hours">for %1$d h</string>
     <string name="tv_vpn">VPN</string>
@@ -86,7 +85,6 @@
     <string name="tv_always_on">Always-on VPN</string>
     <string name="tv_adb_once">Once via ADB</string>
     <string name="tv_always_on_desc">Fire OS has no setting for it. Show instructions</string>
-    <string name="tv_always_on_howto">From a computer in the same network, with ADB debugging on: %1$s</string>
     <string name="tv_update_installed">Installed: %1$s</string>
     <string name="tv_update_checking">Checking for updates …</string>
     <string name="tv_update_up_to_date">GateControl TV is up to date.</string>
@@ -102,7 +100,6 @@
     <string name="tv_update_ready">Checked. The system installer opens.</string>
     <string name="tv_update_permission">Allow it once: Fire TV settings › My Fire TV › Developer options › Install unknown apps › GateControl TV. Then the installation starts.</string>
     <string name="tv_update_failed">The update did not work (%1$s).</string>
-    <string name="tv_device_server">Server</string>
     <string name="tv_device_name">This TV</string>
     <string name="tv_unpair">Unpair</string>
     <string name="tv_unpair_desc">VPN off, sign-in removed from this TV</string>
@@ -142,6 +139,8 @@
     <string name="tv_cancel">Cancel</string>
     <string name="tv_cameras_count">Online: %1$d</string>
     <string name="tv_cameras_none">No cameras in the home network for you.</string>
+    <string name="tv_cameras_loading">Loading the cameras …</string>
+    <string name="tv_cameras_unreachable">The cameras cannot be reached right now. Trying again …</string>
     <string name="tv_camera_offline">offline</string>
     <string name="tv_camera_live">LIVE</string>
     <string name="tv_camera_connecting">Connecting …</string>
@@ -168,7 +167,6 @@
     <string name="tv_overlay_right">Show over other apps</string>
     <string name="tv_overlay_granted">Granted: the window also shows over a film in another app.</string>
     <string name="tv_overlay_missing">Fire OS has no setting for it. Show instructions</string>
-    <string name="tv_overlay_howto">Once from a computer in the same network: %1$s</string>
     <string name="tv_overlay_on">On</string>
     <string name="tv_bell_quiet">Quiet hours</string>
     <string name="tv_bell_quiet_desc">No overlay from %1$s to %2$s, only the notice</string>
@@ -732,4 +730,30 @@
     <string name="tv_media_migr_removed">not in the server · will be removed</string>
     <string name="tv_media_migr_ok">Got it</string>
     <string name="tv_media_not_signed_in">not signed in yet</string>
+
+    <!-- Einmal per ADB: die Schritt-für-Schritt-Anleitung (Einblendungen, Immer-an-VPN) -->
+    <string name="tv_adb_title_overlay">Show over other apps – once via ADB</string>
+    <string name="tv_adb_title_always_on">Always-on VPN – once via ADB</string>
+    <string name="tv_adb_intro">Fire OS has no switch for it. You set it once from a computer in the same network (Wi-Fi or cable) – it takes about ten minutes and stays afterwards.</string>
+    <string name="tv_adb_back">Back</string>
+    <string name="tv_adb_done">Done</string>
+    <string name="tv_adb_s1_title">Turn on the developer options on the Fire TV</string>
+    <string name="tv_adb_s1_text">On the Fire TV: Settings › My Fire TV › About. Select the first entry (the device name, e.g. “Fire TV Stick 4K”; on older devices “Build”) seven times in a row with OK until “You are now a developer” shows. My Fire TV then has “Developer options”.</string>
+    <string name="tv_adb_s2_title">Turn on ADB debugging</string>
+    <string name="tv_adb_s2_text">Settings › My Fire TV › Developer options › set “ADB debugging” to ON. Confirm the warning with “OK”.</string>
+    <string name="tv_adb_s3_title">Note the Fire TV\'s IP address</string>
+    <string name="tv_adb_s3_text">Settings › My Fire TV › About › Network. The “IP address” is shown there, e.g. 192.168.178.45. You need it on the computer in a moment.</string>
+    <string name="tv_adb_s4_title">Install the Android platform tools on the computer</string>
+    <string name="tv_adb_s4_text">The program “adb” is part of Google\'s free “SDK Platform-Tools”. Windows: the command below in the command prompt, or download the ZIP “SDK Platform-Tools for Windows” from Google\'s Android developer site, unpack it and open a command prompt in the folder “platform-tools”. macOS: the command below with Homebrew (or the ZIP for Mac). Linux: Debian/Ubuntu the command below, Fedora “sudo dnf install android-tools”. Then open a new terminal.</string>
+    <string name="tv_adb_s5_title">Connect to the Fire TV</string>
+    <string name="tv_adb_s5_text">Type in the terminal (Windows: command prompt) – the IP address of step 3 instead of the example, always followed by “:5555”:</string>
+    <string name="tv_adb_s6_title">Allow it on the TV</string>
+    <string name="tv_adb_s6_text">The TV shows “Allow USB debugging?”. Tick “Always allow from this computer” and choose “OK”. If the computer says “unauthorized” or “failed”, just type the command of step 5 again. With the command below the Fire TV must show as “device”.</string>
+    <string name="tv_adb_s7_title">Run the command</string>
+    <string name="tv_adb_s7_text">Type it exactly like this (mind upper and lower case). No answer means it worked.</string>
+    <string name="tv_adb_s8_title">Check</string>
+    <string name="tv_adb_check_overlay">The command below answers “allow”. In GateControl TV, Settings › Overlays › “Show over other apps” now says “On” (leave the page once and open it again).</string>
+    <string name="tv_adb_check_always_on">The command below answers “com.gatecontrol.client.tv”. From now on Fire OS starts GateControl TV\'s VPN by itself and keeps it on.</string>
+    <string name="tv_adb_s9_title">Turn ADB debugging off again</string>
+    <string name="tv_adb_s9_text">Disconnect on the computer (command below), then on the Fire TV set Settings › My Fire TV › Developer options › “ADB debugging” back to OFF. The setting you just made stays – and nobody else in the network can remote-control the TV.</string>
 </resources>

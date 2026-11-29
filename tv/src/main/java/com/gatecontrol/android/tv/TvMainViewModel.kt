@@ -34,7 +34,6 @@ class TvMainViewModel @Inject constructor(
     val consentDenied: StateFlow<Boolean> = _consentDenied.asStateFlow()
 
     /** `gate.example.com` of the stored server. */
-    fun serverHost(): String = runCatching { java.net.URI(setupRepository.getServerUrl()).host }.getOrNull().orEmpty()
 
     /** The tunnel address of this TV (`10.8.0.14`) from the WireGuard config. */
     fun tunnelAddress(): String =
