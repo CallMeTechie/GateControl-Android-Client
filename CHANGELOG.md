@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.172.0] - 2026-11-29
+
+### Features
+- Medien wechseln zur angemeldeten Person, zurück zum Haushalt beim Abmelden (#331)
+
+---
+
 ## [1.171.0] - 2026-11-29
 
 ### Features
