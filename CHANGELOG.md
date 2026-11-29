@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.173.0] - 2026-11-29
+
+### Features
+- Mail- und Chat-Hinweise während der Anmeldung, Haustür ohne TV-PIN (#329)
+
+---
+
 ## [1.172.0] - 2026-11-29
 
 ### Features
