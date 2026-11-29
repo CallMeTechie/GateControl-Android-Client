@@ -459,8 +459,8 @@ object MailJson {
         return MAi(
             done = true,
             summary = o.str("summary")?.takeIf { it.isNotBlank() },
-            todos = o.arr("todos")?.objects()?.mapNotNull { t ->
-                val text = t.str("text")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            todos = o.arr("todos")?.objects()?.mapIndexedNotNull { i, t ->
+                val text = t.str("text")?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
                 MTodo(
                     kind = t.str("kind") ?: MTodo.TASK,
                     text = text,
@@ -468,6 +468,8 @@ object MailJson {
                     time = t.str("time")?.takeIf { MailLogic.isTime(it) },
                     amount = t.double("amount"),
                     currency = t.str("currency"),
+                    taken = t.bool("taken") == true,
+                    index = i,
                 )
             }.orEmpty(),
             replies = o.arr("replies")?.objects()?.mapNotNull { r ->
@@ -777,6 +779,12 @@ object MailJson {
     fun imagesBody(sender: Boolean): JsonObject = JsonObject().apply { addProperty("allow", if (sender) "sender" else "once") }
 
     fun todoBody(): JsonObject = JsonObject().apply { addProperty("action", "family_calendar") }
+
+    /** Mail 1.19.0: „Als Aufgabe übernehmen“ (`task`) or „Aus den Aufgaben nehmen“ (`untask`). */
+    fun taskBody(on: Boolean): JsonObject = JsonObject().apply { addProperty("action", if (on) "task" else "untask") }
+
+    /** `{ todo }` of `POST ai/<id>/todo/<n> { action: 'task' | 'untask' }` → whether it is taken over now. */
+    fun taken(o: JsonObject): Boolean? = o.obj("todo")?.bool("taken")
 
     fun driveSaveBody(folderId: Long?, name: String?, remember: Boolean?): JsonObject = JsonObject().apply {
         folderId?.let { addProperty("folderId", it) }

@@ -81,6 +81,11 @@
     <string name="mail_ai_replies">Reply suggestions</string>
     <string name="mail_todo_family">Add to the family calendar</string>
     <string name="mail_todo_calendar">Add to my calendar</string>
+    <string name="mail_todo_task">Take over as a task</string>
+    <string name="mail_todo_untask">Remove from the tasks</string>
+    <string name="mail_todo_tasked">Taken over as a task.</string>
+    <string name="mail_todo_untasked">Removed from the tasks.</string>
+    <string name="mail_todo_taken_cd">Taken over as a task</string>
     <string name="mail_todo_added">Added to %1$s.</string>
     <string name="mail_family_calendar">the family calendar</string>
     <string name="mail_open_attachment">Open</string>

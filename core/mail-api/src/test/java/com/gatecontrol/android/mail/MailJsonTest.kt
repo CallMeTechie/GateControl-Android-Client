@@ -155,6 +155,17 @@ class MailJsonTest {
         assertNull(ai.todos[1].time)
         assertEquals("Ohne Label", ai.replies[1].label)
         assertEquals(MAi.NONE, MailJson.ai(obj("""{"status":"none"}""")))
+        // Mail 1.19.0: `taken` per to-do (missing: not taken), the position in the server's list kept past a dropped one
+        assertEquals(listOf(false, false), ai.todos.map { it.taken })
+        val t = MailJson.ai(
+            obj("""{"status":"done","todos":[{"kind":"task","text":""},{"kind":"task","text":"Termin bestätigen","taken":true},{"kind":"deadline","text":"Zahlen","taken":false}]}"""),
+        )!!
+        assertEquals(listOf(true, false), t.todos.map { it.taken })
+        assertEquals(listOf(1, 2), t.todos.map { it.index })
+        assertEquals("task", MailJson.taskBody(true)["action"].asString)
+        assertEquals("untask", MailJson.taskBody(false)["action"].asString)
+        assertEquals(true, MailJson.taken(obj("""{"todo":{"taken":true}}""")))
+        assertNull(MailJson.taken(obj("""{}""")))
         assertNull(MailJson.ai(obj("""{}""")))
     }
 

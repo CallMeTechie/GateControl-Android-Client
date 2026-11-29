@@ -15,6 +15,7 @@ import com.gatecontrol.android.mail.MResult
 import com.gatecontrol.android.mail.MSavedTo
 import com.gatecontrol.android.mail.MSuggestion
 import com.gatecontrol.android.mail.MSummary
+import com.gatecontrol.android.mail.MTodo
 import com.gatecontrol.android.mail.MailCache
 import com.gatecontrol.android.mail.MailJson
 import com.gatecontrol.android.mail.MailLogic
@@ -292,6 +293,33 @@ class MailReadViewModel @Inject constructor(
                 else -> MailReadEvent.Toast(mailText(context, MailHomeViewModel.code(r)))
             }
         }
+    }
+
+    /**
+     * Mail 1.19.0: „Als Aufgabe übernehmen“ / „Aus den Aufgaben nehmen“ — the to-do into „Notizen & Aufgaben“ (or out
+     * again). Shown at once; back as it was when the server refuses.
+     */
+    fun todoTask(todo: MTodo, on: Boolean) {
+        val index = if (todo.index >= 0) todo.index else (_state.value.ai as? MailAiState.Ready)?.ai?.todos?.indexOf(todo) ?: -1
+        if (index < 0) return
+        setTaken(index, on)
+        viewModelScope.launch {
+            _event.value = when (val r = api.todoTask(id, index, on)) {
+                is MResult.Ok -> {
+                    setTaken(index, r.value)
+                    MailReadEvent.Toast(context.getString(if (r.value) R.string.mail_todo_tasked else R.string.mail_todo_untasked))
+                }
+                else -> {
+                    setTaken(index, !on)
+                    MailReadEvent.Toast(mailText(context, MailHomeViewModel.code(r)))
+                }
+            }
+        }
+    }
+
+    private fun setTaken(index: Int, on: Boolean) = _state.update { s ->
+        val ai = s.ai as? MailAiState.Ready ?: return@update s
+        s.copy(ai = MailAiState.Ready(ai.ai.copy(todos = MailLogic.withTaken(ai.ai.todos, index, on))))
     }
 
     /** "Bilder laden" (once) or "Immer für diesen Absender". */

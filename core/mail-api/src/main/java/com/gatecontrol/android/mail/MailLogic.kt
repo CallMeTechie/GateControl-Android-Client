@@ -478,6 +478,13 @@ object MailLogic {
     /** A to-do the calendar can take (a deadline or an event with a date). */
     fun calendarTodo(todo: MTodo): Boolean = (todo.kind == MTodo.DEADLINE || todo.kind == MTodo.EVENT) && todo.date != null
 
+    /**
+     * Mail 1.19.0: the to-dos with the one at server position `index` taken over as a task (or not); a list parsed
+     * without positions counts in its order.
+     */
+    fun withTaken(todos: List<MTodo>, index: Int, on: Boolean): List<MTodo> =
+        todos.mapIndexed { i, t -> if ((if (t.index >= 0) t.index else i) == index) t.copy(taken = on) else t }
+
     // ─── HTML in the WebView ────────────────────────────────────────
 
     /** The address the mail's HTML is loaded under; its requests are answered by the app (never the network). */

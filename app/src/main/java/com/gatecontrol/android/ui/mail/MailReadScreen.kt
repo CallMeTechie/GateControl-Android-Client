@@ -235,7 +235,7 @@ fun MailReadScreen(nav: MailReadNav, viewModel: MailReadViewModel = hiltViewMode
                             InviteConsentCard(account.label) { nav.relogin(account.id) }
                         }
                     }
-                    AiCard(state.ai, me, onRetry = { viewModel.runAi(force = true) }, onFamily = viewModel::todoToFamily, onCalendar = { todo ->
+                    AiCard(state.ai, me, onRetry = { viewModel.runAi(force = true) }, onFamily = viewModel::todoToFamily, onTask = viewModel::todoTask, onCalendar = { todo ->
                         addToCalendar(context, todo, todo.text)
                     })
                     val drive = me?.has(MMe.FEATURE_DRIVE) == true
@@ -502,7 +502,7 @@ private fun ThreadMail(
 
 /** "Kurz gesagt" with the to-dos as chips (mockup: card with the sparkle). */
 @Composable
-private fun AiCard(ai: MailAiState, me: MMe?, onRetry: () -> Unit, onFamily: (Int) -> Unit, onCalendar: (MTodo) -> Unit) {
+private fun AiCard(ai: MailAiState, me: MMe?, onRetry: () -> Unit, onFamily: (Int) -> Unit, onTask: (MTodo, Boolean) -> Unit, onCalendar: (MTodo) -> Unit) {
     if (ai is MailAiState.Off) return
     val extra = GateControlTheme.extraColors
     Column(
@@ -522,7 +522,14 @@ private fun AiCard(ai: MailAiState, me: MMe?, onRetry: () -> Unit, onFamily: (In
                 Text(mailText(mailContext(), ai.code), style = MaterialTheme.typography.bodySmall, color = extra.muted, modifier = Modifier.weight(1f))
                 if (ai.code != "ai_unavailable") TextButton(onClick = onRetry) { Text(stringResource(R.string.mail_retry)) }
             }
-            is MailAiState.Ready -> AiContent(ai.ai, family = me?.has(MMe.FEATURE_FAMILY_CALENDAR) == true, onFamily = onFamily, onCalendar = onCalendar)
+            is MailAiState.Ready -> AiContent(
+                ai.ai,
+                family = me?.has(MMe.FEATURE_FAMILY_CALENDAR) == true,
+                tasks = me?.has(MMe.FEATURE_TODO_TASKS) == true,
+                onFamily = onFamily,
+                onTask = onTask,
+                onCalendar = onCalendar,
+            )
             MailAiState.Off -> Unit
         }
     }
@@ -530,23 +537,35 @@ private fun AiCard(ai: MailAiState, me: MMe?, onRetry: () -> Unit, onFamily: (In
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun AiContent(ai: MAi, family: Boolean, onFamily: (Int) -> Unit, onCalendar: (MTodo) -> Unit) {
+internal fun AiContent(ai: MAi, family: Boolean, tasks: Boolean, onFamily: (Int) -> Unit, onTask: (MTodo, Boolean) -> Unit, onCalendar: (MTodo) -> Unit) {
     ai.summary?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
     if (ai.summary == null && ai.todos.isEmpty()) {
         Text(stringResource(R.string.mail_ai_nothing), style = MaterialTheme.typography.bodySmall, color = GateControlTheme.extraColors.muted)
     }
     if (ai.todos.isNotEmpty()) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ai.todos.forEachIndexed { i, todo -> TodoChip(todo, family = family, onFamily = { onFamily(i) }, onCalendar = { onCalendar(todo) }) }
+            ai.todos.forEachIndexed { i, todo ->
+                TodoChip(
+                    todo,
+                    family = family,
+                    tasks = tasks,
+                    onFamily = { onFamily(if (todo.index >= 0) todo.index else i) },
+                    onTask = { on -> onTask(todo, on) },
+                    onCalendar = { onCalendar(todo) },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun TodoChip(todo: MTodo, family: Boolean, onFamily: () -> Unit, onCalendar: () -> Unit) {
+private fun TodoChip(todo: MTodo, family: Boolean, tasks: Boolean, onFamily: () -> Unit, onTask: (Boolean) -> Unit, onCalendar: () -> Unit) {
     val extra = GateControlTheme.extraColors
     var menu by remember { mutableStateOf(false) }
     val calendar = MailLogic.calendarTodo(todo)
+    // Mail 1.19.0: a suggestion — into „Notizen & Aufgaben“ only by „Als Aufgabe übernehmen“
+    val taken = tasks && todo.taken
+    val takenCd = stringResource(R.string.mail_todo_taken_cd)
     val icon = when (todo.kind) {
         MTodo.DEADLINE -> GcIcons.Bell
         MTodo.EVENT -> GcIcons.Calendar
@@ -559,18 +578,26 @@ private fun TodoChip(todo: MTodo, family: Boolean, onFamily: () -> Unit, onCalen
             Modifier
                 .heightIn(min = 36.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .border(1.dp, extra.border2, RoundedCornerShape(999.dp))
-                .then(if (calendar) Modifier.clickable(role = Role.Button) { menu = true } else Modifier)
+                .border(1.dp, if (taken) extra.accentText else extra.border2, RoundedCornerShape(999.dp))
+                .then(if (calendar || tasks) Modifier.clickable(role = Role.Button) { menu = true } else Modifier)
+                .then(if (taken) Modifier.semantics { stateDescription = takenCd } else Modifier)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
             Text(todo.text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (taken) Icon(GcIcons.Check, contentDescription = null, tint = extra.accentText, modifier = Modifier.size(14.dp))
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            if (family) DropdownMenuItem(text = { Text(stringResource(R.string.mail_todo_family)) }, onClick = { menu = false; onFamily() })
-            DropdownMenuItem(text = { Text(stringResource(R.string.mail_todo_calendar)) }, onClick = { menu = false; onCalendar() })
+            if (tasks) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (taken) R.string.mail_todo_untask else R.string.mail_todo_task)) },
+                    onClick = { menu = false; onTask(!taken) },
+                )
+            }
+            if (calendar && family) DropdownMenuItem(text = { Text(stringResource(R.string.mail_todo_family)) }, onClick = { menu = false; onFamily() })
+            if (calendar) DropdownMenuItem(text = { Text(stringResource(R.string.mail_todo_calendar)) }, onClick = { menu = false; onCalendar() })
         }
     }
 }

@@ -45,6 +45,8 @@ data class MMe(
         const val FEATURE_MICROSOFT = "microsoft"
         const val FEATURE_DRIVE = "drive"
         const val FEATURE_FAMILY_CALENDAR = "familyCalendar"
+        /** Since Mail 1.19.0: a to-do of the AI is a suggestion — `POST ai/<id>/todo/<n> { action: 'task' | 'untask' }`. */
+        const val FEATURE_TODO_TASKS = "todoTasks"
         const val FEATURE_IMAGES = "images"
         /** Since Mail 1.2.0: calendars and contacts (the administrator switched them on). */
         const val FEATURE_CALENDAR = "calendar"
@@ -341,6 +343,10 @@ data class MTodo(
     val time: String?,
     val amount: Double?,
     val currency: String?,
+    /** Mail 1.19.0: taken over as a task into „Notizen & Aufgaben“ (only then is it there). */
+    val taken: Boolean = false,
+    /** Its position in the server's list (`POST ai/<id>/todo/<index>`); -1: not known (the order of the list). */
+    val index: Int = -1,
 ) {
     companion object {
         const val QUESTION = "question"

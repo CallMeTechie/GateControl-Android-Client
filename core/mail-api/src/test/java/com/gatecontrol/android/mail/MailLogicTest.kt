@@ -139,6 +139,18 @@ class MailLogicTest {
     }
 
     @Test
+    fun `Mail 1_19 - a to-do taken over by its server position`() {
+        val a = MTodo(MTodo.TASK, "A", null, null, null, null, index = 1)
+        val b = MTodo(MTodo.DEADLINE, "B", "2026-12-04", null, null, null, index = 3)
+        assertEquals(listOf(false, true), MailLogic.withTaken(listOf(a, b), 3, true).map { it.taken })
+        assertEquals(listOf(false, false), MailLogic.withTaken(listOf(a, b.copy(taken = true)), 3, false).map { it.taken })
+        assertEquals(listOf(false, false), MailLogic.withTaken(listOf(a, b), 0, true).map { it.taken }, "no to-do at position 0")
+        // a list without positions counts in its order
+        val c = MTodo(MTodo.TASK, "C", null, null, null, null)
+        assertEquals(listOf(false, true), MailLogic.withTaken(listOf(c, c.copy(text = "D")), 1, true).map { it.taken })
+    }
+
+    @Test
     fun `to-dos into a calendar`() {
         val deadline = MTodo(MTodo.DEADLINE, "Zahlen", "2026-11-28", null, null, null)
         val (start, allDay) = MailLogic.todoStart(deadline, zone)!!

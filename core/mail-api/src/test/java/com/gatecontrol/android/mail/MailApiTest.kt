@@ -137,6 +137,23 @@ class MailApiTest {
     }
 
     @Test
+    fun `Mail 1_19 - a to-do taken over as a task and out again`() = runBlocking {
+        val sent = slot<JsonObject>()
+        coEvery { client.pluginPost(MAIL_PLUGIN, "ai/7/todo/2", capture(sent), lang) } returns ok(
+            """{"todo":{"kind":"task","text":"Termin bestätigen","key":"abc","done":false,"taken":true}}""",
+        )
+        assertEquals(true, (api.todoTask(7, 2, on = true) as MResult.Ok).value)
+        assertEquals("task", sent.captured["action"].asString)
+
+        coEvery { client.pluginPost(MAIL_PLUGIN, "ai/7/todo/1", capture(sent), lang) } returns ok("""{"todo":{"kind":"task","text":"x","taken":false}}""")
+        assertEquals(false, (api.todoTask(7, 1, on = false) as MResult.Ok).value)
+        assertEquals("untask", sent.captured["action"].asString)
+
+        coEvery { client.pluginPost(MAIL_PLUGIN, "ai/7/todo/9", any(), lang) } returns error(404, """{"error":{"code":"not_found"}}""")
+        assertEquals("not_found", (api.todoTask(7, 9, on = true) as MResult.Failed).code)
+    }
+
+    @Test
     fun `no connection, not set up`() = runBlocking {
         coEvery { client.pluginGet(MAIL_PLUGIN, "me", lang) } throws IOException("down")
         assertEquals(MResult.Offline, api.me())
