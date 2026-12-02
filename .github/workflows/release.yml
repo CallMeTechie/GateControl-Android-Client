@@ -340,6 +340,19 @@ jobs:
             zip -r "../../../../GateControl-Android-${NEW_VERSION}-native-debug-symbols.zip" .
             cd -
           fi
+          # SHA-256 of every release asset as <file>.sha256 in sha256sum format ("<hex>  <file>", name without path),
+          # as the gatecontrol-plugins releases publish theirs; written in the file's own directory.
+          shopt -s nullglob
+          for f in \
+            app/build/outputs/apk/release/GateControl-Android-*.apk \
+            tv/build/outputs/apk/release/GateControl-TV-*.apk \
+            tv/build/outputs/mapping/release/GateControl-TV-*-mapping.txt \
+            app/build/outputs/bundle/release/GateControl-Android-*.aab \
+            app/build/outputs/mapping/release/GateControl-Android-*-mapping.txt \
+            app/GateControl-Android-*-native-debug-symbols.zip \
+            app/build/faceModels/face_recognition_sface_2021dec.onnx; do
+            (cd "$(dirname "$f")" && name="$(basename "$f")" && sha256sum "$name" > "$name.sha256" && cat "$name.sha256")
+          done
 
       - name: Commit version bump
         if: steps.check_tag.outputs.exists == 'false'
@@ -381,6 +394,13 @@ jobs:
             app/build/outputs/mapping/release/GateControl-Android-*-mapping.txt
             app/GateControl-Android-*-native-debug-symbols.zip
             app/build/faceModels/face_recognition_sface_2021dec.onnx
+            app/build/outputs/apk/release/GateControl-Android-*.apk.sha256
+            tv/build/outputs/apk/release/GateControl-TV-*.apk.sha256
+            tv/build/outputs/mapping/release/GateControl-TV-*-mapping.txt.sha256
+            app/build/outputs/bundle/release/GateControl-Android-*.aab.sha256
+            app/build/outputs/mapping/release/GateControl-Android-*-mapping.txt.sha256
+            app/GateControl-Android-*-native-debug-symbols.zip.sha256
+            app/build/faceModels/face_recognition_sface_2021dec.onnx.sha256
 
       # ─── Google Play: every release goes to a test track ─────────────
       # Production happens only on request through play-promote.yml.
