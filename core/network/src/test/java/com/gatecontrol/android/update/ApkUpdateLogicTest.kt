@@ -1,5 +1,6 @@
 package com.gatecontrol.android.update
 
+import android.content.pm.PackageManager
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -59,5 +60,26 @@ class ApkUpdateLogicTest {
         // a rotated key whose lineage holds the installed one
         assertNull(v(signers = other, history = key + other))
         assertEquals("signature", v(signers = other, history = other))
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `Android 9 and 10 read the certificates with GET_SIGNATURES as well`() {
+        val old = PackageManager.GET_SIGNATURES
+        val new = PackageManager.GET_SIGNING_CERTIFICATES
+        // Fire OS 7 (API 28): without GET_SIGNATURES getPackageArchiveInfo collects no certificates
+        assertEquals(new or old, ApkUpdateLogic.signatureFlags(28))
+        assertEquals(new or old, ApkUpdateLogic.signatureFlags(29))
+        assertEquals(new, ApkUpdateLogic.signatureFlags(30))
+        assertEquals(new, ApkUpdateLogic.signatureFlags(35))
+    }
+
+    @Test
+    fun `signers - signingInfo first, the old signatures only without it, empty stays a refusal`() {
+        assertEquals(key, ApkUpdateLogic.signers(hasSigningInfo = true, current = key, legacy = other))
+        assertEquals(other, ApkUpdateLogic.signers(hasSigningInfo = false, current = emptySet(), legacy = other))
+        assertEquals(emptySet<String>(), ApkUpdateLogic.signers(hasSigningInfo = true, current = emptySet(), legacy = other))
+        val none = ApkUpdateLogic.signers(hasSigningInfo = false, current = emptySet(), legacy = emptySet())
+        assertEquals("signature", ApkUpdateLogic.verify(own, 19_000, none, emptySet(), own, 18_900, key))
     }
 }

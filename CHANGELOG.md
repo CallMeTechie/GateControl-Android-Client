@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.174.1] - 2026-12-01
+
+### Fixes
+- TV-Selbst-Update auf Android 9 nicht mehr an der Signaturprüfung scheitern lassen (#334)
+
+---
+
 ## [1.174.0] - 2026-11-29
 
 ### Features
