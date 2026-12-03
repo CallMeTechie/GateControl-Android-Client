@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.174.2] - 2026-12-03
+
+### Changes
+- bump the gradle group across 1 directory with 3 updates (#333)
+
+---
+
 ## [1.174.1] - 2026-12-01
 
 ### Fixes
