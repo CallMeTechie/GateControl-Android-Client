@@ -18,7 +18,9 @@ jobs:
   smoke:
     name: Release build starts
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Runner-Image 20261129 baut den Release doppelt so lange (18 → 38 min bei
+    # unveränderten 855 Tasks); 45 min reichten für Build und Emulator nicht mehr.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
