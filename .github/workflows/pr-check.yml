@@ -30,9 +30,6 @@ jobs:
           mkdir -p "$GUH" && cat .github/ci-gradle.properties >> "$GUH/gradle.properties"
           free -m | awk -v c="$(nproc)" '/^Mem:/{m=$2} /^Swap:/{s=$2} END{print "Runner: " c " CPUs, " m " MB RAM, " s " MB swap"}'
 
-      - name: Memory watch (diagnosis)
-        run: scripts/ci_memwatch.sh start
-
       - name: Robolectric cache key
         id: robolectric-key
         shell: bash
@@ -84,6 +81,10 @@ jobs:
       - name: Run unit tests
         run: ./gradlew test --continue
 
+      - name: Stop the Gradle daemon before lint
+        # Frees the daemon and test-worker memory; lint gets a fresh daemon on the 2-core runner.
+        run: ./gradlew --stop
+
       - name: Run lint
         run: ./gradlew lintRelease
 
@@ -133,10 +134,6 @@ jobs:
 
       - name: Check GateControl TV APK (ABI and size)
         run: python3 scripts/check_tv_apk.py tv/build/outputs/apk/debug/tv-debug.apk
-
-      - name: Memory report (diagnosis)
-        if: always()
-        run: scripts/ci_memwatch.sh report
 
       - name: Publish test results
         if: always()

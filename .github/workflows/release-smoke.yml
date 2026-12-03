@@ -40,9 +40,6 @@ jobs:
           mkdir -p "$GUH" && cat .github/ci-gradle.properties >> "$GUH/gradle.properties"
           free -m | awk -v c="$(nproc)" '/^Mem:/{m=$2} /^Swap:/{s=$2} END{print "Runner: " c " CPUs, " m " MB RAM, " s " MB swap"}'
 
-      - name: Memory watch (diagnosis)
-        run: scripts/ci_memwatch.sh start
-
       - name: Build release APK with a throwaway key
         run: |
           keytool -genkeypair -keystore "$RUNNER_TEMP/smoke.jks" -storepass smokepass -keypass smokepass \
@@ -52,10 +49,6 @@ jobs:
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/app.apk"
           # Free the daemon's memory for the emulator.
           ./gradlew --stop
-
-      - name: Memory report after build (diagnosis)
-        if: always()
-        run: scripts/ci_memwatch.sh report
 
       - name: Free disk for the emulator
         # The 2-core runner keeps ~5 GB free after the system image download; the
@@ -80,7 +73,3 @@ jobs:
           target: google_apis
           disable-animations: true
           script: scripts/release_smoke.sh "$RUNNER_TEMP/app.apk"
-
-      - name: Memory report (diagnosis)
-        if: always()
-        run: scripts/ci_memwatch.sh report

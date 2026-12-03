@@ -32,15 +32,8 @@ jobs:
           mkdir -p "$GUH" && cat .github/ci-gradle.properties >> "$GUH/gradle.properties"
           free -m | awk -v c="$(nproc)" '/^Mem:/{m=$2} /^Swap:/{s=$2} END{print "Runner: " c " CPUs, " m " MB RAM, " s " MB swap"}'
 
-      - name: Memory watch (diagnosis)
-        run: scripts/ci_memwatch.sh start
-
       - name: Run lint
         run: ./gradlew lintRelease
-
-      - name: Memory report (diagnosis)
-        if: always()
-        run: scripts/ci_memwatch.sh report
 
   dependency-check:
     name: Dependency Security Check

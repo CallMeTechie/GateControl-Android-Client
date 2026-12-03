@@ -122,6 +122,10 @@ jobs:
       - name: Run unit tests
         run: ./gradlew test --continue
 
+      - name: Stop the Gradle daemon before lint
+        # Frees the daemon and test-worker memory; lint gets a fresh daemon on the 2-core runner.
+        run: ./gradlew --stop
+
       - name: Run lint
         run: ./gradlew lintRelease
 
