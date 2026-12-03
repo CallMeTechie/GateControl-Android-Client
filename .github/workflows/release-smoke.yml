@@ -33,6 +33,13 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: Gradle memory for the runner
+        # See .github/ci-gradle.properties (local builds are not affected).
+        run: |
+          GUH="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$GUH" && cat .github/ci-gradle.properties >> "$GUH/gradle.properties"
+          free -m | awk -v c="$(nproc)" '/^Mem:/{m=$2} /^Swap:/{s=$2} END{print "Runner: " c " CPUs, " m " MB RAM, " s " MB swap"}'
+
       - name: Build release APK with a throwaway key
         run: |
           keytool -genkeypair -keystore "$RUNNER_TEMP/smoke.jks" -storepass smokepass -keypass smokepass \
@@ -40,6 +47,17 @@ jobs:
           KEYSTORE_PATH="$RUNNER_TEMP/smoke.jks" KEYSTORE_PASSWORD=smokepass KEY_ALIAS=smoke KEY_PASSWORD=smokepass \
             ./gradlew assembleRelease
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/app.apk"
+          # Free the daemon's memory for the emulator.
+          ./gradlew --stop
+
+      - name: Free disk for the emulator
+        # The 2-core runner keeps ~5 GB free after the system image download; the
+        # emulator needs 7.4 GB for its data partition. Drops toolchains this job never uses.
+        run: |
+          df -h / | tail -n1
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL
+          df -h / | tail -n1
 
       - name: Enable KVM
         run: |
