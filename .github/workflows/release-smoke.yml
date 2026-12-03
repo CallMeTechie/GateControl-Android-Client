@@ -70,6 +70,8 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
+          # The 2-core runner has ~5 GB free disk; the default data partition needs 7.4 GB.
+          disk-size: 3G
           script: scripts/release_smoke.sh "$RUNNER_TEMP/app.apk"
 
       - name: Memory report (diagnosis)
