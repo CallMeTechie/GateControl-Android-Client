@@ -104,6 +104,22 @@ object ApkUpdateLogic {
         val same = apkSigners == installed || (apkHistory.isNotEmpty() && installed.all { it in apkHistory })
         return if (same) null else "signature"
     }
+
+    /**
+     * PackageManager flags for reading the signing certificates on [sdk]. Up to Android 10 (API 29; Fire OS 7 is API
+     * 28) `getPackageArchiveInfo` collects an APK's certificates only when the old GET_SIGNATURES is set —
+     * GET_SIGNING_CERTIFICATES alone leaves `signingInfo` null there. From Android 11 on, the new flag suffices.
+     */
+    @Suppress("DEPRECATION")
+    fun signatureFlags(sdk: Int): Int =
+        if (sdk < 30) PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES else PackageManager.GET_SIGNING_CERTIFICATES
+
+    /**
+     * The signers to compare: those of `signingInfo` ([current]); only when it is missing ([hasSigningInfo] false) the
+     * hashes of the old `signatures` ([legacy]). Empty stays empty (then [verify] answers `signature`).
+     */
+    fun signers(hasSigningInfo: Boolean, current: Set<String>, legacy: Set<String>): Set<String> =
+        if (hasSigningInfo) current else legacy
 }
 
 /**
@@ -260,7 +276,7 @@ class ApkUpdater @Inject constructor(
     /** Package, version and signing certificate of [file] against this app; null when it may update it. */
     private fun verify(file: File): String? {
         val pm = context.packageManager
-        val flags = PackageManager.GET_SIGNING_CERTIFICATES
+        val flags = ApkUpdateLogic.signatureFlags(Build.VERSION.SDK_INT)
         val archive: PackageInfo = runCatching {
             if (Build.VERSION.SDK_INT >= 33) {
                 pm.getPackageArchiveInfo(file.path, PackageManager.PackageInfoFlags.of(flags.toLong()))
@@ -279,14 +295,19 @@ class ApkUpdater @Inject constructor(
             list.orEmpty().map { s -> MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) } }.toSet()
         val apkInfo = archive.signingInfo
         val ownInfo = own.signingInfo
+        // Android 9/10 (Fire OS 7): without signingInfo the old signatures (read through GET_SIGNATURES)
+        @Suppress("DEPRECATION")
+        val apkSigners = ApkUpdateLogic.signers(apkInfo != null, hashes(apkInfo?.apkContentsSigners), hashes(archive.signatures))
+        @Suppress("DEPRECATION")
+        val installed = ApkUpdateLogic.signers(ownInfo != null, hashes(ownInfo?.apkContentsSigners), hashes(own.signatures))
         return ApkUpdateLogic.verify(
             apkPackage = archive.packageName,
             apkVersionCode = archive.longVersionCode,
-            apkSigners = hashes(apkInfo?.apkContentsSigners),
+            apkSigners = apkSigners,
             apkHistory = if (apkInfo?.hasPastSigningCertificates() == true) hashes(apkInfo.signingCertificateHistory) else emptySet(),
             ownPackage = context.packageName,
             ownVersionCode = own.longVersionCode,
-            installed = hashes(ownInfo?.apkContentsSigners),
+            installed = installed,
         )
     }
 

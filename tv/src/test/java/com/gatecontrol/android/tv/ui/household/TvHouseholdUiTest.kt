@@ -199,15 +199,18 @@ class TvHouseholdUiTest {
                 TvStillTherePanel(alex, left, onStay = { stayed++ }, onSignOut = { out++ })
             }
         }
+        // The whole sentence, never a bare „0:05“ substring: the header clock (real time of day, e.g. „10:05“) would match too.
+        fun desc(time: String) = "Ohne Tastendruck meldet der TV dich in $time ab. Danach zeigt er wieder nur die Haushaltsfunktionen."
         rule.onNodeWithText("Noch da, Alex?").assertExists()
-        rule.onNodeWithText("Ohne Tastendruck meldet der TV dich in 0:42 ab. Danach zeigt er wieder nur die Haushaltsfunktionen.").assertExists()
+        rule.onNodeWithText(desc("0:42")).assertExists()
         shot("tv-haushalt-noch-da")
         rule.onNodeWithText("Angemeldet bleiben").performSemanticsAction(SemanticsActions.OnClick)
         rule.onNodeWithText("Jetzt abmelden").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, stayed)
         assertEquals(1, out)
         left = 5
-        rule.onNodeWithText("0:05", substring = true).assertExists()
+        rule.onNodeWithText(desc("0:05")).assertExists()
+        rule.onNodeWithText(desc("0:42")).assertDoesNotExist()
     }
 
     @Test
