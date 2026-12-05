@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.175.0] - 2026-12-05
+
+### Features
+- API-Keys und Secrets als eigener Eintragstyp (#339)
+
+---
+
 ## [1.174.2] - 2026-12-03
 
 ### Changes
