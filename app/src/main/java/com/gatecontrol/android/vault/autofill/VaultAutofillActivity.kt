@@ -131,7 +131,8 @@ class VaultAutofillActivity : FragmentActivity() {
         var remember by rememberSaveable { mutableStateOf(mayRemember) }
         val label = form.webDomain?.let { VaultMatch.host(it) ?: it } ?: if (form.web) stringResource(R.string.vault_af_unknown_page) else VaultAutofillService.appLabel(this, form.packageName)
         val fitting = remember(entries, form) { VaultMatch.matches(entries, form.packageName, form.webDomain, form.web) }
-        val live = entries.filter { !it.trashed && (it.data.username.isNotEmpty() || it.data.password.isNotEmpty()) }
+        // never an API key / secret or an entry of an unknown type, also not by searching
+        val live = entries.filter { !it.trashed && VaultMatch.offered(it.data) }
         val shown = if (query.isBlank()) fitting.ifEmpty { live } else live.filter {
             listOf(it.data.title, it.data.username, it.data.urls.joinToString(" ")).any { s -> s.contains(query.trim(), true) }
         }

@@ -140,7 +140,9 @@ data class VItemsPage(val seq: Long, val items: List<VItem>, val more: Boolean, 
  * `{ v: 1, type, title, fav, notes, urls: [], apps: [], fields: { … }, custom: [{ name, value, secret }] }`.
  * Field keys per type: login `username`, `password`, `totp` · totp `totp` · card `holder`, `number`, `expiry`
  * (MM/YY), `cvc`, `pin` · wifi `ssid`, `password`, `security` · identity `name`, `email`, `phone`, `address`,
- * `birthday` · note: only `notes`. `totp` is an `otpauth://` URI or a base32 secret. Unknown keys are kept as they are.
+ * `birthday` · apikey see [VaultApiKey] · note: only `notes`. `totp` is an `otpauth://` URI or a base32 secret. Unknown keys
+ * are kept as they are. A type this version does not know is read too ([known] false): shown read-only with every field
+ * hidden, never saved from here (its JSON would lose what this version cannot read).
  * Optional `match` (entries with `urls`): `"exact"` fits only the exact host of one of its `urls`; missing or
  * `"domain"` the registrable domain (the default); any other value counts as the domain but is kept unchanged.
  */
@@ -166,6 +168,8 @@ data class EntryData(
     val totp get() = field("totp")
     /** „Passt zu: Nur genau dieser Adresse“ — fits only the exact host, not the whole domain. */
     val exactMatch get() = match == MATCH_EXACT
+    /** A type of this version: editable. Others are shown read-only (the fallback view). */
+    val known get() = type in TYPES
 
     fun toJson(): String {
         val o = extra.deepCopy()
@@ -191,7 +195,7 @@ data class EntryData(
     }
 
     companion object {
-        val TYPES = listOf("login", "totp", "note", "card", "wifi", "identity")
+        val TYPES = listOf("login", "totp", "note", "card", "wifi", "identity", VaultApiKey.TYPE)
         const val MATCH_EXACT = "exact"
         const val MATCH_DOMAIN = "domain"
         private val KNOWN = setOf("v", "type", "title", "fav", "notes", "urls", "apps", "fields", "custom")
@@ -199,8 +203,13 @@ data class EntryData(
         fun fromJson(json: String): EntryData? {
             val o = runCatching { com.google.gson.JsonParser.parseString(json).asJsonObject }.getOrNull() ?: return null
             if (o.int("v") != 1) return null
-            val type = o.str("type")?.takeIf { it in TYPES } ?: return null
-            val fields = o.obj("fields")?.entrySet()?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.let { k to it.asString } }?.toMap().orEmpty()
+            // an unknown type is kept (shown read-only), not dropped
+            val type = o.str("type")?.trim()?.takeIf { it.isNotEmpty() && it.length <= 40 } ?: return null
+            val known = type in TYPES
+            // an unknown type: numbers and yes / no as text too, so the fallback view shows every field
+            val fields = o.obj("fields")?.entrySet()?.mapNotNull { (k, v) ->
+                (v as? JsonPrimitive)?.takeIf { it.isString || !known }?.let { k to it.asString }
+            }?.toMap().orEmpty()
             val custom = o.arr("custom")?.mapNotNull { e ->
                 val c = e as? JsonObject ?: return@mapNotNull null
                 CustomField(c.str("name").orEmpty(), c.str("value").orEmpty(), c.bool("secret") == true)

@@ -54,6 +54,7 @@ import com.gatecontrol.android.ui.theme.GateControlTheme
 import com.gatecontrol.android.vault.Entry
 import com.gatecontrol.android.vault.EntryData
 import com.gatecontrol.android.vault.VResult
+import com.gatecontrol.android.vault.VaultApiKey
 import com.gatecontrol.android.vault.VaultMatch
 import com.gatecontrol.android.vault.VaultRepository
 import com.gatecontrol.android.vault.VaultTotp
@@ -96,22 +97,23 @@ fun VaultEntryFields(data: EntryData, clipboardSeconds: Int, onCopied: (String) 
     }
 
     @Composable
-    fun plain(key: String, label: Int, mono: Boolean = false) {
-        val v = data.field(key)
-        if (v.isEmpty()) return
-        val l = stringResource(label)
-        VaultFieldRow(l, v, mono = mono) {
-            GcIconButton(GcIcons.Copy, stringResource(R.string.vault_copy_x, l), onClick = { copy(l, v, false) }, size = 44.dp, iconSize = 20.dp)
+    fun plainL(key: String, l: String, mono: Boolean = false, value: String = data.field(key), copyable: Boolean = true, color: androidx.compose.ui.graphics.Color? = null) {
+        if (value.isEmpty()) return
+        VaultFieldRow(l, value, mono = mono, valueColor = color ?: MaterialTheme.colorScheme.onSurface) {
+            if (copyable) GcIconButton(GcIcons.Copy, stringResource(R.string.vault_copy_x, l), onClick = { copy(l, data.field(key), false) }, size = 44.dp, iconSize = 20.dp)
         }
     }
 
     @Composable
-    fun secret(key: String, label: Int) {
+    fun plain(key: String, label: Int, mono: Boolean = false) = plainL(key, stringResource(label), mono)
+
+    @Composable
+    fun secretL(key: String, l: String) {
         val v = data.field(key)
         if (v.isEmpty()) return
-        val l = stringResource(label)
         val visible = key in shown
-        VaultFieldRow(l, if (visible) v else "•".repeat(minOf(v.length, 12)), mono = true) {
+        // a private key keeps its lines when shown
+        VaultFieldRow(l, if (visible) v else "•".repeat(minOf(v.length, 12)), mono = true, maxLines = if (visible && v.contains('\n')) 40 else 1) {
             GcIconButton(
                 if (visible) GcIcons.EyeOff else GcIcons.Eye,
                 stringResource(if (visible) R.string.vault_hide_password else R.string.vault_show_password),
@@ -120,6 +122,9 @@ fun VaultEntryFields(data: EntryData, clipboardSeconds: Int, onCopied: (String) 
             GcIconButton(GcIcons.Copy, stringResource(R.string.vault_copy_x, l), onClick = { copy(l, v, true) }, size = 44.dp, iconSize = 20.dp)
         }
     }
+
+    @Composable
+    fun secret(key: String, label: Int) = secretL(key, stringResource(label))
 
     val rows = mutableListOf<@Composable () -> Unit>()
     when (data.type) {
@@ -147,8 +152,49 @@ fun VaultEntryFields(data: EntryData, clipboardSeconds: Int, onCopied: (String) 
             rows += { plain("address", R.string.vault_field_address) }
             rows += { plain("birthday", R.string.vault_field_birthday) }
         }
+        VaultApiKey.TYPE -> {
+            val preset = VaultApiKey.preset(data)
+            rows += { plain("service", R.string.vault_ak_service_short) }
+            rows += {
+                val env = data.field("environment")
+                if (env.isNotBlank()) plainL("environment", stringResource(R.string.vault_ak_environment), value = apiKeyEnvironmentLabel(env), copyable = false)
+            }
+            rows += { plainL("keyId", apiKeyIdLabel(preset), mono = true) }
+            rows += { secretL("secret", apiKeySecretLabel(preset)) }
+            rows += { plainL("envName", apiKeyEnvNameLabel(preset), mono = true) }
+            rows += { plainL("scopes", stringResource(R.string.vault_ak_scopes_short), copyable = false) }
+            rows += {
+                val today = remember { java.time.LocalDate.now() }
+                val e = VaultApiKey.expiry(data, today)
+                if (e != null) {
+                    val date = apiKeyDate(e.date.toString())
+                    val days = kotlin.math.abs(e.days).toInt()
+                    plainL(
+                        "expires", stringResource(R.string.vault_ak_expires_short), copyable = false,
+                        value = when {
+                            e.expired -> stringResource(R.string.vault_ak_row_expired, date)
+                            e.days == 0L -> stringResource(R.string.vault_ak_row_today, date)
+                            else -> androidx.compose.ui.res.pluralStringResource(R.plurals.vault_ak_row_in, days, date, days)
+                        },
+                        color = when {
+                            e.expired -> MaterialTheme.colorScheme.error
+                            e.soon -> x.warn
+                            else -> null
+                        },
+                    )
+                } else {
+                    plainL("expires", stringResource(R.string.vault_ak_expires_short), copyable = false)
+                }
+            }
+            rows += { plainL("created", stringResource(R.string.vault_ak_created_short), value = data.field("created").takeIf { it.isNotBlank() }?.let(::apiKeyDate).orEmpty(), copyable = false) }
+            rows += { plainL("rotated", stringResource(R.string.vault_ak_rotated), value = data.field("rotated").takeIf { it.isNotBlank() }?.let(::apiKeyDate).orEmpty(), copyable = false) }
+        }
+        // a type this version does not know: every field, hidden (the read-only fallback view)
+        else -> if (!data.known) {
+            data.fields.keys.sorted().forEach { k -> rows += { secretL(k, k) } }
+        }
     }
-    if (data.totp.isNotEmpty()) rows += {
+    if (data.known && data.totp.isNotEmpty()) rows += {
         val l = stringResource(R.string.vault_field_totp)
         val code = rememberTotp(data.totp)
         if (code == null) {
@@ -214,9 +260,16 @@ fun VaultEntryFields(data: EntryData, clipboardSeconds: Int, onCopied: (String) 
 fun VaultEntryHead(data: EntryData, vaultLabel: String, personal: Boolean) {
     val x = GateControlTheme.extraColors
     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        VaultLetter(data.title, size = 56.dp)
+        VaultAvatar(data, size = 56.dp)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(data.title.ifBlank { "–" }, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // the kind of an API key or an unknown type under the title (mockup: „API-Key / Secret · …“)
+            if (data.type == VaultApiKey.TYPE || !data.known) {
+                Text(
+                    if (data.known) vaultTypeLabel(data.type) else stringResource(R.string.vault_type_unknown_named, data.type),
+                    style = MaterialTheme.typography.bodySmall, color = x.muted,
+                )
+            }
             Row(
                 Modifier.clip(RoundedCornerShape(7.dp)).background(x.panel2).padding(horizontal = 9.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -243,6 +296,8 @@ fun VaultEntryScreen(
     var toast by remember { mutableStateOf<String?>(null) }
     var confirmPurge by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var rotate by remember { mutableStateOf(false) }
+    var convert by remember { mutableStateOf(false) }
     VaultLockGate(viewModel, onForgot) {
         val entry: Entry? = entries.firstOrNull { it.id == id }
         if (entry == null) {
@@ -251,12 +306,15 @@ fun VaultEntryScreen(
         }
         val vault = vaults.firstOrNull { it.id == entry.vaultId }
         val canWrite = vault?.vault?.canWrite == true
+        // an unknown type is read-only: no favourite, no editing (its JSON would lose what this version cannot read)
+        val editable = canWrite && entry.data.known
+        val keysInNote = remember(entry.data) { if (entry.data.type == "note") VaultApiKey.scanNote(entry.data.notes).size else 0 }
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     GcIconButton(GcIcons.Back, stringResource(R.string.vault_back), onClick = onBack, size = 44.dp, tint = MaterialTheme.colorScheme.onBackground)
                     Spacer(Modifier.weight(1f))
-                    if (canWrite && !entry.trashed) {
+                    if (editable && !entry.trashed) {
                         GcIconButton(
                             if (entry.data.fav) GcIcons.StarFilled else GcIcons.Star,
                             stringResource(if (entry.data.fav) R.string.vault_fav_remove else R.string.vault_fav_add),
@@ -270,7 +328,16 @@ fun VaultEntryScreen(
                     VaultEntryHead(entry.data, vaultName(vault), vault?.vault?.personal != false)
                     if (entry.trashed) GcBanner(tone = GcTone.Warn, icon = GcIcons.Trash) { Text(stringResource(R.string.vault_trashed_info), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
                     if (!canWrite) GcBanner(tone = GcTone.Info, icon = GcIcons.Eye) { Text(stringResource(R.string.vault_read_only), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
+                    if (!entry.data.known) VaultUnknownNotice()
+                    if (entry.data.type == VaultApiKey.TYPE && !entry.trashed) {
+                        VaultApiKeyExpiryNotice(
+                            entry.data, canWrite, onRotate = { rotate = true },
+                            onRemindOff = { viewModel.save(entry.id, entry.vaultId, entry.data.copy(fields = entry.data.fields + ("remind" to "0"))) { } },
+                        )
+                    }
+                    if (keysInNote > 0 && canWrite && !entry.trashed) VaultNoteKeysNotice(keysInNote, onConvert = { convert = true })
                     VaultEntryFields(entry.data, viewModel.clipboardSeconds) { toast = it }
+                    if (entry.data.type == VaultApiKey.TYPE) VaultApiKeyActions(entry.data, viewModel.clipboardSeconds) { toast = it }
                     if (entry.data.type == "wifi") {
                         // 1.4.0: the Wi-Fi QR code, large; the shares on the wall tablet / portal (not before the server has the entry)
                         VaultWifiQrCard(entry.data)
@@ -306,6 +373,19 @@ fun VaultEntryScreen(
             }
             VaultToast(toast, onGone = { toast = null }, modifier = Modifier.align(Alignment.BottomCenter))
         }
+        if (rotate) {
+            VaultApiKeyRotateDialog(entry.data, onDismiss = { rotate = false }, onSave = { d ->
+                rotate = false
+                viewModel.save(entry.id, entry.vaultId, d) { r -> error = saveError(viewModel, r) }
+            })
+        }
+        if (convert) {
+            VaultNoteConvertDialog(entry.data, onDismiss = { convert = false }, onDone = { note, created ->
+                convert = false
+                if (created.isNotEmpty()) viewModel.import(entry.vaultId, created) { }
+                if (note != null) viewModel.save(entry.id, entry.vaultId, note) { r -> error = saveError(viewModel, r) }
+            })
+        }
         if (confirmPurge) {
             AlertDialog(
                 onDismissRequest = { confirmPurge = false },
@@ -320,6 +400,14 @@ fun VaultEntryScreen(
             )
         }
     }
+}
+
+/** A save that did not work, as one line (null: it worked). */
+private fun saveError(viewModel: VaultViewModel, r: VaultRepository.Save): String? = when (r) {
+    is VaultRepository.Save.Ok -> null
+    VaultRepository.Save.ReadOnly -> viewModel.text(R.string.vault_save_readonly)
+    VaultRepository.Save.TooLarge -> viewModel.text(R.string.vault_save_too_large)
+    VaultRepository.Save.Locked -> viewModel.text(R.string.vault_save_locked)
 }
 
 /** Earlier versions (≤ 10) of an entry; one can be made the current one again. */
@@ -351,7 +439,7 @@ fun VaultHistoryScreen(id: String, onBack: () -> Unit, onForgot: () -> Unit, vie
                                         GcRowDivider()
                                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                             VaultEntryFields(v.data, viewModel.clipboardSeconds) { toast = it }
-                                            if (entry != null) {
+                                            if (entry != null && v.data.known) {
                                                 GcOutlineButton(stringResource(R.string.vault_history_restore), icon = GcIcons.History, onClick = {
                                                     viewModel.save(entry.id, entry.vaultId, v.data) { onBack() }
                                                 })

@@ -67,12 +67,13 @@ import com.gatecontrol.android.ui.components.GcTextField
 import com.gatecontrol.android.ui.theme.GateControlTheme
 import com.gatecontrol.android.ui.theme.MonoFontFamily
 import com.gatecontrol.android.vault.EntryData
+import com.gatecontrol.android.vault.VaultApiKey
 import com.gatecontrol.android.vault.VaultGenerator
 import com.gatecontrol.android.vault.VaultRepository
 import com.gatecontrol.android.vault.VaultTotp
 import com.gatecontrol.android.vault.VaultWifiQr
 
-/** The fields an entry type edits, in order (key → label). */
+/** The fields an entry type edits, in order (key → label); an API key's own form is [VaultApiKeyFields]. */
 private fun fieldsOf(type: String): List<Pair<String, Int>> = when (type) {
     "login" -> listOf("username" to R.string.vault_field_username, "password" to R.string.vault_field_password, "totp" to R.string.vault_field_totp_secret)
     "totp" -> listOf("totp" to R.string.vault_field_totp_secret)
@@ -82,7 +83,17 @@ private fun fieldsOf(type: String): List<Pair<String, Int>> = when (type) {
     else -> emptyList()
 }
 
-private val SECRET_FIELDS = setOf("password", "cvc", "pin", "number", "totp")
+private val SECRET_FIELDS = setOf("password", "cvc", "pin", "number", "totp", "secret")
+
+/** A new entry of [type]: „apikey:aws“ is an API key with that template (picked in the template sheet). */
+private fun newEntry(type: String?, context: android.content.Context): EntryData {
+    val t = type?.substringBefore(':')
+    if (t == VaultApiKey.TYPE) {
+        val preset = type.substringAfter(':', VaultApiKey.PRESET_GENERIC).takeIf { it in VaultApiKey.PRESETS } ?: VaultApiKey.PRESET_GENERIC
+        return withApiKeyPreset(EntryData(type = VaultApiKey.TYPE, title = ""), preset, context)
+    }
+    return EntryData(type = t?.takeIf { it in EntryData.TYPES } ?: "login", title = "")
+}
 
 /** Generated password in the sheet: digits blue, symbols amber (mockup A6). */
 @Composable
@@ -163,7 +174,12 @@ fun VaultEditScreen(
     val vaults by viewModel.vaults.collectAsStateWithLifecycle()
     VaultLockGate(viewModel, onForgot) {
         val existing = remember(id) { id?.let { viewModel.repository.entry(it) } }
-        val start = existing?.data ?: EntryData(type = type?.takeIf { it in EntryData.TYPES } ?: "login", title = "")
+        // an entry of an unknown type is never edited here (read-only fallback view)
+        if (existing != null && !existing.data.known) {
+            LaunchedEffect(Unit) { onBack() }
+            return@VaultLockGate
+        }
+        val start = remember(id, type) { existing?.data ?: newEntry(type, context) }
         val writable = vaults.filter { it.vault.canWrite }
         var draft by remember(id) { mutableStateOf(start) }
         var vaultId by rememberSaveable(id) {
@@ -187,8 +203,8 @@ fun VaultEditScreen(
 
         fun save() {
             val title = draft.title.trim().ifEmpty {
-                // a 2FA code may take its title from the otpauth link
-                VaultTotp.label(draft.totp).orEmpty()
+                // a 2FA code may take its title from the otpauth link, an API key from its service
+                if (draft.type == VaultApiKey.TYPE) draft.field("service").trim() else VaultTotp.label(draft.totp).orEmpty()
             }
             if (title.isEmpty()) return run { error = msgTitle }
             val target = vaultId ?: return run { error = msgReadOnly }
@@ -215,6 +231,7 @@ fun VaultEditScreen(
                             "card" -> R.string.vault_new_card
                             "wifi" -> R.string.vault_new_wifi
                             "identity" -> R.string.vault_new_identity
+                            VaultApiKey.TYPE -> R.string.vault_new_apikey
                             else -> R.string.vault_new_login
                         },
                     ),
@@ -225,7 +242,9 @@ fun VaultEditScreen(
                 }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (draft.type == VaultApiKey.TYPE) VaultApiKeyPresetPicker(draft) { draft = it }
                 GcTextField(draft.title, { draft = draft.copy(title = it) }, stringResource(R.string.vault_field_title))
+                if (draft.type == VaultApiKey.TYPE) VaultApiKeyFields(draft) { draft = it }
                 fieldsOf(draft.type).forEach { (key, label) ->
                     val v = draft.field(key)
                     val update: (String) -> Unit = { nv -> draft = draft.copy(fields = draft.fields + (key to nv)) }
@@ -347,7 +366,12 @@ fun VaultEditScreen(
                         }
                     }
                 }
-                GcSecondaryButton(stringResource(R.string.vault_custom_add), onClick = { draft = draft.copy(custom = draft.custom + EntryData.CustomField("", "", false)) }, icon = GcIcons.Plus, fillWidth = false)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GcSecondaryButton(stringResource(R.string.vault_custom_add), onClick = { draft = draft.copy(custom = draft.custom + EntryData.CustomField("", "", false)) }, icon = GcIcons.Plus, fillWidth = false)
+                    if (draft.type == VaultApiKey.TYPE) {
+                        GcSecondaryButton(stringResource(R.string.vault_ak_add_secret_field), onClick = { draft = draft.copy(custom = draft.custom + EntryData.CustomField("", "", true)) }, icon = GcIcons.Key, fillWidth = false)
+                    }
+                }
                 if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
             }

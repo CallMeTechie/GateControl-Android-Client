@@ -109,6 +109,7 @@ class VaultAutofillService : AutofillService() {
 
         /** One entry as a dataset: user name and password into their fields. */
         fun dataset(context: Context, form: VaultAutofillForm, e: Entry): Dataset? {
+            if (!VaultMatch.offered(e.data)) return null
             val user = e.data.username
             val pw = e.data.password
             if (user.isEmpty() && pw.isEmpty()) return null

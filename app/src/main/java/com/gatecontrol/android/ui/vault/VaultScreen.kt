@@ -290,10 +290,10 @@ fun VaultEntryRow(entry: Entry, shared: Boolean, showCode: Boolean, onClick: () 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        VaultLetter(entry.data.title)
+        VaultAvatar(entry.data)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(entry.data.title.ifBlank { "–" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val sub = vaultSubtitle(entry.data)
+            val sub = vaultRowSubtitle(entry.data)
             if (sub.isNotBlank() || entry.pending) {
                 Text(
                     if (entry.pending) listOf(sub, stringResource(R.string.vault_pending)).filter { it.isNotBlank() }.joinToString(" · ") else sub,
@@ -311,6 +311,8 @@ fun VaultEntryRow(entry: Entry, shared: Boolean, showCode: Boolean, onClick: () 
                 )
             }
         }
+        // an API key's expiry, „App aktualisieren“ for an unknown type
+        VaultEntryTag(entry.data, remember { java.time.LocalDate.now() })
         if (shared) Icon(GcIcons.Users, contentDescription = stringResource(R.string.vault_shared), tint = x.blue, modifier = Modifier.size(18.dp))
     }
 }
@@ -337,16 +339,29 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     var typePicker by remember { mutableStateOf(false) }
+    var templatePicker by remember { mutableStateOf(false) }
+    // „Läuft bald ab“ (API keys whose reminder is due) or the notes that look like they hold keys
+    var special by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) { viewModel.syncNow() }
 
+    val today = remember { java.time.LocalDate.now() }
     val live = entries.filter { !it.trashed }
+    val due = remember(live, today) { com.gatecontrol.android.vault.VaultApiKey.dueEntries(live, today) }
+    val keyNotes = remember(live) { live.filter { com.gatecontrol.android.vault.VaultApiKey.noteHasKeys(it.data) } }
+    // a filter that has nothing left falls back to all entries
+    val active = special?.takeIf { it == SPECIAL_EXPIRING && due.isNotEmpty() || it == SPECIAL_KEYNOTES && keyNotes.isNotEmpty() }
     val sharedIds = vaults.filter { !it.vault.personal }.map { it.id }.toSet()
-    val shown = live.filter { e ->
-        (filter == null || e.vaultId == filter) && (query.isBlank() || listOf(e.data.title, e.data.username, e.data.urls.joinToString(" "), e.data.notes)
+    val base = when (active) {
+        SPECIAL_EXPIRING -> due
+        SPECIAL_KEYNOTES -> keyNotes
+        else -> live
+    }
+    val shown = base.filter { e ->
+        (filter == null || e.vaultId == filter) && (query.isBlank() || listOf(e.data.title, e.data.username, e.data.urls.joinToString(" "), e.data.notes, e.data.field("service"))
             .any { it.contains(query.trim(), ignoreCase = true) })
     }
-    val favs = if (query.isBlank()) shown.filter { it.data.fav } else emptyList()
+    val favs = if (query.isBlank() && active == null) shown.filter { it.data.fav } else emptyList()
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(bottom = 96.dp), modifier = Modifier.fillMaxSize()) {
@@ -384,12 +399,52 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(),
                     )
-                    if (vaults.size > 1) {
+                    if (vaults.size > 1 || due.isNotEmpty() || active != null) {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GcFilterChip("${stringResource(R.string.vault_filter_all)} ${live.size}", filter == null, onClick = { filter = null })
-                            vaults.forEach { v ->
-                                GcFilterChip("${v.name} ${live.count { it.vaultId == v.id }}", filter == v.id, onClick = { filter = if (filter == v.id) null else v.id })
+                            GcFilterChip("${stringResource(R.string.vault_filter_all)} ${live.size}", filter == null && active == null, onClick = { filter = null; special = null })
+                            if (vaults.size > 1) {
+                                vaults.forEach { v ->
+                                    GcFilterChip("${v.name} ${live.count { it.vaultId == v.id }}", filter == v.id, onClick = { filter = if (filter == v.id) null else v.id })
+                                }
                             }
+                            if (due.isNotEmpty()) {
+                                GcFilterChip(
+                                    "${stringResource(R.string.vault_filter_expiring)} ${due.size}", active == SPECIAL_EXPIRING,
+                                    onClick = { special = if (active == SPECIAL_EXPIRING) null else SPECIAL_EXPIRING },
+                                    leading = { Icon(GcIcons.Clock, null, tint = x.warn, modifier = Modifier.size(16.dp)) },
+                                )
+                            }
+                        }
+                    }
+                    // the expiry reminder: only here, after unlocking, never pushed by the server (it does not know the date)
+                    if (due.isNotEmpty() && active != SPECIAL_EXPIRING) {
+                        val expired = due.count { com.gatecontrol.android.vault.VaultApiKey.expiry(it.data, today)?.expired == true }
+                        val soon = due.size - expired
+                        GcBanner(tone = if (expired > 0) GcTone.Error else GcTone.Warn, icon = GcIcons.Clock) {
+                            Text(
+                                listOfNotNull(
+                                    if (expired > 0) pluralStringResource(R.plurals.vault_ak_banner_expired, expired, expired) else null,
+                                    if (soon > 0) pluralStringResource(R.plurals.vault_ak_banner_soon, soon, soon) else null,
+                                ).joinToString(" "),
+                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                stringResource(R.string.vault_ak_banner_show), color = x.accentText, style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.clickable(role = Role.Button) { special = SPECIAL_EXPIRING }.padding(horizontal = 6.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                    if (keyNotes.isNotEmpty() && active == null) {
+                        GcBanner(tone = GcTone.Info, icon = GcIcons.Key) {
+                            Text(
+                                pluralStringResource(R.plurals.vault_ak_notes_banner, keyNotes.size, keyNotes.size),
+                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                stringResource(R.string.vault_ak_notes_check), color = x.accentText, style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.clickable(role = Role.Button) { if (keyNotes.size == 1) nav.entry(keyNotes.single().id) else special = SPECIAL_KEYNOTES }
+                                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                            )
                         }
                     }
                     notices.lastOrNull()?.let { n ->
@@ -425,7 +480,23 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                     }
                 }
             }
-            if (shown.isNotEmpty()) {
+            if (shown.isNotEmpty() && active != null) {
+                // „Läuft bald ab · nach Datum“ (soonest first) or the notes with keys: one card, in that order
+                item {
+                    GcSectionLabel(
+                        stringResource(if (active == SPECIAL_EXPIRING) R.string.vault_ak_section_expiring else R.string.vault_ak_section_keynotes),
+                        Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp),
+                    )
+                }
+                item {
+                    VaultRowsCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        shown.forEachIndexed { i, e ->
+                            if (i > 0) GcRowDivider()
+                            VaultEntryRow(e, e.vaultId in sharedIds, showCode = false, onClick = { nav.entry(e.id) })
+                        }
+                    }
+                }
+            } else if (shown.isNotEmpty()) {
                 item { GcSectionLabel(stringResource(R.string.vault_section_all), Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp)) }
                 // one card per first letter keeps very long lists light (a single card would not be lazy)
                 val groups = shown.groupBy { it.data.title.trim().firstOrNull()?.uppercaseChar() ?: '#' }
@@ -453,10 +524,14 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.vault_new_entry), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
                 VaultRowsCard {
-                    listOf("login", "totp", "note", "card", "wifi", "identity").forEachIndexed { i, t ->
+                    listOf("login", "totp", "note", "card", "wifi", "identity", com.gatecontrol.android.vault.VaultApiKey.TYPE).forEachIndexed { i, t ->
                         if (i > 0) GcRowDivider()
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) { typePicker = false; nav.newEntry(t, filter) }
+                            Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) {
+                                typePicker = false
+                                // an API key: first the template („Welche Art von Schlüssel?“)
+                                if (t == com.gatecontrol.android.vault.VaultApiKey.TYPE) templatePicker = true else nav.newEntry(t, filter)
+                            }
                                 .padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
@@ -468,7 +543,17 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
             }
         }
     }
+    if (templatePicker) {
+        VaultApiKeyTemplateSheet(
+            onDismiss = { templatePicker = false },
+            onBack = { templatePicker = false; typePicker = true },
+            onPick = { p -> templatePicker = false; nav.newEntry("${com.gatecontrol.android.vault.VaultApiKey.TYPE}:$p", filter) },
+        )
+    }
 }
+
+private const val SPECIAL_EXPIRING = "expiring"
+private const val SPECIAL_KEYNOTES = "keynotes"
 
 /** Gate for Vault pages: while locked (auto-lock in the background) the unlock screen shows in their place. */
 @Composable

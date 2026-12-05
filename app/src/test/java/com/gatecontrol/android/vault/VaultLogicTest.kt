@@ -187,7 +187,10 @@ class VaultLogicTest {
             {"type":3,"name":"Visa","card":{"cardholderName":"M B","number":"4111","expMonth":"3","expYear":"2029","code":"123"}},
             {"type":5,"name":"SSH"}]}"""
         val r = (VaultImport.parse(json) as VaultImport.Outcome.Ok).result
-        assertEquals(3, r.entries.size)
+        // an SSH key (type 5) is no longer skipped: it becomes an API key with the SSH template
+        assertEquals(4, r.entries.size)
+        assertEquals(VaultApiKey.TYPE, r.entries[3].type)
+        assertEquals(VaultApiKey.PRESET_SSH, r.entries[3].field("preset"))
         val gh = r.entries[0]
         assertEquals(listOf("com.github.android"), gh.apps)
         assertEquals("JBSWY3DPEHPK3PXP", gh.totp)
@@ -225,7 +228,12 @@ class VaultLogicTest {
         assertEquals(1, again.getAsJsonObject("later").get("x").asInt)
         assertEquals("f", again.getAsJsonObject("fields").get("future").asString)
         assertNull(EntryData.fromJson("""{"v":2,"type":"login"}"""))
-        assertNull(EntryData.fromJson("""{"v":1,"type":"spaceship"}"""))
+        // an unknown type is no longer dropped: read for the read-only fallback view
+        val unknown = EntryData.fromJson("""{"v":1,"type":"spaceship"}""")!!
+        assertEquals("spaceship", unknown.type)
+        assertFalse(unknown.known)
+        assertNull(EntryData.fromJson("""{"v":1,"type":""}"""))
+        assertNull(EntryData.fromJson("""{"v":1}"""))
     }
 
     // ─── server JSON and the device's copy ─────────────────────────

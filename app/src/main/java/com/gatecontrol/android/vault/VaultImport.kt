@@ -5,7 +5,8 @@ import com.google.gson.JsonParser
 
 /**
  * Import (mockup A10): a Bitwarden JSON export (unencrypted), or a CSV of Bitwarden, 1Password, KeePass(XC), Chrome /
- * Edge or Firefox — the columns are recognised by their names. Read on the device only. Pure, unit-tested.
+ * Edge or Firefox — the columns are recognised by their names — or Vault's own CSV export (portal: columns `vault, type,
+ * title, …, fields`; an API key comes back with its fields). Read on the device only. Pure, unit-tested.
  */
 object VaultImport {
     data class Result(val entries: List<EntryData>, val source: String) {
@@ -13,7 +14,11 @@ object VaultImport {
         val withTotp get() = entries.count { it.totp.isNotEmpty() }
         val notes get() = entries.count { it.type == "note" }
         val cards get() = entries.count { it.type == "card" }
+        val apiKeys get() = entries.count { it.type == VaultApiKey.TYPE }
     }
+
+    /** Names of the extra fields an import makes (in the app's language). */
+    data class Labels(val publicKey: String = "Public key")
 
     sealed class Outcome {
         data class Ok(val result: Result) : Outcome()
@@ -22,23 +27,23 @@ object VaultImport {
         data object Unknown : Outcome()
     }
 
-    fun parse(text: String): Outcome {
+    fun parse(text: String, labels: Labels = Labels()): Outcome {
         val t = text.trimStart('\uFEFF').trim()
-        if (t.startsWith("{")) return bitwardenJson(t)
+        if (t.startsWith("{")) return bitwardenJson(t, labels)
         return csv(t)
     }
 
     // ─── Bitwarden JSON ──────────────────────────────────────────────
 
-    private fun bitwardenJson(text: String): Outcome {
+    private fun bitwardenJson(text: String, labels: Labels): Outcome {
         val o = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull() ?: return Outcome.Unknown
         if (o.bool("encrypted") == true) return Outcome.Encrypted
         val items = o.arr("items") ?: return Outcome.Unknown
-        val out = items.mapNotNull { e -> bitwardenItem(e as? JsonObject ?: return@mapNotNull null) }
+        val out = items.mapNotNull { e -> bitwardenItem(e as? JsonObject ?: return@mapNotNull null, labels) }
         return Outcome.Ok(Result(out, "Bitwarden"))
     }
 
-    private fun bitwardenItem(i: JsonObject): EntryData? {
+    private fun bitwardenItem(i: JsonObject, labels: Labels): EntryData? {
         val name = i.str("name").orEmpty()
         val notes = i.str("notes").orEmpty()
         val fav = i.bool("favorite") == true
@@ -83,6 +88,18 @@ object VaultImport {
                 EntryData(
                     type = "identity", title = name, fav = fav, notes = notes, custom = custom,
                     fields = mapOf("name" to full, "email" to d.str("email").orEmpty(), "phone" to d.str("phone").orEmpty(), "address" to address),
+                )
+            }
+            // an SSH key → API key / secret with the template „SSH-Schlüssel“: the private key is the secret
+            5 -> {
+                val k = i.obj("sshKey") ?: JsonObject()
+                val pub = k.str("publicKey").orEmpty()
+                EntryData(
+                    type = VaultApiKey.TYPE, title = name, fav = fav, notes = notes,
+                    custom = (if (pub.isNotBlank()) listOf(EntryData.CustomField(labels.publicKey, pub, false)) else emptyList()) + custom,
+                    fields = mapOf(
+                        "preset" to VaultApiKey.PRESET_SSH, "secret" to k.str("privateKey").orEmpty(), "keyId" to k.str("keyFingerprint").orEmpty(),
+                    ),
                 )
             }
             else -> null
@@ -147,6 +164,7 @@ object VaultImport {
         val rows = csvRows(text)
         if (rows.size < 2) return Outcome.Unknown
         val header = rows.first().map { it.trim().lowercase() }
+        if (header == EXPORT_COLUMNS) return ownCsv(rows)
         val col = COLUMNS.mapValues { (_, names) -> names.firstNotNullOfOrNull { n -> header.indexOf(n).takeIf { it >= 0 } } }
         if (col["password"] == null && col["notes"] == null) return Outcome.Unknown
         val source = when {
@@ -177,6 +195,86 @@ object VaultImport {
             }
         }
         return Outcome.Ok(Result(out, source))
+    }
+
+    // ─── Vault's own CSV export ─────────────────────────────────────
+
+    /** The portal's export columns (logic.js exportCsv). */
+    private val EXPORT_COLUMNS = listOf("vault", "type", "title", "favorite", "url", "username", "password", "totp", "notes", "fields")
+    /** Exported exactly as they are (a password must stay usable); the others got a ' before a formula start. */
+    private val EXPORT_VERBATIM = setOf("password", "totp")
+
+    private fun unFormula(s: String) = if (Regex("^'[=+\\-@\t\r]").containsMatchIn(s)) s.substring(1) else s
+
+    /**
+     * Vault's own export back in: logins and notes as before; an API key (`type` apikey) with its fields from the
+     * `fields` column („name: value“ lines; a multi-line secret such as a private key keeps its lines), web
+     * addresses as `url:` lines; other names become extra fields.
+     */
+    private fun ownCsv(rows: List<List<String>>): Outcome {
+        val out = rows.drop(1).mapNotNull { r ->
+            fun get(k: String): String {
+                val i = EXPORT_COLUMNS.indexOf(k)
+                val v = r.getOrNull(i).orEmpty()
+                return if (k in EXPORT_VERBATIM) v else unFormula(v)
+            }
+            val type = get("type").trim()
+            val title = get("title").trim()
+            val url = get("url").trim()
+            val notes = get("notes").trim()
+            val fav = get("favorite").trim() == "1"
+            when (type) {
+                VaultApiKey.TYPE -> apiKeyRow(title, fav, url, notes, get("fields"))
+                "note" -> if (title.isBlank() && notes.isBlank()) null else EntryData(type = "note", title = title.ifBlank { notes.take(40) }, notes = notes, fav = fav)
+                else -> {
+                    val password = get("password")
+                    val username = get("username").trim()
+                    if (title.isBlank() && password.isBlank() && notes.isBlank()) return@mapNotNull null
+                    if (password.isEmpty() && username.isEmpty() && url.isEmpty()) {
+                        EntryData(type = "note", title = title.ifBlank { notes.take(40) }, notes = notes, fav = fav)
+                    } else {
+                        EntryData(
+                            type = "login", title = title.ifBlank { VaultMatch.host(url).orEmpty() }, notes = notes, fav = fav,
+                            urls = listOfNotNull(url.takeIf { it.isNotBlank() }),
+                            fields = mapOf("username" to username, "password" to password, "totp" to get("totp").trim()).filterValues { it.isNotEmpty() },
+                        )
+                    }
+                }
+            }
+        }
+        return Outcome.Ok(Result(out, "Vault"))
+    }
+
+    private val API_KEY_FIELDS = VaultApiKey.FIELDS.toSet()
+    private val NAME_VALUE = Regex("^([^:\n]{1,60}): ?(.*)$")
+
+    private fun apiKeyRow(title: String, fav: Boolean, url: String, notes: String, fieldsText: String): EntryData? {
+        val fields = LinkedHashMap<String, String>()
+        val urls = mutableListOf<String>().also { if (url.isNotBlank()) it += url }
+        val apps = mutableListOf<String>()
+        val custom = mutableListOf<EntryData.CustomField>()
+        // where the next line without a name goes: a key of `fields` or an extra field (its index)
+        var open: String? = null
+        var openCustom = -1
+        for (line in fieldsText.replace("\r\n", "\n").split('\n')) {
+            val inPem = open == "secret" && fields["secret"].orEmpty().startsWith("-----BEGIN") && !fields["secret"].orEmpty().contains("-----END")
+            val m = if (inPem) null else NAME_VALUE.matchEntire(line)
+            val name = m?.groupValues?.get(1)?.trim()
+            when {
+                m != null && name in API_KEY_FIELDS -> { fields[name!!] = m.groupValues[2]; open = name; openCustom = -1 }
+                m != null && name == "url" -> { urls += m.groupValues[2].trim(); open = null; openCustom = -1 }
+                m != null && name == "app" -> { apps += m.groupValues[2].trim(); open = null; openCustom = -1 }
+                m != null -> { custom += EntryData.CustomField(name!!, m.groupValues[2], false); open = null; openCustom = custom.size - 1 }
+                open != null -> fields[open] = fields[open].orEmpty() + "\n" + line
+                openCustom >= 0 -> custom[openCustom] = custom[openCustom].let { it.copy(value = it.value + "\n" + line) }
+                line.isNotBlank() -> Unit
+            }
+        }
+        if (title.isBlank() && fields["secret"].isNullOrBlank()) return null
+        return EntryData(
+            type = VaultApiKey.TYPE, title = title.ifBlank { fields["service"].orEmpty() }, fav = fav, notes = notes,
+            urls = urls, apps = apps, custom = custom, fields = fields.filterValues { it.isNotEmpty() },
+        )
     }
 
     /** Entries the vault already has (same title, user name and site) are left out. */

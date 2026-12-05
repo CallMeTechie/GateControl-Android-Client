@@ -524,6 +524,8 @@ class VaultRepository @Inject constructor(
      * outbox first, so it works offline; the server gets it right away when reachable.
      */
     suspend fun save(id: String?, vaultId: String, data: EntryData): Save {
+        // a type this version does not know is never written back: its JSON would lose what was not read
+        if (!data.known) return Save.ReadOnly
         val r = mutex.withLock {
             session.keys() ?: return Save.Locked
             val s = _state.value
@@ -553,6 +555,7 @@ class VaultRepository @Inject constructor(
             val vault = s.vault(vaultId)?.takeIf { it.canWrite } ?: return 0
             var count = 0
             for (data in list) {
+                if (!data.known) continue
                 val save = runCatching { encryptSave(vault, VaultCrypto.newId(), 0, data) }.getOrNull() ?: continue
                 s = s.queue(save)
                 count++
