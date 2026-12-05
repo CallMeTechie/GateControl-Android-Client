@@ -49,16 +49,23 @@ object VaultMatch {
         return entry.urls.any { u -> host(u)?.let { site(it) == want } == true }
     }
 
+    /**
+     * Whether autofill may offer the entry at all: a login, or another known type with a user name or password. Never
+     * an API key / secret, never a type this version does not know.
+     */
+    fun offered(d: EntryData): Boolean =
+        d.known && d.type != VaultApiKey.TYPE && (d.type == "login" || d.username.isNotEmpty() || d.password.isNotEmpty())
+
     fun fitsApp(entry: EntryData, packageName: String): Boolean = entry.apps.any { it.equals(packageName, ignoreCase = true) }
 
     /**
      * Entries for a form: a browser page by its domain only (never by the browser's own package); an app by its
      * package, or by a domain the app's form declares. A web page ([web]) without a known domain fits nothing — never
-     * a password on the wrong page. Logins only, not trashed. Order: on a page, the entries for exactly its host
+     * a password on the wrong page. Logins only ([offered]: never an API key), not trashed. Order: on a page, the entries for exactly its host
      * before those of its domain; within that, favourites first, then by title.
      */
     fun matches(entries: List<Entry>, packageName: String?, webDomain: String?, web: Boolean = false): List<Entry> {
-        val live = entries.filter { !it.trashed && (it.data.type == "login" || it.data.username.isNotEmpty() || it.data.password.isNotEmpty()) }
+        val live = entries.filter { !it.trashed && offered(it.data) }
         val hits = when {
             !webDomain.isNullOrBlank() -> live.filter { fitsDomain(it.data, webDomain) }
             web || com.gatecontrol.android.vault.autofill.VaultBrowsers.isBrowser(packageName) -> emptyList()

@@ -59,6 +59,7 @@ import com.gatecontrol.android.ui.components.GcTextField
 import com.gatecontrol.android.ui.theme.GateControlTheme
 import com.gatecontrol.android.ui.theme.MonoFontFamily
 import com.gatecontrol.android.vault.EntryData
+import com.gatecontrol.android.vault.VaultApiKey
 import com.gatecontrol.android.vault.VaultGenerator
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -133,7 +134,9 @@ fun vaultTypeLabel(type: String): String = stringResource(
         "card" -> R.string.vault_type_card
         "wifi" -> R.string.vault_type_wifi
         "identity" -> R.string.vault_type_identity
-        else -> R.string.vault_type_login
+        VaultApiKey.TYPE -> R.string.vault_type_apikey
+        "login" -> R.string.vault_type_login
+        else -> R.string.vault_type_unknown
     },
 )
 
@@ -143,7 +146,17 @@ fun vaultTypeIcon(type: String) = when (type) {
     "card" -> GcIcons.CreditCard
     "wifi" -> GcIcons.Wifi
     "identity" -> GcIcons.IdCard
-    else -> GcIcons.Key
+    VaultApiKey.TYPE -> GcIcons.Terminal
+    "login" -> GcIcons.Key
+    else -> GcIcons.HelpCircle
+}
+
+/** The second line of a list row: user name · site, card ending, network name, an API key's service · environment … */
+@Composable
+fun vaultRowSubtitle(e: EntryData): String = when {
+    e.type == VaultApiKey.TYPE -> apiKeySubtitle(e)
+    !e.known -> stringResource(R.string.vault_unknown_row)
+    else -> vaultSubtitle(e)
 }
 
 /** The second line of a list row: user name · site, card ending, network name, … */
@@ -247,6 +260,8 @@ fun VaultFieldRow(
     mono: Boolean = false,
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
     big: Boolean = false,
+    /** Lines of the value at most (default: 1 for mono / big, else 6). */
+    maxLines: Int? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
@@ -264,7 +279,7 @@ fun VaultFieldRow(
                     mono -> MaterialTheme.typography.bodyLarge.copy(fontFamily = MonoFontFamily, letterSpacing = 1.sp)
                     else -> MaterialTheme.typography.bodyLarge
                 },
-                maxLines = if (mono || big) 1 else 6,
+                maxLines = maxLines ?: if (mono || big) 1 else 6,
                 overflow = TextOverflow.Ellipsis,
             )
         }

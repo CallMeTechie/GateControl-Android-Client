@@ -44,7 +44,7 @@ object VaultCrypto {
     val KDF_T = 2..10
     const val DEFAULT_M = 65536
     const val DEFAULT_T = 3
-    val ITEM_TYPES = setOf("login", "totp", "note", "card", "wifi", "identity")
+    val ITEM_TYPES = setOf("login", "totp", "note", "card", "wifi", "identity", "apikey")
 
     object AD {
         const val USER_KEY_PW = "gcv1:user-key:pw"

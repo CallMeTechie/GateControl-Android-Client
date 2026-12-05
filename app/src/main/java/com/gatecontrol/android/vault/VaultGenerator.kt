@@ -33,6 +33,25 @@ object VaultGenerator {
 
     fun generate(o: Options): String = if (o.words) words(o) else chars(o)
 
+    /** How „Secret erzeugen“ writes random bytes: hex, base64url (no padding) or as many random characters. */
+    enum class SecretFormat { HEX, BASE64URL, CHARS }
+
+    /** The secret's strength in bits: 8 per byte; random characters (62 kinds) about 5.95 each. */
+    fun secretBits(format: SecretFormat, bytes: Int): Int {
+        val n = bytes.coerceIn(16, 64)
+        return if (format == SecretFormat.CHARS) (n * ln(62.0) / ln(2.0)).toInt() else n * 8
+    }
+
+    /** A secret of [bytes] random bytes (16–64), for webhooks, signatures, encryption (API key / secret). */
+    fun secret(format: SecretFormat, bytes: Int): String {
+        val n = bytes.coerceIn(16, 64)
+        return when (format) {
+            SecretFormat.HEX -> ByteArray(n).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            SecretFormat.BASE64URL -> java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(n).also { random.nextBytes(it) })
+            SecretFormat.CHARS -> chars(Options(length = n, symbols = false))
+        }
+    }
+
     private fun chars(o: Options): String {
         val len = o.length.coerceIn(8, 64)
         fun clean(s: String) = if (o.avoidAmbiguous) s.filter { it !in AMBIGUOUS } else s

@@ -367,6 +367,7 @@ fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, viewModel: Vault
                                     pluralStringResource(R.plurals.vault_import_notes, o.result.notes, o.result.notes),
                                     pluralStringResource(R.plurals.vault_import_cards, o.result.cards, o.result.cards),
                                 ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                                if (o.result.apiKeys > 0) Text(pluralStringResource(R.plurals.vault_import_apikeys, o.result.apiKeys, o.result.apiKeys), style = MaterialTheme.typography.bodyMedium)
                                 if (dupes > 0) Text(pluralStringResource(R.plurals.vault_import_dupes, dupes, dupes), style = MaterialTheme.typography.bodyMedium, color = x.warn)
                             }
                         }
