@@ -1967,6 +1967,8 @@ private fun NavGraphBuilder.vaultRoutes(navController: NavHostController, naviga
     val back: () -> Unit = { if (!navController.popBackStack()) navigateToTab(Screen.Vault.route) }
     val go: (String) -> Unit = { route -> navController.navigate(route) { launchSingleTop = true } }
     val recover: () -> Unit = { go(Screen.VaultRecover.route) }
+    // back to the list (a tag chosen in the detail or in „Tags verwalten“ filters it)
+    val toList: () -> Unit = { if (!navController.popBackStack(Screen.Vault.route, inclusive = false)) navigateToTab(Screen.Vault.route) }
     composable(Screen.Vault.route) { home() }
     composable(Screen.VaultSetup.route) {
         SecureScreenEffect()
@@ -1984,6 +1986,7 @@ private fun NavGraphBuilder.vaultRoutes(navController: NavHostController, naviga
                 id = id, onBack = back, onForgot = recover,
                 onEdit = { go(Screen.VaultEdit.create(id = it)) },
                 onHistory = { go(Screen.VaultHistory.create(it)) },
+                onShowList = toList,
             )
         }
     }
@@ -2047,6 +2050,12 @@ private fun NavGraphBuilder.vaultRoutes(navController: NavHostController, naviga
         SecureScreenEffect()
         GcContentWidth { com.gatecontrol.android.ui.vault.VaultSettingsScreen(onBack = back, onForgot = recover) }
     }
+    composable(Screen.VaultTags.route) {
+        SecureScreenEffect()
+        GcContentWidth {
+            com.gatecontrol.android.ui.vault.VaultTagsScreen(onBack = back, onForgot = recover, onImport = { go(Screen.VaultImport.route) }, onShowList = toList)
+        }
+    }
 }
 
 /** The Vault tab's screen (as the tab or as a page beside Start); its pages are routes of their own. */
@@ -2066,6 +2075,7 @@ private fun VaultHome(navController: NavHostController) {
                 import = { go(Screen.VaultImport.route) },
                 trash = { go(Screen.VaultTrash.route) },
                 settings = { go(Screen.VaultSettings.route) },
+                tags = { go(Screen.VaultTags.route) },
             ),
         )
     }

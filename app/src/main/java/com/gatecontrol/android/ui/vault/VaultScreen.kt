@@ -76,6 +76,7 @@ import com.gatecontrol.android.ui.theme.MonoFontFamily
 import com.gatecontrol.android.vault.Entry
 import com.gatecontrol.android.vault.VaultBiometric
 import com.gatecontrol.android.vault.VaultRepository
+import com.gatecontrol.android.vault.VaultTags
 import com.gatecontrol.android.vault.VaultTotp
 import com.gatecontrol.android.vault.VaultView
 import kotlinx.coroutines.delay
@@ -91,6 +92,8 @@ class VaultNav(
     val import: () -> Unit,
     val trash: () -> Unit,
     val settings: () -> Unit,
+    /** „Tags verwalten“ (plugin 1.7.0). */
+    val tags: () -> Unit,
 )
 
 /** The tab "Vault": intro → setup, unlock (A3), the entries (A4). */
@@ -282,8 +285,12 @@ fun rememberTotp(field: String): VaultTotp.Code? {
     return remember(params, now / 1000) { VaultTotp.code(params, now) }
 }
 
+/**
+ * One entry of a list. Its tags as up to two small chips under the second line (the row grows only then); the tag the
+ * list is filtered by ([hideTagKey]) is left out.
+ */
 @Composable
-fun VaultEntryRow(entry: Entry, shared: Boolean, showCode: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun VaultEntryRow(entry: Entry, shared: Boolean, showCode: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, hideTagKey: String? = null) {
     val x = GateControlTheme.extraColors
     Row(
         modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -300,6 +307,7 @@ fun VaultEntryRow(entry: Entry, shared: Boolean, showCode: Boolean, onClick: () 
                     style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
+            VaultRowTags(entry.data.shownTags, hideTagKey, Modifier.padding(top = 2.dp))
         }
         if (showCode && entry.data.totp.isNotEmpty()) {
             rememberTotp(entry.data.totp)?.let { c ->
@@ -337,6 +345,8 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
     val unreadable by viewModel.unreadable.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
+    // one tag or „Ohne Tag“ (plugin 1.7.0): kept while unlocked; the detail's chips and „Tags verwalten“ set it too
+    val tagFilter by viewModel.tagFilter.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     var typePicker by remember { mutableStateOf(false) }
     var templatePicker by remember { mutableStateOf(false) }
@@ -357,11 +367,25 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
         SPECIAL_KEYNOTES -> keyNotes
         else -> live
     }
-    val shown = base.filter { e ->
-        (filter == null || e.vaultId == filter) && (query.isBlank() || listOf(e.data.title, e.data.username, e.data.urls.joinToString(" "), e.data.notes, e.data.field("service"))
-            .any { it.contains(query.trim(), ignoreCase = true) })
+    // what the vault, „Läuft bald ab“ and the search leave (the tag chips count in it), then the tag (always AND)
+    val scoped = base.filter { e ->
+        (filter == null || e.vaultId == filter) && (
+            query.isBlank() || listOf(e.data.title, e.data.username, e.data.urls.joinToString(" "), e.data.notes, e.data.field("service"), e.data.shownTags.joinToString(" "))
+                .any { it.contains(query.trim(), ignoreCase = true) }
+            )
     }
-    val favs = if (query.isBlank() && active == null) shown.filter { it.data.fav } else emptyList()
+    val shown = scoped.filter { tagFilter.matches(it.data.shownTags) }
+    val hideTag = tagFilter.chosenKey()
+    val anyTags = live.any { it.data.shownTags.isNotEmpty() }
+    // the name of what the list shows, for the filter line and the empty text (null: everything)
+    val scopeName = when {
+        active == SPECIAL_EXPIRING -> stringResource(R.string.vault_filter_expiring)
+        active == SPECIAL_KEYNOTES -> stringResource(R.string.vault_ak_section_keynotes)
+        filter != null -> vaultName(vaults.firstOrNull { it.id == filter })
+        else -> null
+    }
+    // with a tag chosen the favourites go, as with a search
+    val favs = if (query.isBlank() && active == null && !tagFilter.active) shown.filter { it.data.fav } else emptyList()
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(bottom = 96.dp), modifier = Modifier.fillMaxSize()) {
@@ -379,6 +403,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                                 R.string.vault_menu_emergency to nav.emergency,
                                 R.string.vault_menu_import to nav.import,
                                 R.string.vault_menu_trash to nav.trash,
+                                R.string.vault_tags_manage to nav.tags,
                                 R.string.vault_menu_settings to nav.settings,
                                 R.string.vault_menu_sync to { viewModel.syncNow() },
                             ).forEach { (label, action) ->
@@ -416,6 +441,9 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                             }
                         }
                     }
+                    // the second chip row: the tags (none while no entry has one)
+                    VaultTagBar(scoped, anyTags, tagFilter, onFilter = viewModel::setTagFilter, onManage = nav.tags)
+                    VaultFilterLine(tagFilter, scopeName, vault = filter != null && active == null, shown = shown.size, of = scoped.size, onReset = { viewModel.setTagFilter(VaultTags.Filter()) })
                     // the expiry reminder: only here, after unlocking, never pushed by the server (it does not know the date)
                     if (due.isNotEmpty() && active != SPECIAL_EXPIRING) {
                         val expired = due.count { com.gatecontrol.android.vault.VaultApiKey.expiry(it.data, today)?.expired == true }
@@ -466,6 +494,13 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                         modifier = Modifier.fillMaxWidth().padding(32.dp),
                     )
                 }
+            } else if (shown.isEmpty() && tagFilter.active) {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(vaultTagEmptyText(tagFilter, scopeName), color = x.muted, textAlign = TextAlign.Center)
+                        GcOutlineButton(stringResource(R.string.vault_tags_reset), onClick = { viewModel.setTagFilter(VaultTags.Filter()) }, fillWidth = false)
+                    }
+                }
             } else if (shown.isEmpty()) {
                 item { Text(stringResource(R.string.vault_no_results), color = x.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(32.dp)) }
             }
@@ -475,7 +510,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                     VaultRowsCard(Modifier.padding(horizontal = 16.dp)) {
                         favs.forEachIndexed { i, e ->
                             if (i > 0) GcRowDivider()
-                            VaultEntryRow(e, e.vaultId in sharedIds, showCode = true, onClick = { nav.entry(e.id) })
+                            VaultEntryRow(e, e.vaultId in sharedIds, showCode = true, onClick = { nav.entry(e.id) }, hideTagKey = hideTag)
                         }
                     }
                 }
@@ -492,7 +527,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                     VaultRowsCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                         shown.forEachIndexed { i, e ->
                             if (i > 0) GcRowDivider()
-                            VaultEntryRow(e, e.vaultId in sharedIds, showCode = false, onClick = { nav.entry(e.id) })
+                            VaultEntryRow(e, e.vaultId in sharedIds, showCode = false, onClick = { nav.entry(e.id) }, hideTagKey = hideTag)
                         }
                     }
                 }
@@ -505,7 +540,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                         VaultRowsCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                             list.forEachIndexed { i, e ->
                                 if (i > 0) GcRowDivider()
-                                VaultEntryRow(e, e.vaultId in sharedIds, showCode = false, onClick = { nav.entry(e.id) })
+                                VaultEntryRow(e, e.vaultId in sharedIds, showCode = false, onClick = { nav.entry(e.id) }, hideTagKey = hideTag)
                             }
                         }
                     }

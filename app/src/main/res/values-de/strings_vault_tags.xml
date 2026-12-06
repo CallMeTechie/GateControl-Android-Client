@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Vault-Tags (Plugin gatecontrol-vault 1.7.0): Chips an Einträgen, Filter über der Liste, „Tags verwalten“, Import -->
+    <string name="vault_tags_field">Tags</string>
+    <string name="vault_tags_filter_label">Nach Tag filtern</string>
+    <string name="vault_tags_manage">Tags verwalten</string>
+    <string name="vault_tags_manage_short">Verwalten</string>
+    <string name="vault_tags_all">Alle Tags …</string>
+    <string name="vault_tags_all_title">Alle Tags</string>
+    <string name="vault_tags_none">Ohne Tag</string>
+    <string name="vault_tags_search">Tags durchsuchen</string>
+    <string name="vault_tags_line_vault">Tresor %1$s</string>
+    <string name="vault_tags_line_all">Alle Tresore</string>
+    <string name="vault_tags_line_tag">Tag %1$s</string>
+    <plurals name="vault_tags_line_count">
+        <item quantity="one">%1$d von %2$d Eintrag</item>
+        <item quantity="other">%1$d von %2$d Einträgen</item>
+    </plurals>
+    <string name="vault_tags_reset">Filter zurücksetzen</string>
+    <string name="vault_tags_empty_tag">Keine Einträge mit Tag „%1$s“.</string>
+    <string name="vault_tags_empty_tag_in">Keine Einträge mit Tag „%1$s“ in „%2$s“.</string>
+    <string name="vault_tags_empty_none">Keine Einträge ohne Tag.</string>
+    <string name="vault_tags_empty_none_in">Keine Einträge ohne Tag in „%1$s“.</string>
+    <string name="vault_tags_filter_by">Liste nach „%1$s“ filtern</string>
+    <string name="vault_tags_foreign">Diese Tags hat eine neuere Version geschrieben – sie bleiben unverändert und lassen sich hier nicht bearbeiten.</string>
+    <string name="vault_tags_add">Tag hinzufügen</string>
+    <string name="vault_tags_full_hint">Höchstens 20 Tags je Eintrag – entferne einen, um einen neuen hinzuzufügen.</string>
+    <string name="vault_tags_hint">Enter oder Komma übernimmt · höchstens 20 Tags mit je 40 Zeichen. Tags sieht jeder, der diesen Tresor sieht.</string>
+    <string name="vault_tags_empty_hint">Noch keine Tags – Namen tippen und Enter drücken.</string>
+    <string name="vault_tags_remove_one">Tag „%1$s“ entfernen</string>
+    <string name="vault_tags_sugg_here">In „%1$s“</string>
+    <string name="vault_tags_sugg_other">In anderen Tresoren</string>
+    <string name="vault_tags_new_tag">Neuer Tag „%1$s“</string>
+    <plurals name="vault_tags_n_entries">
+        <item quantity="one">%d Eintrag</item>
+        <item quantity="other">%d Einträge</item>
+    </plurals>
+    <string name="vault_tags_read_only_suffix">(nur lesen)</string>
+    <string name="vault_tags_manage_empty_title">Noch keine Tags</string>
+    <string name="vault_tags_manage_empty_text">Gib Einträgen beim Bearbeiten Tags wie „Bank“ oder „Arbeit“. Ordner aus Bitwarden und Gruppen aus KeePass werden beim Import automatisch zu Tags.</string>
+    <string name="vault_tags_import">Importieren …</string>
+    <string name="vault_tags_show">Anzeigen</string>
+    <string name="vault_tags_rename">Umbenennen</string>
+    <string name="vault_tags_remove">Entfernen</string>
+    <plurals name="vault_tags_manage_count">
+        <item quantity="one">%1$d Tag in %2$s.</item>
+        <item quantity="other">%1$d Tags in %2$s.</item>
+    </plurals>
+    <plurals name="vault_tags_in_entries">
+        <item quantity="one">%d Eintrag</item>
+        <item quantity="other">%d Einträgen</item>
+    </plurals>
+    <string name="vault_tags_manage_text">Umbenennen und Entfernen ändert die Einträge in allen Tresoren, in denen du schreiben darfst. Ein Tag verschwindet, sobald kein Eintrag ihn mehr trägt.</string>
+    <plurals name="vault_tags_untagged_n">
+        <item quantity="one">%d Eintrag hat keinen Tag.</item>
+        <item quantity="other">%d Einträge haben keinen Tag.</item>
+    </plurals>
+    <string name="vault_tags_show_untagged">Einträge ohne Tag anzeigen</string>
+    <string name="vault_tags_scope_all">Alle Tresore, in denen ich schreiben darf</string>
+    <string name="vault_tags_scope_one">Nur „%1$s“</string>
+    <string name="vault_tags_where">Wo</string>
+    <string name="vault_tags_new_name">Neuer Name</string>
+    <string name="vault_tags_rename_title">Tag „%1$s“ umbenennen</string>
+    <string name="vault_tags_remove_title">Tag „%1$s“ entfernen?</string>
+    <plurals name="vault_tags_remove_go">
+        <item quantity="one">Von %d Eintrag entfernen</item>
+        <item quantity="other">Von %d Einträgen entfernen</item>
+    </plurals>
+    <string name="vault_tags_nothing">Kein Eintrag, den du ändern darfst, trägt diesen Tag.</string>
+    <plurals name="vault_tags_change_in">
+        <item quantity="one">Ändert %1$d Eintrag in „%2$s“</item>
+        <item quantity="other">Ändert %1$d Einträge in „%2$s“</item>
+    </plurals>
+    <plurals name="vault_tags_change_n">
+        <item quantity="one">Ändert %d Eintrag</item>
+        <item quantity="other">Ändert %d Einträge</item>
+    </plurals>
+    <plurals name="vault_tags_drop_in">
+        <item quantity="one">Der Tag wird von %1$d Eintrag in „%2$s“ entfernt</item>
+        <item quantity="other">Der Tag wird von %1$d Einträgen in „%2$s“ entfernt</item>
+    </plurals>
+    <plurals name="vault_tags_drop_n">
+        <item quantity="one">Der Tag wird von %d Eintrag entfernt</item>
+        <item quantity="other">Der Tag wird von %d Einträgen entfernt</item>
+    </plurals>
+    <plurals name="vault_tags_shared_with">
+        <item quantity="one">geteilt mit %d Person</item>
+        <item quantity="other">geteilt mit %d Personen</item>
+    </plurals>
+    <string name="vault_tags_drop_keep">Die Einträge selbst bleiben erhalten.</string>
+    <plurals name="vault_tags_kept_ro">
+        <item quantity="one">%1$d Eintrag in „%2$s“ (nur lesen) behält „%3$s“.</item>
+        <item quantity="other">%1$d Einträge in „%2$s“ (nur lesen) behalten „%3$s“.</item>
+    </plurals>
+    <plurals name="vault_tags_kept_locked">
+        <item quantity="one">%1$d Eintrag einer neueren Version behält „%2$s“.</item>
+        <item quantity="other">%1$d Einträge einer neueren Version behalten „%2$s“.</item>
+    </plurals>
+    <string name="vault_tags_history_note">Jede Änderung legt eine neue Fassung im Verlauf an.</string>
+    <string name="vault_tags_merge_hint">Gibt es den neuen Namen schon, werden beide Tags zusammengeführt.</string>
+    <string name="vault_tags_merge_now">„%1$s“ gibt es schon – beide Tags werden zusammengeführt. Einträge mit beiden behalten einen.</string>
+    <plurals name="vault_tags_renamed">
+        <item quantity="one">%d Eintrag geändert.</item>
+        <item quantity="other">%d Einträge geändert.</item>
+    </plurals>
+    <plurals name="vault_tags_removed">
+        <item quantity="one">Tag von %d Eintrag entfernt.</item>
+        <item quantity="other">Tag von %d Einträgen entfernt.</item>
+    </plurals>
+    <plurals name="vault_tags_failed">
+        <item quantity="one">%d Eintrag konnte nicht geändert werden.</item>
+        <item quantity="other">%d Einträge konnten nicht geändert werden.</item>
+    </plurals>
+
+    <!-- Import: Ordner / Gruppen / Sammlungen → Tags -->
+    <string name="vault_import_take_folders">Ordner als Tags übernehmen</string>
+    <string name="vault_import_take_collections">Sammlungen als Tags übernehmen</string>
+    <string name="vault_import_take_groups">Gruppen als Tags übernehmen</string>
+    <string name="vault_import_take_tags">Tags übernehmen</string>
+    <string name="vault_import_take_mixed">Ordner und Sammlungen als Tags übernehmen</string>
+    <plurals name="vault_import_tag_count">
+        <item quantity="one">%d Tag</item>
+        <item quantity="other">%d Tags</item>
+    </plurals>
+    <plurals name="vault_import_untagged_n">
+        <item quantity="one">%d Eintrag – bekommt keinen Tag</item>
+        <item quantity="other">%d Einträge – bekommen keinen Tag</item>
+    </plurals>
+    <string name="vault_import_recycled">Einträge aus dem KeePass-Papierkorb übernehmen</string>
+    <string name="vault_import_extra">Allen importierten Einträgen zusätzlich den Tag</string>
+    <string name="vault_import_extra_ph">optional, z. B. „%1$s“</string>
+    <string name="vault_import_extra_value">Import %1$s</string>
+    <string name="vault_import_extra_suggest">Vorschlag</string>
+</resources>

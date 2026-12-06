@@ -661,7 +661,8 @@ fun VaultNoteConvertDialog(note: EntryData, onDismiss: () -> Unit, onDone: (chan
                     val f = chosen.single()
                     onDone(note.copy(type = VaultApiKey.TYPE, fields = f.fields(), notes = rest), emptyList())
                 } else {
-                    onDone(if (remove) note.copy(notes = rest) else null, chosen.map { it.toEntry() })
+                    // the new API keys take the note's tags (plugin 1.7.0)
+                    onDone(if (remove) note.copy(notes = rest) else null, chosen.map { it.toEntry().copy(tags = note.shownTags) })
                 }
             }) {
                 Text(if (asThis) stringResource(R.string.vault_ak_convert_go) else pluralStringResource(R.plurals.vault_ak_convert_new, chosen.size, chosen.size))

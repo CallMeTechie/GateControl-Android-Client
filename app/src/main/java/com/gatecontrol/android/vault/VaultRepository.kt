@@ -71,6 +71,27 @@ class VaultRepository @Inject constructor(
 
     val unlocked: StateFlow<Boolean> get() = session.unlocked
 
+    /**
+     * The list's tag filter (plugin 1.7.0: one tag or „Ohne Tag“): kept on this device while Vault is unlocked — the
+     * detail's tag chips set it too — and gone with the lock.
+     */
+    private val _tagFilter = MutableStateFlow(VaultTags.Filter())
+    val tagFilter: StateFlow<VaultTags.Filter> = _tagFilter.asStateFlow()
+
+    fun setTagFilter(filter: VaultTags.Filter) {
+        _tagFilter.value = filter
+    }
+
+    /** A save of „Tags verwalten“ in the outbox: renamed [from] → [to] (null: removed); [retried] after one conflict. */
+    private data class Retag(val from: String, val to: String?, val retried: Boolean = false)
+
+    /** Saves of „Tags verwalten“ by entry id: a conflict changes the newer version once more instead of a copy. */
+    private val retagging = HashMap<String, Retag>()
+
+    init {
+        scope.launch { session.unlocked.collect { if (!it) _tagFilter.value = VaultTags.Filter() } }
+    }
+
     /** Loads this login's copy (once per login; again after another server or token). */
     fun ensureLoaded() {
         val owner = store.owner()
@@ -424,6 +445,7 @@ class VaultRepository @Inject constructor(
     private fun applyResults(batch: List<VaultJson.SaveItem>, results: List<VSaveResult>, rekey: Boolean = false): Boolean {
         var s = _state.value
         var staleKey = false
+        var retagFailed = 0
         val byId = results.associateBy { it.id }
         for (sent in batch) {
             val res = byId[sent.id] ?: continue
@@ -433,6 +455,8 @@ class VaultRepository @Inject constructor(
             val changedAgain = queued != null && queued.blob != sent.blob
             val items = s.items.toMutableMap()
             var outbox = s.outbox
+            val retag = retagging[sent.id]?.takeIf { !rekey }
+            if (retag != null && (res.ok || res.code != "stale_key")) retagging.remove(sent.id)
             when {
                 res.ok -> {
                     val old = items[sent.id]
@@ -449,6 +473,25 @@ class VaultRepository @Inject constructor(
                     // key) and leave the person's own queued saves alone
                     if (res.code == "conflict" && res.current != null) items[sent.id] = res.current
                 }
+                retag != null && res.code == "conflict" && res.current != null && !changedAgain -> {
+                    // „Tags verwalten“: no copy — the newer version gets the same change and is saved once more
+                    items[sent.id] = res.current
+                    outbox = outbox.filter { it.id != sent.id }
+                    val cur = res.current
+                    val v = s.vault(sent.vaultId)
+                    val now = if (v != null && cur.blob != null) decryptBlob(v, cur.id, cur.rev, cur.keyRev, cur.blob) else null
+                    val again = now?.let { VaultTags.retag(it, retag.from, retag.to) }
+                    val save = if (v != null && again != null && !retag.retried) runCatching { encryptSave(v, sent.id, cur.rev, again) }.getOrNull() else null
+                    when {
+                        save != null -> {
+                            outbox = outbox + save
+                            retagging[sent.id] = retag.copy(retried = true)
+                        }
+                        // the newer version carries the tag no more: nothing left to do
+                        now != null && again == null -> Unit
+                        else -> retagFailed++
+                    }
+                }
                 res.code == "conflict" && res.current != null -> {
                     // both versions stay: the server's as the entry, ours as a copy
                     items[sent.id] = res.current
@@ -464,11 +507,13 @@ class VaultRepository @Inject constructor(
                 }
                 else -> {
                     outbox = outbox.filter { it.id != sent.id }
-                    notice(context.getString(if (res.code == "limit") R.string.vault_notice_limit else R.string.vault_notice_refused))
+                    if (retag != null) retagFailed++
+                    else notice(context.getString(if (res.code == "limit") R.string.vault_notice_limit else R.string.vault_notice_refused))
                 }
             }
             s = s.copy(items = items, outbox = outbox)
         }
+        if (retagFailed > 0) notice(context.resources.getQuantityString(R.plurals.vault_tags_failed, retagFailed, retagFailed))
         setState(s)
         rebuild()
         return staleKey
@@ -558,6 +603,33 @@ class VaultRepository @Inject constructor(
                 if (!data.known) continue
                 val save = runCatching { encryptSave(vault, VaultCrypto.newId(), 0, data) }.getOrNull() ?: continue
                 s = s.queue(save)
+                count++
+            }
+            setState(s)
+            rebuild()
+            count
+        }
+        syncNow()
+        return n
+    }
+
+    /**
+     * „Tags verwalten“ (plugin 1.7.0): the changes of a [VaultTags.plan] — the trash included — saved on top of their
+     * revisions as one outbox (sent in batches; works offline). A conflict changes the newer version once more; what
+     * still fails is reported as a notice. Returns how many saves were queued.
+     */
+    suspend fun retag(changes: List<Pair<Entry, EntryData>>, from: String, to: String?): Int {
+        val n = mutex.withLock {
+            session.keys() ?: return 0
+            var s = _state.value
+            var count = 0
+            for ((e, data) in changes) {
+                if (!data.known) continue
+                val vault = s.vault(e.vaultId)?.takeIf { it.canWrite } ?: continue
+                val baseRev = s.outbox.firstOrNull { it.id == e.id }?.baseRev ?: s.items[e.id]?.rev ?: continue
+                val save = runCatching { encryptSave(vault, e.id, baseRev, data) }.getOrNull() ?: continue
+                s = s.queue(save)
+                retagging[e.id] = Retag(from, to)
                 count++
             }
             setState(s)

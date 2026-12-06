@@ -128,6 +128,8 @@ sealed class Screen(val route: String) {
     }
     data object VaultImport : Screen("vault/import")
     data object VaultSettings : Screen("vault/settings")
+    /** „Tags verwalten“ (plugin 1.7.0). */
+    data object VaultTags : Screen("vault/tags")
     /**
      * Tab "Mail" (plugin gatecontrol-mail, only when the server lists it with its tab): the inboxes. A mail, writing,
      * the search, "Zum Ablegen", adding an account and the settings are routes of their own (no tab bar).
