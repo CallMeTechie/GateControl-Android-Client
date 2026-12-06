@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.175.1] - 2026-12-06
+
+### Fixes
+- CSV-Import und SSH-Import wie Portal und Windows (#340)
+
+---
+
 ## [1.175.0] - 2026-12-05
 
 ### Features
