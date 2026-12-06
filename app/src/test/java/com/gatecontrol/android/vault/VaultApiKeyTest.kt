@@ -65,6 +65,15 @@ class VaultApiKeyTest {
         assertEquals("test", VaultApiKey.Kind.STRIPE_TEST.environment)
         assertEquals("production", VaultApiKey.Kind.STRIPE_LIVE.environment)
         assertEquals(VaultApiKey.PRESET_SSH, VaultApiKey.Kind.PRIVATE_KEY.preset)
+        // as client-core / the portal: gho_ is a GitHub token too
+        assertEquals(VaultApiKey.PRESET_GITHUB, VaultApiKey.Kind.GITHUB_OAUTH.preset)
+        // minimum lengths as the reference: Stripe and Slack from 10 characters after the prefix
+        assertEquals(VaultApiKey.Kind.STRIPE_LIVE, VaultApiKey.detect("sk_" + "live_" + rep("Ab1", 3) + "C"))
+        assertNull(VaultApiKey.detect("sk_" + "live_" + rep("Ab1", 3)))
+        assertEquals(VaultApiKey.Kind.STRIPE_TEST, VaultApiKey.detect("sk_" + "test_" + rep("Ab1", 3) + "C"))
+        assertEquals(VaultApiKey.Kind.SLACK_BOT, VaultApiKey.detect("xo" + "xb-" + rep("12-ab", 2)))
+        assertNull(VaultApiKey.detect("xo" + "xb-" + rep("12-ab", 2).drop(1)))
+        assertEquals(VaultApiKey.Kind.SLACK_USER, VaultApiKey.detect("xo" + "xp-" + rep("12-ab", 2)))
         assertTrue(VaultApiKey.isKeyIdKind(VaultApiKey.detect(awsId)))
         assertFalse(VaultApiKey.isKeyIdKind(VaultApiKey.detect(ghClassic)))
     }
@@ -131,9 +140,14 @@ class VaultApiKeyTest {
         assertEquals("AWS_ACCESS_KEY_ID=$awsId\nAWS_SECRET_ACCESS_KEY=abc/DEF+123", VaultApiKey.envVars(aws))
         val own = key("envName" to "DEPLOY_TOKEN", "secret" to "a b'c")
         assertEquals("DEPLOY_TOKEN='a b'\\''c'", VaultApiKey.envVars(own))
-        assertEquals("GH_TOKEN=$ghClassic", VaultApiKey.envVars(key("preset" to "github-token", "secret" to ghClassic)))
-        assertEquals("CLIENT_ID=id-1\nCLIENT_SECRET=s3", VaultApiKey.envVars(key("preset" to "oauth", "keyId" to "id-1", "secret" to "s3")))
-        assertEquals("API_KEY_ID=k1\nAPI_KEY=s3", VaultApiKey.envVars(key("envName" to "API_KEY", "keyId" to "k1", "secret" to "s3")))
+        // as client-core / the portal: standard names only for AWS; otherwise the entry's own name or nothing
+        assertNull(VaultApiKey.envVars(key("preset" to "github-token", "secret" to ghClassic)))
+        assertEquals("GH_TOKEN=$ghClassic", VaultApiKey.envVars(key("preset" to "github-token", "envName" to "GH_TOKEN", "secret" to ghClassic)))
+        assertNull(VaultApiKey.envVars(key("preset" to "oauth", "keyId" to "id-1", "secret" to "s3")))
+        assertEquals("API_KEY=s3", VaultApiKey.envVars(key("envName" to "API_KEY", "keyId" to "k1", "secret" to "s3")))
+        assertEquals("AWS_ACCESS_KEY_ID=$awsId\nAWS_KEY=s3", VaultApiKey.envVars(key("preset" to "aws", "envName" to "AWS_KEY", "keyId" to awsId, "secret" to "s3")))
+        assertEquals("AWS_ACCESS_KEY_ID=$awsId", VaultApiKey.envVars(key("preset" to "aws", "keyId" to awsId)))
+        assertNull(VaultApiKey.envVars(key("envName" to "A" + rep("B", 128), "secret" to "s3")))
         assertNull(VaultApiKey.envVars(key("secret" to "s3")))
         assertNull(VaultApiKey.envVars(key("envName" to "X")))
         // an invalid name is not used
@@ -141,6 +155,7 @@ class VaultApiKeyTest {
         assertTrue(VaultApiKey.envVars(key("preset" to "ssh", "envName" to "SSH_KEY", "secret" to pem))!!.startsWith("SSH_KEY='-----BEGIN"))
         assertEquals("AK" + "IA…ONLY", VaultApiKey.shortId(awsId))
         assertEquals("short", VaultApiKey.shortId("short"))
+        assertEquals("ssh-ed25519", VaultApiKey.shortId("ssh-ed25519 AAAAdummy user@host"))
     }
 
     // ─── a note with keys ───────────────────────────────────────────
@@ -238,16 +253,17 @@ class VaultApiKeyTest {
         val json = """{"encrypted":false,"items":[
             {"type":5,"name":"Server","favorite":true,"notes":"n","sshKey":{"privateKey":${com.google.gson.JsonPrimitive(pem)},"publicKey":"ssh-ed25519 AAAAdummy","keyFingerprint":"SHA256:dummy"}},
             {"type":1,"name":"Login","login":{"username":"u","password":"p"}}]}"""
-        val r = (VaultImport.parse(json, VaultImport.Labels(publicKey = "Öffentlicher Schlüssel")) as VaultImport.Outcome.Ok).result
+        val r = (VaultImport.parse(json) as VaultImport.Outcome.Ok).result
         assertEquals(2, r.entries.size)
         assertEquals(1, r.apiKeys)
         val k = r.entries[0]
         assertEquals(VaultApiKey.TYPE, k.type)
         assertEquals(VaultApiKey.PRESET_SSH, k.field("preset"))
         assertEquals(pem, k.field("secret"))
-        assertEquals("SHA256:dummy", k.field("keyId"))
+        // as client-core / the portal: the public key is the key ID, the fingerprint an extra field
+        assertEquals("ssh-ed25519 AAAAdummy", k.field("keyId"))
         assertTrue(k.fav)
-        assertEquals(listOf(EntryData.CustomField("Öffentlicher Schlüssel", "ssh-ed25519 AAAAdummy", false)), k.custom)
+        assertEquals(listOf(EntryData.CustomField("Fingerprint", "SHA256:dummy", false)), k.custom)
     }
 
     @Test

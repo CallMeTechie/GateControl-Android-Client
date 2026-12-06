@@ -195,10 +195,7 @@ class VaultViewModel @Inject constructor(
 
     fun import(vaultId: String, list: List<EntryData>, done: (Int) -> Unit) = viewModelScope.launch { done(repository.saveMany(vaultId, list)) }
 
-    fun parseImport(text: String): VaultImport.Outcome = VaultImport.parse(
-        text,
-        VaultImport.Labels(publicKey = context.getString(R.string.vault_ak_public_key)),
-    )
+    fun parseImport(text: String): VaultImport.Outcome = VaultImport.parse(text)
 
     // ─── Wi-Fi shares (plugin 1.4.0) ───────────────────────────────
 

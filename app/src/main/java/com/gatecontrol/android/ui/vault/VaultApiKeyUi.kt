@@ -117,7 +117,7 @@ fun apiKeyIdLabel(p: String, short: Boolean = false): String = stringResource(
     when (p) {
         VaultApiKey.PRESET_AWS -> R.string.vault_ak_aws_key_id
         VaultApiKey.PRESET_OAUTH -> R.string.vault_ak_client_id
-        VaultApiKey.PRESET_SSH -> R.string.vault_ak_fingerprint
+        VaultApiKey.PRESET_SSH -> R.string.vault_ak_public_key
         else -> if (short) R.string.vault_ak_key_id_short else R.string.vault_ak_key_id
     },
 )
@@ -173,7 +173,7 @@ private fun templateCustom(preset: String, context: Context): List<EntryData.Cus
     VaultApiKey.PRESET_AWS -> listOf(EntryData.CustomField(context.getString(R.string.vault_ak_region), "", false))
     VaultApiKey.PRESET_OAUTH -> listOf(EntryData.CustomField(context.getString(R.string.vault_ak_redirect), "", false))
     VaultApiKey.PRESET_SSH -> listOf(
-        EntryData.CustomField(context.getString(R.string.vault_ak_public_key), "", false),
+        EntryData.CustomField(context.getString(R.string.vault_ak_fingerprint), "", false),
         EntryData.CustomField(context.getString(R.string.vault_ak_passphrase), "", true),
     )
     else -> emptyList()
