@@ -70,6 +70,7 @@ import com.gatecontrol.android.vault.EntryData
 import com.gatecontrol.android.vault.VaultApiKey
 import com.gatecontrol.android.vault.VaultGenerator
 import com.gatecontrol.android.vault.VaultRepository
+import com.gatecontrol.android.vault.VaultTags
 import com.gatecontrol.android.vault.VaultTotp
 import com.gatecontrol.android.vault.VaultWifiQr
 
@@ -172,8 +173,11 @@ fun VaultEditScreen(
     val x = GateControlTheme.extraColors
     val context = LocalContext.current
     val vaults by viewModel.vaults.collectAsStateWithLifecycle()
+    val entries by viewModel.entries.collectAsStateWithLifecycle()
     VaultLockGate(viewModel, onForgot) {
         val existing = remember(id) { id?.let { viewModel.repository.entry(it) } }
+        // the tags of every vault (outside the trash): the suggestions below the tag field
+        val tagIndex = remember(entries) { VaultTags.index(entries.filter { !it.trashed }.map { it.vaultId to it.data.shownTags }) }
         // an entry of an unknown type is never edited here (read-only fallback view)
         if (existing != null && !existing.data.known) {
             LaunchedEffect(Unit) { onBack() }
@@ -194,7 +198,8 @@ fun VaultEditScreen(
         var error by remember { mutableStateOf<String?>(null) }
         var busy by remember { mutableStateOf(false) }
         val hasWifi = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI) }
-        val dirty = draft != start || (existing != null && vaultId != existing.vaultId)
+        // the editor's order of the tags is no change (they are stored sorted)
+        val dirty = draft.copy(tags = VaultTags.normalize(draft.tags)) != start || (existing != null && vaultId != existing.vaultId)
         BackHandler(enabled = dirty) { discard = true }
         val msgTitle = stringResource(R.string.vault_edit_title_required)
         val msgReadOnly = stringResource(R.string.vault_save_readonly)
@@ -351,6 +356,8 @@ fun VaultEditScreen(
                         }
                     }
                 }
+                // tags (plugin 1.7.0): chips, suggestions of the target vault first
+                VaultTagEditor(draft, { draft = draft.copy(tags = it) }, tagIndex, vaultId, vaults)
                 GcTextField(draft.notes, { draft = draft.copy(notes = it) }, stringResource(R.string.vault_field_notes), singleLine = false)
                 // more fields
                 GcSectionLabel(stringResource(R.string.vault_custom_fields))

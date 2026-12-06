@@ -84,9 +84,12 @@ fun VaultToast(text: String?, onGone: () -> Unit, modifier: Modifier = Modifier)
     }
 }
 
-/** The fields of an entry, read-only, with copy / show (mockup A5). Also used for emergency access. */
+/**
+ * The fields of an entry, read-only, with copy / show (mockup A5). Also used for emergency access. Its tags are a
+ * section of the field card; a tap on one filters the list ([onTag], null: not tappable).
+ */
 @Composable
-fun VaultEntryFields(data: EntryData, clipboardSeconds: Int, onCopied: (String) -> Unit) {
+fun VaultEntryFields(data: EntryData, clipboardSeconds: Int, onTag: ((String) -> Unit)? = null, onCopied: (String) -> Unit) {
     val x = GateControlTheme.extraColors
     val context = LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
@@ -235,6 +238,8 @@ fun VaultEntryFields(data: EntryData, clipboardSeconds: Int, onCopied: (String) 
             }
         }
     }
+    val tags = data.shownTags
+    if (tags.isNotEmpty()) rows += { VaultTagsFieldRow(tags, onTag) }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (rows.isNotEmpty()) {
             VaultRowsCard {
@@ -288,6 +293,8 @@ fun VaultEntryScreen(
     onEdit: (String) -> Unit,
     onHistory: (String) -> Unit,
     onForgot: () -> Unit,
+    /** Back to the list (a tag chip filters it). */
+    onShowList: () -> Unit = onBack,
     viewModel: VaultViewModel = hiltViewModel(),
 ) {
     val x = GateControlTheme.extraColors
@@ -336,7 +343,10 @@ fun VaultEntryScreen(
                         )
                     }
                     if (keysInNote > 0 && canWrite && !entry.trashed) VaultNoteKeysNotice(keysInNote, onConvert = { convert = true })
-                    VaultEntryFields(entry.data, viewModel.clipboardSeconds) { toast = it }
+                    VaultEntryFields(
+                        entry.data, viewModel.clipboardSeconds,
+                        onTag = { t -> viewModel.setTagFilter(com.gatecontrol.android.vault.VaultTags.Filter(tag = t)); onShowList() },
+                    ) { toast = it }
                     if (entry.data.type == VaultApiKey.TYPE) VaultApiKeyActions(entry.data, viewModel.clipboardSeconds) { toast = it }
                     if (entry.data.type == "wifi") {
                         // 1.4.0: the Wi-Fi QR code, large; the shares on the wall tablet / portal (not before the server has the entry)

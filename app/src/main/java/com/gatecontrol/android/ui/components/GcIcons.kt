@@ -95,6 +95,12 @@ object GcIcons {
         "M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3",
     )
     val Key = icon("Key", 2f, circle(7.5f, 15.5f, 5.5f), "m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3")
+    /** A label tag (Vault's tags). */
+    val Tag = icon(
+        "Tag", 2f,
+        "M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z",
+        circle(7.5f, 7.5f, 0.5f),
+    )
     val File = icon("File", 2f, "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6")
     val Refresh = icon("Refresh", 2f, "M21 12a9 9 0 1 1-3-6.7L21 8", "M21 3v5h-5")
     val Spinner = icon("Spinner", 3f, "M21 12a9 9 0 1 1-9-9")

@@ -73,6 +73,7 @@ import com.gatecontrol.android.vault.VaultCrypto
 import com.gatecontrol.android.vault.VaultGenerator
 import com.gatecontrol.android.vault.VaultImport
 import com.gatecontrol.android.vault.VaultSession
+import com.gatecontrol.android.vault.VaultTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -241,6 +242,8 @@ fun VaultEmergencyViewScreen(id: String, onBack: () -> Unit, onForgot: () -> Uni
     val view by viewModel.emergencyView.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf<String?>(null) }
     var toast by remember { mutableStateOf<String?>(null) }
+    // the tag filter of this view (plugin 1.7.0): from its own entries, only while it is open
+    var tagFilter by remember { mutableStateOf(VaultTags.Filter()) }
     LaunchedEffect(id) { viewModel.openEmergency(id) }
     VaultLockGate(viewModel, onForgot) {
         Box(Modifier.fillMaxSize()) {
@@ -252,15 +255,24 @@ fun VaultEmergencyViewScreen(id: String, onBack: () -> Unit, onForgot: () -> Uni
                         null -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                         is VResult.Ok -> {
                             GcBanner(tone = GcTone.Info, icon = GcIcons.Eye) { Text(stringResource(R.string.vault_em_read_only), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
+                            val live = r.value.entries.filter { !it.trashed }
+                            VaultTagBar(live, live.any { it.data.shownTags.isNotEmpty() }, tagFilter, onFilter = { tagFilter = it }, onManage = null)
+                            val shownAll = live.filter { tagFilter.matches(it.data.shownTags) }
+                            VaultFilterLine(tagFilter, null, vault = false, shown = shownAll.size, of = live.size, onReset = { tagFilter = VaultTags.Filter() })
+                            if (shownAll.isEmpty() && tagFilter.active) Text(vaultTagEmptyText(tagFilter, null), color = x.muted)
                             r.value.vaults.forEach { vault ->
-                                val list = r.value.entries.filter { it.vaultId == vault.id && !it.trashed }
+                                val list = shownAll.filter { it.vaultId == vault.id }
                                 if (list.isEmpty()) return@forEach
                                 GcSectionLabel(vault.name, Modifier.padding(start = 4.dp, top = 6.dp))
                                 VaultRowsCard {
                                     list.forEachIndexed { i, e ->
                                         if (i > 0) GcRowDivider()
-                                        VaultEntryRow(e, shared = false, showCode = false, onClick = { open = if (open == e.id) null else e.id })
-                                        if (open == e.id) Box(Modifier.padding(12.dp)) { VaultEntryFields(e.data, viewModel.clipboardSeconds) { toast = it } }
+                                        VaultEntryRow(e, shared = false, showCode = false, onClick = { open = if (open == e.id) null else e.id }, hideTagKey = tagFilter.chosenKey())
+                                        if (open == e.id) {
+                                            Box(Modifier.padding(12.dp)) {
+                                                VaultEntryFields(e.data, viewModel.clipboardSeconds, onTag = { t -> tagFilter = VaultTags.Filter(tag = t) }) { toast = it }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -288,6 +300,10 @@ fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, viewModel: Vault
     var vaultMenu by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf<Int?>(null) }
+    // plugin 1.7.0: folders / groups / collections → tags (on), one more tag for all, KeePass's recycle bin (off)
+    var keepTags by remember { mutableStateOf(true) }
+    var withRecycled by remember { mutableStateOf(false) }
+    var extraTag by remember { mutableStateOf("") }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -312,6 +328,9 @@ fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, viewModel: Vault
                 n to t
             }
             fileName = name
+            keepTags = true
+            withRecycled = false
+            extraTag = ""
             outcome = text?.let { withContext(Dispatchers.Default) { viewModel.parseImport(it) } } ?: VaultImport.Outcome.Unknown
             busy = false
         }
@@ -349,7 +368,9 @@ fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, viewModel: Vault
                     VaultImport.Outcome.Encrypted -> GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) { Text(stringResource(R.string.vault_import_encrypted), color = MaterialTheme.colorScheme.onSurface) }
                     VaultImport.Outcome.Unknown -> GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) { Text(stringResource(R.string.vault_import_unknown), color = MaterialTheme.colorScheme.onSurface) }
                     is VaultImport.Outcome.Ok -> {
-                        val (fresh, dupes) = remember(o, entries.size) { VaultImport.withoutDuplicates(o.result.entries, entries.map { it.data }) }
+                        val source = remember(o, withRecycled) { o.result.chosen(withRecycled) }
+                        val list = remember(source, keepTags, extraTag) { VaultTags.importWithTags(source, keepTags, extraTag) }
+                        val (fresh, dupes) = remember(list, entries.size) { VaultImport.withoutDuplicates(list, entries.map { it.data }) }
                         VaultRowsCard {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -387,6 +408,11 @@ fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, viewModel: Vault
                                 }
                             }
                         }
+                        VaultImportTagOptions(
+                            kinds = o.result.tagsFrom, source = source, keep = keepTags, onKeep = { keepTags = it },
+                            recycled = o.result.recycledCount, withRecycled = withRecycled, onRecycled = { withRecycled = it },
+                            extra = extraTag, onExtra = { extraTag = it },
+                        )
                         GcBanner(tone = GcTone.Info, icon = GcIcons.Shield) { Text(stringResource(R.string.vault_import_info), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
                         if (done != null) {
                             GcBanner(tone = GcTone.Ok, icon = GcIcons.Check) { Text(pluralStringResource(R.plurals.vault_import_done, done!!, done!!), color = MaterialTheme.colorScheme.onSurface) }

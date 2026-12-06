@@ -17,6 +17,7 @@ import com.gatecontrol.android.vault.VaultRepository
 import com.gatecontrol.android.vault.VaultSession
 import com.gatecontrol.android.vault.VaultWifiScanner
 import com.gatecontrol.android.vault.VaultStore
+import com.gatecontrol.android.vault.VaultTags
 import com.gatecontrol.android.vault.VaultView
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -196,6 +197,17 @@ class VaultViewModel @Inject constructor(
     fun import(vaultId: String, list: List<EntryData>, done: (Int) -> Unit) = viewModelScope.launch { done(repository.saveMany(vaultId, list)) }
 
     fun parseImport(text: String): VaultImport.Outcome = VaultImport.parse(text)
+
+    // ─── tags (plugin 1.7.0) ───────────────────────────────────────
+
+    /** The list's tag filter: one tag or „Ohne Tag“, kept while unlocked. */
+    val tagFilter: StateFlow<VaultTags.Filter> = repository.tagFilter
+
+    fun setTagFilter(filter: VaultTags.Filter) = repository.setTagFilter(filter)
+
+    /** „Tags verwalten“: saves the changes of a plan; [done] with how many were queued. */
+    fun retag(changes: List<Pair<Entry, EntryData>>, from: String, to: String?, done: (Int) -> Unit) =
+        viewModelScope.launch { done(repository.retag(changes, from, to)) }
 
     // ─── Wi-Fi shares (plugin 1.4.0) ───────────────────────────────
 

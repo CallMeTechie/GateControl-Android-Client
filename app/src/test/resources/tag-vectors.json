@@ -1,0 +1,655 @@
+{
+  "$comment": "gatecontrol-vault 1.7.0: tag rules every client checks (plugin README \"Tags\"). Copy as it is into gatecontrol-client-core and the Android app. Field `tags`: top-level array of strings, missing when empty. cleanTag: NFC; U+0000-001F, U+007F and \",\" -> blank; runs of JavaScript \\s -> one blank; trim; leading \"#\"s (and one blank) removed; first 40 code points; trim. Same tag: toLocaleLowerCase(\"de\") equal (first spelling stays). Order: localeCompare(\"de\", {sensitivity: \"base\"}), equal ones by UTF-16 code units. At most 20 per entry (the first 20 distinct in input order, then sorted). A `tags` that is not an array of strings is kept as it is (shown: its strings; not editable).",
+  "version": 1,
+  "limits": {
+    "maxTags": 20,
+    "maxChars": 40
+  },
+  "cleanTag": [
+    {
+      "in": "Bank",
+      "out": "Bank"
+    },
+    {
+      "in": "  Bank  ",
+      "out": "Bank"
+    },
+    {
+      "in": "#Bank",
+      "out": "Bank"
+    },
+    {
+      "in": "## Bank",
+      "out": "Bank"
+    },
+    {
+      "in": "# #Bank",
+      "out": "#Bank"
+    },
+    {
+      "in": "Finanzen,Privat",
+      "out": "Finanzen Privat"
+    },
+    {
+      "in": "Zeile\nzwei",
+      "out": "Zeile zwei"
+    },
+    {
+      "in": "Zeile\r\nzwei",
+      "out": "Zeile zwei"
+    },
+    {
+      "in": "Tab\there",
+      "out": "Tab here"
+    },
+    {
+      "in": "a\u00a0\u00a0b",
+      "out": "a b"
+    },
+    {
+      "in": "Bank\u2003Konto",
+      "out": "Bank Konto"
+    },
+    {
+      "in": "e\u0301cole",
+      "out": "école"
+    },
+    {
+      "in": "Privat/Familie",
+      "out": "Privat/Familie"
+    },
+    {
+      "in": "Arbeit / Server",
+      "out": "Arbeit / Server"
+    },
+    {
+      "in": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "out": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "in": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "out": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    },
+    {
+      "in": "ab ccccccccccccccccccccccccccccccccccccc d",
+      "out": "ab ccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "in": "#",
+      "out": ""
+    },
+    {
+      "in": "",
+      "out": ""
+    },
+    {
+      "in": " , ",
+      "out": ""
+    },
+    {
+      "in": "\u0007Bell\u007f",
+      "out": "Bell"
+    },
+    {
+      "in": "Ärger",
+      "out": "Ärger"
+    },
+    {
+      "in": "İstanbul",
+      "out": "İstanbul"
+    }
+  ],
+  "normalizeTags": [
+    {
+      "in": [
+        "Finanzen",
+        "Bank"
+      ],
+      "out": [
+        "Bank",
+        "Finanzen"
+      ]
+    },
+    {
+      "in": [
+        "Bank",
+        "bank",
+        "BANK"
+      ],
+      "out": [
+        "Bank"
+      ]
+    },
+    {
+      "in": [
+        "bank",
+        "Bank"
+      ],
+      "out": [
+        "bank"
+      ]
+    },
+    {
+      "in": [
+        "Büro",
+        "Buro",
+        "büro"
+      ],
+      "out": [
+        "Buro",
+        "Büro"
+      ]
+    },
+    {
+      "in": [
+        "Zeitung",
+        "Äpfel",
+        "apfel",
+        "Apfel",
+        "Ä"
+      ],
+      "out": [
+        "Ä",
+        "apfel",
+        "Äpfel",
+        "Zeitung"
+      ]
+    },
+    {
+      "in": [
+        "",
+        "  ",
+        "#",
+        "Bank"
+      ],
+      "out": [
+        "Bank"
+      ]
+    },
+    {
+      "in": [
+        "Bank",
+        5,
+        null,
+        {
+          "x": 1
+        },
+        "Finanzen"
+      ],
+      "out": [
+        "Bank",
+        "Finanzen"
+      ]
+    },
+    {
+      "in": [
+        "Tag 25",
+        "Tag 24",
+        "Tag 23",
+        "Tag 22",
+        "Tag 21",
+        "Tag 20",
+        "Tag 19",
+        "Tag 18",
+        "Tag 17",
+        "Tag 16",
+        "Tag 15",
+        "Tag 14",
+        "Tag 13",
+        "Tag 12",
+        "Tag 11",
+        "Tag 10",
+        "Tag 09",
+        "Tag 08",
+        "Tag 07",
+        "Tag 06",
+        "Tag 05",
+        "Tag 04",
+        "Tag 03",
+        "Tag 02",
+        "Tag 01"
+      ],
+      "out": [
+        "Tag 06",
+        "Tag 07",
+        "Tag 08",
+        "Tag 09",
+        "Tag 10",
+        "Tag 11",
+        "Tag 12",
+        "Tag 13",
+        "Tag 14",
+        "Tag 15",
+        "Tag 16",
+        "Tag 17",
+        "Tag 18",
+        "Tag 19",
+        "Tag 20",
+        "Tag 21",
+        "Tag 22",
+        "Tag 23",
+        "Tag 24",
+        "Tag 25"
+      ]
+    },
+    {
+      "in": [
+        "b",
+        "B",
+        "a",
+        "A"
+      ],
+      "out": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "in": [
+        "Arbeit/Server",
+        "Arbeit",
+        "arbeit/server"
+      ],
+      "out": [
+        "Arbeit",
+        "Arbeit/Server"
+      ]
+    },
+    {
+      "in": [
+        "10",
+        "9",
+        "1"
+      ],
+      "out": [
+        "1",
+        "10",
+        "9"
+      ]
+    }
+  ],
+  "sameTag": [
+    {
+      "a": "Bank",
+      "b": "bank",
+      "same": true
+    },
+    {
+      "a": "BANK",
+      "b": "bank",
+      "same": true
+    },
+    {
+      "a": "Büro",
+      "b": "Buro",
+      "same": false
+    },
+    {
+      "a": "Büro",
+      "b": "BÜRO",
+      "same": true
+    },
+    {
+      "a": "Straße",
+      "b": "STRASSE",
+      "same": false
+    },
+    {
+      "a": "Privat/Familie",
+      "b": "privat/familie",
+      "same": true
+    }
+  ],
+  "entry": [
+    {
+      "$comment": "normalised on read",
+      "in": {
+        "v": 1,
+        "type": "login",
+        "title": "X",
+        "tags": [
+          "#bank",
+          "Finanzen",
+          "Bank"
+        ]
+      },
+      "hasKey": true,
+      "stored": [
+        "bank",
+        "Finanzen"
+      ],
+      "editable": true,
+      "shown": [
+        "bank",
+        "Finanzen"
+      ]
+    },
+    {
+      "$comment": "no tags: no key",
+      "in": {
+        "v": 1,
+        "type": "login",
+        "title": "X"
+      },
+      "hasKey": false,
+      "stored": null,
+      "editable": true,
+      "shown": []
+    },
+    {
+      "$comment": "an empty list is never written",
+      "in": {
+        "v": 1,
+        "type": "login",
+        "title": "X",
+        "tags": []
+      },
+      "hasKey": false,
+      "stored": null,
+      "editable": true,
+      "shown": []
+    },
+    {
+      "$comment": "nothing left after cleaning",
+      "in": {
+        "v": 1,
+        "type": "note",
+        "title": "X",
+        "tags": [
+          "",
+          "#",
+          " , "
+        ]
+      },
+      "hasKey": false,
+      "stored": null,
+      "editable": true,
+      "shown": []
+    },
+    {
+      "$comment": "a later format: kept as it is, strings shown, not editable",
+      "in": {
+        "v": 1,
+        "type": "login",
+        "title": "X",
+        "tags": [
+          "Bank",
+          {
+            "name": "Arbeit",
+            "color": "red"
+          }
+        ]
+      },
+      "hasKey": true,
+      "stored": [
+        "Bank",
+        {
+          "name": "Arbeit",
+          "color": "red"
+        }
+      ],
+      "editable": false,
+      "shown": [
+        "Bank"
+      ]
+    },
+    {
+      "$comment": "not an array: kept",
+      "in": {
+        "v": 1,
+        "type": "login",
+        "title": "X",
+        "tags": "Bank"
+      },
+      "hasKey": true,
+      "stored": "Bank",
+      "editable": false,
+      "shown": []
+    },
+    {
+      "$comment": "null: kept",
+      "in": {
+        "v": 1,
+        "type": "login",
+        "title": "X",
+        "tags": null
+      },
+      "hasKey": true,
+      "stored": null,
+      "editable": false,
+      "shown": []
+    }
+  ],
+  "csvLine": [
+    {
+      "tags": [
+        "Bank",
+        "Finanzen"
+      ],
+      "fields": "tags: Bank, Finanzen",
+      "back": [
+        "Bank",
+        "Finanzen"
+      ]
+    },
+    {
+      "tags": [
+        "Privat/Familie"
+      ],
+      "fields": "tags: Privat/Familie",
+      "back": [
+        "Privat/Familie"
+      ]
+    },
+    {
+      "tags": [],
+      "fields": "",
+      "back": null
+    }
+  ],
+  "ownCsvRead": [
+    {
+      "fields": "tags: Bank, Finanzen",
+      "tags": [
+        "Bank",
+        "Finanzen"
+      ],
+      "custom": []
+    },
+    {
+      "fields": "url: https://example.test\ntags: bank,#Finanzen, Bank",
+      "tags": [
+        "bank",
+        "Finanzen"
+      ],
+      "custom": []
+    },
+    {
+      "fields": "tags: Bank\ntags: Arbeit",
+      "tags": [
+        "Arbeit",
+        "Bank"
+      ],
+      "custom": []
+    },
+    {
+      "fields": "tags:",
+      "tags": null,
+      "custom": []
+    }
+  ],
+  "keepassGroup": [
+    {
+      "in": "Root/Internet/Mail",
+      "tag": "Internet/Mail",
+      "recycled": false
+    },
+    {
+      "in": "Root",
+      "tag": "",
+      "recycled": false
+    },
+    {
+      "in": "Datenbank/Bank",
+      "tag": "Bank",
+      "recycled": false
+    },
+    {
+      "in": "Root/Recycle Bin",
+      "tag": "",
+      "recycled": true
+    },
+    {
+      "in": "Root/Papierkorb/Internet",
+      "tag": "Internet",
+      "recycled": true
+    },
+    {
+      "in": "Root/recycle bin/Alt",
+      "tag": "Alt",
+      "recycled": true
+    },
+    {
+      "in": "Root/Internet/Recycle Bin",
+      "tag": "Internet/Recycle Bin",
+      "recycled": false
+    },
+    {
+      "in": "",
+      "tag": "",
+      "recycled": false
+    }
+  ],
+  "splitCell": [
+    {
+      "in": "Bank; Finanzen",
+      "out": [
+        "Bank",
+        "Finanzen"
+      ]
+    },
+    {
+      "in": "Bank, Finanzen",
+      "out": [
+        "Bank",
+        "Finanzen"
+      ]
+    },
+    {
+      "in": "Bank;Finanzen,Privat",
+      "out": [
+        "Bank",
+        "Finanzen",
+        "Privat"
+      ]
+    },
+    {
+      "in": " Arbeit/Server ",
+      "out": [
+        "Arbeit/Server"
+      ]
+    },
+    {
+      "in": ";;",
+      "out": []
+    },
+    {
+      "in": "Bank",
+      "out": [
+        "Bank"
+      ]
+    }
+  ],
+  "retag": [
+    {
+      "tags": [
+        "Bank",
+        "Finanzen"
+      ],
+      "from": "Bank",
+      "to": "Geld",
+      "changed": true,
+      "out": [
+        "Finanzen",
+        "Geld"
+      ]
+    },
+    {
+      "tags": [
+        "Bank",
+        "Finanzen"
+      ],
+      "from": "bank",
+      "to": null,
+      "changed": true,
+      "out": [
+        "Finanzen"
+      ]
+    },
+    {
+      "tags": [
+        "Bank"
+      ],
+      "from": "Bank",
+      "to": null,
+      "changed": true,
+      "out": null
+    },
+    {
+      "tags": [
+        "Bank",
+        "Finanzen"
+      ],
+      "from": "Bank",
+      "to": "Finanzen",
+      "changed": true,
+      "out": [
+        "Finanzen"
+      ]
+    },
+    {
+      "tags": [
+        "bank"
+      ],
+      "from": "Bank",
+      "to": "Bank",
+      "changed": true,
+      "out": [
+        "Bank"
+      ]
+    },
+    {
+      "tags": [
+        "Bank"
+      ],
+      "from": "Bank",
+      "to": "Bank",
+      "changed": false,
+      "out": [
+        "Bank"
+      ]
+    },
+    {
+      "tags": [
+        "Finanzen"
+      ],
+      "from": "Bank",
+      "to": "Geld",
+      "changed": false,
+      "out": [
+        "Finanzen"
+      ]
+    },
+    {
+      "tags": [
+        "Streaming"
+      ],
+      "from": "Streaming",
+      "to": "#Filme, Serien",
+      "changed": true,
+      "out": [
+        "Filme Serien"
+      ]
+    }
+  ]
+}

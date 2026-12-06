@@ -1210,6 +1210,20 @@ Abgleich über die normale Server-Adresse, auch ohne aktiven Tunnel.
   Ablauf der Frist (ohne Widerspruch) den Tresor lesen.
 - **Import:** Bitwarden (JSON/CSV), Chrome, 1Password, KeePass, Firefox
   (CSV); Duplikate werden erkannt.
+- **Tags (Plugin 1.7.0):** Einträge tragen Tags (`tags` im verschlüsselten
+  JSON, Regeln und Testvektoren wie Portal und client-core: `VaultTags`,
+  `tag-vectors.json`). Bearbeiten: Feld „Tags“ unter „Tresor“ mit Chips und
+  Vorschlägen (Zieltresor zuerst, dann andere Tresore, „Neuer Tag …“); Detail:
+  Abschnitt „Tags“, Tippen filtert die Liste; Liste: bis 2 kleine Chips unter
+  der Zeile, zweite Chip-Zeile mit Zahlen, „Ohne Tag“, „Alle Tags …“ (über 8),
+  Filterzeile mit „Filter zurücksetzen“ (nur der Tag); die Suche findet Tags.
+  Menü ⋮ → „Tags verwalten“: Umbenennen/Zusammenführen und Entfernen in allen
+  Tresoren mit Schreibrecht (oder einem), Papierkorb inklusive, Nur-lesen-
+  Tresore genannt; Konflikt → neuere Fassung einmal erneut geändert. Import:
+  Bitwarden-Ordner/Sammlungen, KeePass-Gruppen (ohne Wurzel, Papierkorb nur
+  auf Wunsch), 1Password-Tags, LastPass `grouping`, Zeile `tags:` des eigenen
+  CSV; Vorschau mit Schalter und Zusatz-Tag. Notfallansicht filtert
+  schreibgeschützt. Autofill unverändert.
 - **Autofill:** GateControl als Android-Autofill-Dienst (Einstellungen →
   Passwörter & Autofill). Passende Einträge nach App oder Webseite,
   „Entsperren“ solange gesperrt, „In Vault suchen …“ (wahlweise für diese

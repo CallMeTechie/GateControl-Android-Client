@@ -145,6 +145,9 @@ data class VItemsPage(val seq: Long, val items: List<VItem>, val more: Boolean, 
  * hidden, never saved from here (its JSON would lose what this version cannot read).
  * Optional `match` (entries with `urls`): `"exact"` fits only the exact host of one of its `urls`; missing or
  * `"domain"` the registrable domain (the default); any other value counts as the domain but is kept unchanged.
+ * Optional `tags` (plugin 1.7.0, [VaultTags]): an array of strings, normalised on reading and writing, missing when
+ * there are none (never `[]`). A `tags` of another shape (a later version's) stays in [extra] exactly as it is: its
+ * strings are shown ([shownTags]), it is not edited ([tagsEditable] false).
  */
 data class EntryData(
     val type: String,
@@ -157,6 +160,8 @@ data class EntryData(
     val custom: List<CustomField> = emptyList(),
     /** `match`: "exact" or null (the domain, the default); another client's unknown value is carried over as it is. */
     val match: String? = null,
+    /** The tags (normalised when written; the editor keeps its own order meanwhile). Empty while [tagsEditable] is false. */
+    val tags: List<String> = emptyList(),
     /** Keys this version does not know, carried over unchanged. */
     val extra: JsonObject = JsonObject(),
 ) {
@@ -170,6 +175,11 @@ data class EntryData(
     val exactMatch get() = match == MATCH_EXACT
     /** A type of this version: editable. Others are shown read-only (the fallback view). */
     val known get() = type in TYPES
+    /** Can this version change the tags? Not when `tags` has a later version's shape (it stays in [extra]). */
+    val tagsEditable get() = !extra.has(TAGS)
+    /** The tags to show: [tags], or the strings of a later version's `tags`. */
+    val shownTags: List<String>
+        get() = if (tagsEditable) tags else (extra.get(TAGS) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.asString?.takeIf { s -> s.isNotEmpty() } }.orEmpty()
 
     fun toJson(): String {
         val o = extra.deepCopy()
@@ -191,6 +201,11 @@ data class EntryData(
                 }
             },
         )
+        // after `custom`, as the portal writes it; none: no key; a later version's shape is in `extra` already
+        if (tagsEditable) {
+            val t = VaultTags.normalize(tags)
+            if (t.isNotEmpty()) o.add(TAGS, JsonArray().also { a -> t.forEach { a.add(it) } })
+        }
         return o.toString()
     }
 
@@ -198,6 +213,7 @@ data class EntryData(
         val TYPES = listOf("login", "totp", "note", "card", "wifi", "identity", VaultApiKey.TYPE)
         const val MATCH_EXACT = "exact"
         const val MATCH_DOMAIN = "domain"
+        private const val TAGS = "tags"
         private val KNOWN = setOf("v", "type", "title", "fav", "notes", "urls", "apps", "fields", "custom")
 
         fun fromJson(json: String): EntryData? {
@@ -216,7 +232,12 @@ data class EntryData(
             }.orEmpty()
             // a string `match` is read ("domain", the default, is the same as none); anything else stays in `extra`
             val matchRaw = o.str("match")
-            val extra = JsonObject().also { x -> o.entrySet().filter { it.key !in KNOWN && !(it.key == "match" && matchRaw != null) }.forEach { (k, v) -> x.add(k, v) } }
+            // `tags`: an array of strings is read (normalised); anything else (null too) stays in `extra` as it is
+            val tagsRaw = o.get(TAGS)
+            val tagList = (tagsRaw as? JsonArray)?.takeIf { a -> a.all { (it as? JsonPrimitive)?.isString == true } }?.map { it.asString }
+            val extra = JsonObject().also { x ->
+                o.entrySet().filter { it.key !in KNOWN && !(it.key == "match" && matchRaw != null) && !(it.key == TAGS && tagList != null) }.forEach { (k, v) -> x.add(k, v) }
+            }
             return EntryData(
                 type = type,
                 title = o.str("title").orEmpty(),
@@ -227,6 +248,7 @@ data class EntryData(
                 fields = fields,
                 custom = custom,
                 match = matchRaw?.takeIf { it != MATCH_DOMAIN },
+                tags = tagList?.let { VaultTags.normalize(it) }.orEmpty(),
                 extra = extra,
             )
         }

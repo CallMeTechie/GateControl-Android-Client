@@ -8,9 +8,30 @@ import com.google.gson.JsonParser
  * Edge or Firefox — the columns are recognised by their names — or Vault's own CSV export (portal: columns `vault, type,
  * title, …, fields`, as client-core and the portal write it: every type comes back with its fields). Read on the
  * device only. Pure, unit-tested.
+ *
+ * Tags (plugin 1.7.0, the same rules): Bitwarden JSON `folders` / `folderId` and `collections` / `collectionIds`,
+ * Bitwarden CSV `folder` (one tag, never split) / `collections` (comma-separated), KeePass(XC) CSV `Group` without the
+ * root group (entries in its recycle bin marked, see [Result.recycled]), 1Password CSV `Tags` and the CSV columns
+ * [TAG_COLUMNS] (several split by `,` or `;`), Vault's own CSV the line `tags: …` in `fields`. All through
+ * [VaultTags.normalize]; the preview may drop them or add one more ([VaultTags.importWithTags]).
  */
 object VaultImport {
-    data class Result(val entries: List<EntryData>, val source: String) {
+    /**
+     * [tagsFrom]: where the tags came from — `folders`, `collections`, `groups` or `tags` (empty: the file brings none).
+     * [recycled]: per entry, whether it lay in KeePass's recycle bin (left out unless chosen).
+     */
+    data class Result(
+        val entries: List<EntryData>,
+        val source: String,
+        val tagsFrom: List<String> = emptyList(),
+        val recycled: List<Boolean> = emptyList(),
+    ) {
+        /** How many entries lay in KeePass's recycle bin. */
+        val recycledCount get() = recycled.count { it }
+
+        /** The entries to import: those in KeePass's recycle bin only when [withRecycled]. */
+        fun chosen(withRecycled: Boolean): List<EntryData> = entries.filterIndexed { i, _ -> withRecycled || recycled.getOrNull(i) != true }
+
         val logins get() = entries.count { it.type == "login" }
         val withTotp get() = entries.count { it.totp.isNotEmpty() }
         val notes get() = entries.count { it.type == "note" }
@@ -40,9 +61,26 @@ object VaultImport {
         val o = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull() ?: return Outcome.Unknown
         if (o.bool("encrypted") == true) return Outcome.Encrypted
         val items = o.arr("items") ?: return Outcome.Unknown
-        val out = items.mapNotNull { e -> bitwardenItem(e as? JsonObject ?: return@mapNotNull null) }
-        return Outcome.Ok(Result(out, "Bitwarden"))
+        val folders = namesById(o.arr("folders"))
+        val collections = namesById(o.arr("collections"))
+        val kinds = LinkedHashSet<String>()
+        val out = items.mapNotNull { e ->
+            val i = e as? JsonObject ?: return@mapNotNull null
+            // the folder (folderId null: none) and the collections become tags; "Arbeit/Server" stays one tag
+            val folder = i.str("folderId")?.let { folders[it] }
+            val colls = i.arr("collectionIds")?.mapNotNull { c -> (c as? com.google.gson.JsonPrimitive)?.takeIf { it.isString }?.asString?.let { collections[it] } }.orEmpty()
+            val tags = VaultTags.normalize(listOfNotNull(folder) + colls)
+            bitwardenItem(i)?.copy(tags = tags)?.also {
+                if (tags.isNotEmpty() && folder != null) kinds += "folders"
+                if (tags.isNotEmpty() && colls.isNotEmpty()) kinds += "collections"
+            }
+        }
+        return Outcome.Ok(Result(out, "Bitwarden", tagsFrom = listOf("folders", "collections").filter { it in kinds }))
     }
+
+    /** Bitwarden's folders / collections by id (`[{ id, name }]`). */
+    private fun namesById(list: com.google.gson.JsonArray?): Map<String, String> =
+        list?.mapNotNull { f -> (f as? JsonObject)?.let { o -> o.str("id")?.let { id -> o.str("name")?.let { id to it } } } }?.toMap().orEmpty()
 
     private fun bitwardenItem(i: JsonObject): EntryData? {
         val name = i.str("name").orEmpty()
@@ -162,6 +200,13 @@ object VaultImport {
         "favorite" to listOf("favorite", "favourite"),
     )
 
+    /** The column a CSV keeps its folder / group / tags in (the first one found), and what it is called in the preview. */
+    private val TAG_COLUMNS = listOf("tags", "tag", "folder", "group", "grouping", "category", "kategorie", "ordner", "collections")
+    private val TAG_COLUMN_KIND = mapOf(
+        "tags" to "tags", "tag" to "tags", "category" to "tags", "kategorie" to "tags", "folder" to "folders", "grouping" to "folders",
+        "ordner" to "folders", "group" to "groups", "collections" to "collections",
+    )
+
     private fun csv(text: String): Outcome {
         val rows = csvRows(text)
         if (rows.size < 2) return Outcome.Unknown
@@ -178,6 +223,17 @@ object VaultImport {
             else -> "CSV"
         }
         fun get(r: List<String>, k: String) = col[k]?.let { r.getOrNull(it) }?.trim().orEmpty()
+        val tagName = TAG_COLUMNS.firstOrNull { it in header }
+        val tagCol = tagName?.let { header.indexOf(it) } ?: -1
+        // a Bitwarden folder and a KeePass group are one tag each (a comma in it becomes a blank); the other columns
+        // may hold several, split by "," or ";"
+        fun tagsOf(r: List<String>): Pair<List<String>, Boolean> {
+            val cell = r.getOrNull(tagCol)?.trim().orEmpty()
+            if (tagCol < 0 || cell.isEmpty()) return emptyList<String>() to false
+            if (tagName == "group") return VaultTags.keepassGroup(cell).let { (tag, bin) -> listOf(tag).filter { it.isNotEmpty() } to bin }
+            return (if (source == "Bitwarden" && tagName == "folder") listOf(cell) else VaultTags.splitCell(cell)) to false
+        }
+        val recycled = ArrayList<Boolean>()
         val out = rows.drop(1).mapNotNull { r ->
             val url = get(r, "url")
             val password = get(r, "password")
@@ -186,17 +242,22 @@ object VaultImport {
             val title = get(r, "title").ifBlank { VaultMatch.host(url).orEmpty() }
             val isNote = get(r, "type") == "note" || (password.isEmpty() && username.isEmpty() && url.isEmpty())
             if (title.isBlank() && password.isBlank() && notes.isBlank()) return@mapNotNull null
+            val (tagList, bin) = tagsOf(r)
+            val tags = VaultTags.normalize(tagList)
+            recycled += bin
             if (isNote) {
-                EntryData(type = "note", title = title.ifBlank { notes.take(40) }, notes = notes)
+                EntryData(type = "note", title = title.ifBlank { notes.take(40) }, notes = notes, tags = tags)
             } else {
                 EntryData(
                     type = "login", title = title, notes = notes, fav = get(r, "favorite") == "1",
                     urls = listOfNotNull(url.takeIf { it.isNotBlank() }),
                     fields = mapOf("username" to username, "password" to password, "totp" to get(r, "totp")).filterValues { it.isNotEmpty() },
+                    tags = tags,
                 )
             }
         }
-        return Outcome.Ok(Result(out, source))
+        val kinds = if (tagName != null && out.any { it.tags.isNotEmpty() }) listOfNotNull(TAG_COLUMN_KIND[tagName]) else emptyList()
+        return Outcome.Ok(Result(out, source, tagsFrom = kinds, recycled = recycled))
     }
 
     // ─── Vault's own CSV export ─────────────────────────────────────
@@ -226,7 +287,8 @@ object VaultImport {
      * without „name: “ continues the value before it): the type's field keys go to fields, `url:` / `app:` to the web
      * addresses / programs, the rest to extra fields. The columns `username` / `password` / `totp` win over the same
      * name in `fields`; an API key's secret is in `password`, its key ID in `username`. A type this version does not
-     * know becomes a note with everything in its text.
+     * know becomes a note with everything in its text. Plugin 1.7.0: the line `tags: Bank, Finanzen` holds the tags
+     * (split at the commas).
      */
     private fun ownCsv(rows: List<List<String>>): Outcome {
         val out = rows.drop(1).mapNotNull { r ->
@@ -240,6 +302,7 @@ object VaultImport {
             val apps = mutableListOf<String>()
             val custom = mutableListOf<EntryData.CustomField>()
             val pairs = mutableListOf<Pair<String, String>>()
+            val tags = mutableListOf<String>()
             for (line in at("fields").split(Regex("\r?\n"))) {
                 val m = NAME_VALUE.matchEntire(line)
                 if (m != null) {
@@ -254,6 +317,8 @@ object VaultImport {
                 when {
                     k == "url" -> urls += v
                     k == "app" -> apps += v
+                    // "tags: Bank, Finanzen" (no column of its own: older versions read it as the custom field "tags")
+                    k == "tags" -> tags += v.split(',')
                     known != null && k in known -> fields[k] = v
                     else -> custom += EntryData.CustomField(k, v, false)
                 }
@@ -274,6 +339,7 @@ object VaultImport {
                 EntryData(
                     type = type, title = title, fav = at("favorite").trim() == "1", notes = notes, urls = urls, apps = apps,
                     fields = fields.filterValues { it.isNotEmpty() }, custom = custom.filter { it.name.isNotBlank() || it.value.isNotEmpty() },
+                    tags = VaultTags.normalize(tags),
                 )
             } else {
                 val rest = listOf(at("fields"), if (user.isNotEmpty()) "username: $user" else "", if (pass.isNotEmpty()) "password: $pass" else "")
@@ -282,6 +348,7 @@ object VaultImport {
                     type = "note", title = title, fav = at("favorite").trim() == "1", urls = urls, apps = apps,
                     notes = listOf(notes, rest).filter { it.isNotBlank() }.joinToString("\n\n"),
                     custom = custom.filter { it.name.isNotBlank() || it.value.isNotEmpty() },
+                    tags = VaultTags.normalize(tags),
                 )
             }
             e.takeIf { it.title.isNotBlank() || it.fields.isNotEmpty() || it.notes.isNotEmpty() }
