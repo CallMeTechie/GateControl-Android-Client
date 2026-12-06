@@ -37,7 +37,7 @@ object VaultApiKey {
     enum class Kind(val service: String?, val preset: String, val environment: String? = null) {
         GITHUB_CLASSIC("GitHub", PRESET_GITHUB),
         GITHUB_FINE("GitHub", PRESET_GITHUB),
-        GITHUB_OAUTH("GitHub", PRESET_OAUTH),
+        GITHUB_OAUTH("GitHub", PRESET_GITHUB),
         AWS_KEY_ID("AWS", PRESET_AWS),
         AWS_TEMP_KEY_ID("AWS", PRESET_AWS),
         STRIPE_TEST("Stripe", PRESET_GENERIC, "test"),
@@ -55,11 +55,11 @@ object VaultApiKey {
         Kind.GITHUB_OAUTH to Regex("gho_[A-Za-z0-9]{20,}"),
         Kind.AWS_KEY_ID to Regex("AKIA[0-9A-Z]{16}"),
         Kind.AWS_TEMP_KEY_ID to Regex("ASIA[0-9A-Z]{16}"),
-        Kind.STRIPE_TEST to Regex("sk_test_[A-Za-z0-9]{16,}"),
-        Kind.STRIPE_LIVE to Regex("sk_live_[A-Za-z0-9]{16,}"),
+        Kind.STRIPE_TEST to Regex("sk_test_[A-Za-z0-9]{10,}"),
+        Kind.STRIPE_LIVE to Regex("sk_live_[A-Za-z0-9]{10,}"),
         Kind.GITLAB to Regex("glpat-[A-Za-z0-9_-]{20,}"),
-        Kind.SLACK_BOT to Regex("xoxb-[A-Za-z0-9-]{16,}"),
-        Kind.SLACK_USER to Regex("xoxp-[A-Za-z0-9-]{16,}"),
+        Kind.SLACK_BOT to Regex("xoxb-[A-Za-z0-9-]{10,}"),
+        Kind.SLACK_USER to Regex("xoxp-[A-Za-z0-9-]{10,}"),
     )
 
     /** What [value] looks like by its prefix (the whole value), or null. Checked on the device only. */
@@ -120,46 +120,36 @@ object VaultApiKey {
 
     // ─── copy ──────────────────────────────────────────────────────
 
-    private val VAR = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
+    private val VAR = Regex("^[A-Za-z_][A-Za-z0-9_]{0,127}$")
     private val PLAIN = Regex("^[A-Za-z0-9_./+=:@%,-]+$")
 
     fun validVarName(s: String) = VAR.matches(s.trim())
 
-    /** The name of the secret's variable: `envName`, else the template's usual one; null: none known. */
-    fun secretVar(d: EntryData): String? = d.field("envName").trim().takeIf { validVarName(it) } ?: when (preset(d)) {
-        PRESET_AWS -> "AWS_SECRET_ACCESS_KEY"
-        PRESET_GITHUB -> "GH_TOKEN"
-        PRESET_OAUTH -> "CLIENT_SECRET"
-        else -> null
-    }
-
     /**
-     * „Als Umgebungsvariablen kopieren“: `NAME=value` lines (shell and .env alike; a value with other characters in
-     * single quotes). AWS: `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY`; with a key ID otherwise `<NAME>_ID`.
-     * Null when there is no secret or no variable name.
+     * „Als Umgebungsvariablen kopieren“ (as client-core `envText` and the portal): `envName=secret` (shell and .env
+     * alike; a value with other characters in single quotes). Only the template AWS has standard names: its key ID
+     * as `AWS_ACCESS_KEY_ID` and the secret as `AWS_SECRET_ACCESS_KEY` when no `envName` is set. Null when there is
+     * nothing to name.
      */
     fun envVars(d: EntryData): String? {
         val secret = d.field("secret")
-        if (secret.isEmpty()) return null
-        val name = secretVar(d) ?: return null
-        val keyId = d.field("keyId").trim()
-        val idName = when (preset(d)) {
-            PRESET_AWS -> "AWS_ACCESS_KEY_ID"
-            PRESET_OAUTH -> "CLIENT_ID"
-            PRESET_SSH -> null
-            else -> "${name}_ID"
-        }
+        val name = d.field("envName").trim()
         val lines = mutableListOf<String>()
-        if (keyId.isNotEmpty() && idName != null && idName != name) lines += "$idName=${quote(keyId)}"
-        lines += "$name=${quote(secret)}"
-        return lines.joinToString("\n")
+        if (d.field("preset") == PRESET_AWS) {
+            val keyId = d.field("keyId").trim()
+            if (keyId.isNotEmpty()) lines += "AWS_ACCESS_KEY_ID=${quote(keyId)}"
+            if (secret.isNotEmpty()) lines += "${if (validVarName(name)) name else "AWS_SECRET_ACCESS_KEY"}=${quote(secret)}"
+        } else if (secret.isNotEmpty() && validVarName(name)) {
+            lines += "$name=${quote(secret)}"
+        }
+        return lines.joinToString("\n").ifEmpty { null }
     }
 
     /** A value for a shell / .env line: as it is when plain, else in single quotes (a ' as '\''). */
     fun quote(v: String): String = if (PLAIN.matches(v)) v else "'" + v.replace("'", "'\\''") + "'"
 
-    /** „AKIA…WXYZ“: a long key ID shortened for the list. */
-    fun shortId(id: String): String = id.trim().let { if (it.length > 12) it.take(4) + "…" + it.takeLast(4) else it }
+    /** „AKIA…WXYZ“: a long key ID shortened for the list (its first word: an SSH public key shows its type). */
+    fun shortId(id: String): String = id.trim().split(Regex("\\s+")).first().let { if (it.length > 12) it.take(4) + "…" + it.takeLast(4) else it }
 
     // ─── a note with keys in it ────────────────────────────────────
 
