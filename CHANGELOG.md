@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.176.0] - 2026-12-06
+
+### Features
+- Tags für Einträge (Vault 1.7.0) (#341)
+
+---
+
 ## [1.175.1] - 2026-12-06
 
 ### Fixes
