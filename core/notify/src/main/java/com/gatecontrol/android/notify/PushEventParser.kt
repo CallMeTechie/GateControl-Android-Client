@@ -83,7 +83,7 @@ object PushEventParser {
 
     private val APP_ROUTE_RE = Regex("^(?:vpn|services|gateways|inbox|plg-[a-z0-9]+(?:-[a-z0-9]+)*)$")
     private val TOPIC_RE = Regex(
-        "^(?:security|devices|services|system|admin_notice|plugin:[a-z0-9]+(?:-[a-z0-9]+)*:[a-z][a-z0-9_-]{0,31})$",
+        "^(?:security|devices|alarm|services|system|admin_notice|plugin:[a-z0-9]+(?:-[a-z0-9]+)*:[a-z][a-z0-9_-]{0,31})$",
     )
     /** Id of a fixed-list action (server: ≤ 40). */
     val ACTION_ID_RE = Regex("^[A-Za-z0-9_.:-]{1,40}$")
@@ -309,7 +309,8 @@ object PushEventParser {
             topic = topic,
             priority = PushPriority.fromWire(dto.priority).wire,
             title = title,
-            body = withFacts(clean(dto.body, MAX_BODY, keepNewlines = true), dto.data),
+            // „Hausalarm“: the facts stay out of the text (lock screen) — the detail screen lists them.
+            body = clean(dto.body, MAX_BODY, keepNewlines = true).let { if (topic == PushTopic.ALARM) it else withFacts(it, dto.data) },
             createdAt = dto.createdAt?.take(40),
             expiresAt = dto.expiresAt?.take(40),
             collapseKey = dto.collapseKey?.take(120)?.takeIf { it.isNotBlank() },
@@ -360,6 +361,18 @@ object PushEventParser {
         if (facts.isEmpty()) return body
         val line = facts.joinToString(" · ")
         return (if (body.isEmpty()) line else "$body\n$line").take(MAX_BODY)
+    }
+
+    /**
+     * [body] without the facts line [withFacts] added to it (the detail screen lists the facts on their own).
+     * Unchanged when the last line is not exactly that line.
+     */
+    fun withoutFacts(body: String, dataJson: String?): String {
+        if (body.isEmpty() || dataJson == null) return body
+        val data = runCatching { JsonParser.parseString(dataJson) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: return body
+        val cut = body.lastIndexOf('\n')
+        val prefix = if (cut >= 0) body.substring(0, cut) else ""
+        return if (withFacts(prefix, data) == body) prefix else body
     }
 
     private val FACT_SPACE_RE = Regex("[\\s\\u00A0\\u2007\\u202F]+")

@@ -3,6 +3,7 @@ package com.gatecontrol.android.notify
 import com.gatecontrol.android.notify.model.PushMessage
 import com.gatecontrol.android.notify.model.PushPriority
 import com.gatecontrol.android.notify.model.PushTopic
+import com.gatecontrol.android.notify.model.WlanAlarm
 
 /** Android importance of a channel (mirrors NotificationManager.IMPORTANCE_*). */
 enum class ChannelImportance { MIN, LOW, DEFAULT, HIGH }
@@ -17,6 +18,13 @@ data class ChannelSpec(
     val label: String? = null,
     /** false: the channel has no sound and no vibration. */
     val sound: Boolean = true,
+    /**
+     * An alarm channel (Hausalarm „hoch“): alarm sound (`USAGE_ALARM`), notifications of category alarm, shown in
+     * full on the lock screen.
+     */
+    val alarm: Boolean = false,
+    /** Asks Android to let it through „Nicht stören“ (`setBypassDnd`; only honoured with DND access). */
+    val bypassDnd: Boolean = false,
 )
 
 /**
@@ -34,6 +42,10 @@ data class ChannelSpec(
  *   channel `push_info`, whose importance the app can no longer raise.
  * * `silent` — `silent:true` (quiet hours, all-clear): low, posted silently.
  * * `connection` — the one ongoing notification of the push service (min).
+ * * „Hausalarm“ (topic `alarm`, only when the server offers it): `alarm` for the alarm „hoch“ (alarm sound,
+ *   category alarm, breaks through „Nicht stören“), `alarm_std` the same without the break-through (the
+ *   switch in the app picks one: Android lets an app change the DND setting of an existing channel only with
+ *   DND access), the topic channel (high) for „mittel“; the all-clear lands silently in `info`.
  */
 object PushChannels {
     const val CRITICAL = "push_critical"
@@ -43,6 +55,12 @@ object PushChannels {
     const val LEGACY_INFO = "push_info"
     const val SILENT = "push_silent"
     const val CONNECTION = "push_connection"
+
+    /** Hausalarm „hoch“, breaks through „Nicht stören“. */
+    const val ALARM = "push_alarm"
+
+    /** Hausalarm „hoch“ with the break-through switched off in the app. */
+    const val ALARM_STD = "push_alarm_std"
     private const val TOPIC_PREFIX = "push_topic_"
 
     /** Doorbell of the door plugin (`gatecontrol-door`): someone is at the door right now. */
@@ -55,23 +73,30 @@ object PushChannels {
      * Topics whose channel is created with high importance (heads-up). The
      * importance of an existing channel is the user's: only new channels get it.
      */
-    val HIGH_TOPICS = setOf(PushTopic.SECURITY, DOORBELL_TOPIC, HOME_CAMERA_TOPIC)
+    val HIGH_TOPICS = setOf(PushTopic.SECURITY, PushTopic.ALARM, DOORBELL_TOPIC, HOME_CAMERA_TOPIC)
 
     const val KEY_CRITICAL = "critical"
     const val KEY_INFO = "info"
     const val KEY_SILENT = "silent"
     const val KEY_CONNECTION = "connection"
+    const val KEY_ALARM = "alarm_bypass"
+    const val KEY_ALARM_STD = "alarm_std"
 
     private val INFO_SPEC = ChannelSpec(INFO, ChannelImportance.DEFAULT, KEY_INFO, sound = false)
     private val SILENT_SPEC = ChannelSpec(SILENT, ChannelImportance.LOW, KEY_SILENT, sound = false)
+    val ALARM_SPEC = ChannelSpec(ALARM, ChannelImportance.HIGH, KEY_ALARM, alarm = true, bypassDnd = true)
+    val ALARM_STD_SPEC = ChannelSpec(ALARM_STD, ChannelImportance.HIGH, KEY_ALARM_STD)
 
-    /** Channels that always exist. */
+    /** Channels of the alarm „hoch“. */
+    val ALARM_CHANNELS = setOf(ALARM, ALARM_STD)
+
+    /** Channels that always exist (the Hausalarm's only once the server offers the topic, see [forTopics]). */
     fun fixed(): List<ChannelSpec> = listOf(
         ChannelSpec(CRITICAL, ChannelImportance.HIGH, KEY_CRITICAL),
         INFO_SPEC,
         SILENT_SPEC,
         ChannelSpec(CONNECTION, ChannelImportance.MIN, KEY_CONNECTION, sound = false),
-    ) + PushTopic.CORE.map { topicChannel(it, null) }
+    ) + PushTopic.CORE.filter { it != PushTopic.ALARM }.map { topicChannel(it, null) }
 
     fun topicChannelId(topic: String): String = TOPIC_PREFIX + topic
 
@@ -82,15 +107,36 @@ object PushChannels {
         label = label,
     )
 
-    /** Channels for the topics of `hello` (plugin topics are created on the fly). */
-    fun forTopics(topics: List<PushTopic>): List<ChannelSpec> = topics.map { topicChannel(it.id, it.label) }
+    /** Channels for the topics of `hello` (plugin topics are created on the fly); `alarm` brings its two alarm channels. */
+    fun forTopics(topics: List<PushTopic>): List<ChannelSpec> = topics.flatMap {
+        val own = topicChannel(it.id, it.label)
+        if (it.id == PushTopic.ALARM) listOf(ALARM_SPEC, ALARM_STD_SPEC, own) else listOf(own)
+    }
 
-    /** Priority → channel. */
-    fun channelFor(message: PushMessage): ChannelSpec = when {
+    /**
+     * Priority → channel. [alarmBypass]: the app switch „„Nicht stören“ durchbrechen“ (Hausalarm „hoch“).
+     */
+    fun channelFor(message: PushMessage, alarmBypass: Boolean = true): ChannelSpec = when {
+        message.topic == PushTopic.ALARM -> alarmChannelFor(message, alarmBypass)
         message.silent -> SILENT_SPEC
         message.priorityLevel == PushPriority.CRITICAL -> ChannelSpec(CRITICAL, ChannelImportance.HIGH, KEY_CRITICAL)
         message.priorityLevel == PushPriority.INFO -> INFO_SPEC
         else -> topicChannel(message.topic, null)
+    }
+
+    /**
+     * Hausalarm (contract `docs/feature-wlan-guard.md` § 4): `data.wlan.level` `high` (without it: priority
+     * critical) → alarm channel; the all-clear (`clear`, info, silent) → `info` without sound but on the lock
+     * screen; „mittel“ → the topic channel (high importance, sound, no break-through).
+     */
+    private fun alarmChannelFor(message: PushMessage, bypass: Boolean): ChannelSpec {
+        val level = WlanAlarmParser.parse(message.dataJson)?.level
+        return when {
+            message.silent || level == WlanAlarm.Level.CLEAR || message.priorityLevel == PushPriority.INFO -> INFO_SPEC
+            level == WlanAlarm.Level.HIGH || (level == null && message.priorityLevel == PushPriority.CRITICAL) ->
+                if (bypass) ALARM_SPEC else ALARM_STD_SPEC
+            else -> topicChannel(PushTopic.ALARM, null)
+        }
     }
 
     /**

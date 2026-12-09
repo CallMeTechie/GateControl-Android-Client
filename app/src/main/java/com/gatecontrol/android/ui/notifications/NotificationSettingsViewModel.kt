@@ -87,6 +87,12 @@ data class NotificationSettingsUiState(
     val portalAvailable: Boolean = false,
     val quiet: QuietDisplay = QuietDisplay.Unknown,
     val email: EmailDisplay = EmailDisplay(),
+    /** The server offers the topic „Hausalarm“: the section „Alarm“ is shown. */
+    val alarmAvailable: Boolean = false,
+    /** „„Nicht stören“ durchbrechen“ (alarm „hoch“). */
+    val alarmBypass: Boolean = true,
+    /** Android lets the alarm channel through „Nicht stören“ (DND access or the channel set by hand). */
+    val alarmDndAllowed: Boolean = true,
 )
 
 /** One-shot requests to the screen (permissions, system dialogs, browser). */
@@ -120,6 +126,7 @@ class NotificationSettingsViewModel @Inject constructor(
         /** „Auch per E-Mail“: the topic being saved, whether the last change failed. */
         val emailSaving: String? = null,
         val emailFailed: Boolean = false,
+        val alarmDndAllowed: Boolean = true,
     )
 
     private val local = MutableStateFlow(Local(batteryRestricted = platform.isBatteryRestricted()))
@@ -150,6 +157,9 @@ class NotificationSettingsViewModel @Inject constructor(
             portalAvailable = setupRepository.getPortalUrl()?.startsWith("https://") == true,
             quiet = QuietDisplay.from(quiet, deviceZone),
             email = EmailDisplay(email.to, email.ready, l.emailSaving, l.emailFailed),
+            alarmAvailable = topics.any { it.id == PushTopic.ALARM },
+            alarmBypass = s.alarmBypass,
+            alarmDndAllowed = l.alarmDndAllowed,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, NotificationSettingsUiState())
 
@@ -169,10 +179,15 @@ class NotificationSettingsViewModel @Inject constructor(
             )
         }
 
-    /** Screen resumed: Android state may have changed in the system settings. */
-    fun refreshSystemState(notificationsAllowed: Boolean) {
+    /**
+     * Screen resumed: Android state may have changed in the system settings. [alarmDndAllowed]: the Hausalarm
+     * channel may break through „Nicht stören“.
+     */
+    fun refreshSystemState(notificationsAllowed: Boolean, alarmDndAllowed: Boolean = true) {
         val restricted = platform.isBatteryRestricted()
-        local.update { it.copy(batteryRestricted = restricted, notificationsAllowed = notificationsAllowed) }
+        local.update {
+            it.copy(batteryRestricted = restricted, notificationsAllowed = notificationsAllowed, alarmDndAllowed = alarmDndAllowed)
+        }
         controller.onForeground()
     }
 
@@ -229,6 +244,11 @@ class NotificationSettingsViewModel @Inject constructor(
                 effects.send(SettingsEffect.RequestBatteryExemption)
             }
         }
+    }
+
+    /** „„Nicht stören“ durchbrechen“ of the Hausalarm „hoch“ (this device only). */
+    fun setAlarmBypass(enabled: Boolean) {
+        viewModelScope.launch { store.setAlarmBypass(enabled) }
     }
 
     fun setTopicEnabled(topic: String, enabled: Boolean) {

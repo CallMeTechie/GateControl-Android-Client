@@ -43,7 +43,7 @@ class PushRepository @Inject constructor(
         const val MUTE_MS = 60 * 60_000L
         private const val MAX_ACK_BATCH = 200
         private val TOPIC_RE = Regex(
-            "^(?:security|devices|services|system|admin_notice|plugin:[a-z0-9]+(?:-[a-z0-9]+)*:[a-z][a-z0-9_-]{0,31})$",
+            "^(?:security|devices|alarm|services|system|admin_notice|plugin:[a-z0-9]+(?:-[a-z0-9]+)*:[a-z][a-z0-9_-]{0,31})$",
         )
         private val ACK_ORDER = listOf(PushState.DELIVERED, PushState.READ, PushState.DISMISSED)
     }
@@ -100,9 +100,11 @@ class PushRepository @Inject constructor(
         // A replay of a message already read here (ack still pending) stays out of the shade.
         val unread = inbox.get(message.id)?.let { it.seq == message.seq && it.isUnread } ?: message.isUnread
         if (settings.enabled && !topicOff && unread) {
-            val quiet = settings.isLocallyMuted(message.topic, clock())
+            val channel = PushChannels.channelFor(message, settings.alarmBypass)
+            // „1 h stumm“ of a Hausalarm „mittel“ never silences the alarm „hoch“ (it offers no mute itself).
+            val quiet = settings.isLocallyMuted(message.topic, clock()) && channel.id !in PushChannels.ALARM_CHANNELS
             runCatching {
-                presenter.show(message, PushChannels.notificationId(message), PushChannels.channelFor(message), quiet)
+                presenter.show(message, PushChannels.notificationId(message), channel, quiet)
             }.onFailure { Timber.w("Push: notification not shown (%s)", it.javaClass.simpleName) }
         }
         if (!seenBefore && message.isUnread) {

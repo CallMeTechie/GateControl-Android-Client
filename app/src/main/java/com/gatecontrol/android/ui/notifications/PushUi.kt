@@ -25,6 +25,7 @@ fun topicLabel(topic: String, serverLabel: String?): String =
 fun topicIcon(topic: String): ImageVector = when (topic) {
     PushTopic.SECURITY -> GcIcons.ShieldX
     PushTopic.DEVICES -> GcIcons.Monitor
+    PushTopic.ALARM -> GcIcons.Siren
     PushTopic.SERVICES -> GcIcons.Globe
     PushTopic.SYSTEM -> GcIcons.Sliders
     PushTopic.ADMIN_NOTICE -> GcIcons.Bell

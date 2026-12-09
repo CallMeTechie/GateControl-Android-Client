@@ -308,4 +308,99 @@ class PushRepositoryTest {
         assertFalse(repo.setEmailTopic("plugin:gatecontrol-mail:mail", true))
         assertEquals(before, requests.size)
     }
+
+    // ─── Hausalarm (core docs/feature-wlan-guard.md § 3/4) ───────────────
+
+    private fun wlan(id: Long, seq: Long, level: String, priority: String, silent: Boolean = false, ck: String = "wlan:12") =
+        message(id = id, seq = seq, topic = "alarm", priority = priority, collapseKey = ck, silent = silent)
+            .copy(dataJson = """{"route":"gateways","wlan":{"v":1,"level":"$level","kind":"attack","state":"active","gateway":"Gateway Zuhause"}}""")
+
+    @Test
+    fun `alarm high rings on the alarm channel, without break-through when switched off`() = runBlocking {
+        repo.onNotification(wlan(1, 10, "high", "critical"))
+        assertEquals(PushChannels.ALARM, presenter.shown.last().channel.id)
+        store.setAlarmBypass(false)
+        assertFalse(store.current().alarmBypass)
+        repo.onNotification(wlan(2, 11, "high", "critical", ck = "wlan:13"))
+        assertEquals(PushChannels.ALARM_STD, presenter.shown.last().channel.id)
+    }
+
+    @Test
+    fun `the break-through is on by default`() = runBlocking {
+        assertTrue(store.current().alarmBypass)
+    }
+
+    @Test
+    fun `an update of the same alarm (new seq) replaces it in shade and inbox`() = runBlocking {
+        repo.onNotification(wlan(7, 10, "high", "critical"))
+        repo.onNotification(wlan(7, 12, "high", "critical").copy(body = "3 von 4 Geräten weg"))
+        assertEquals(2, presenter.shown.size)
+        assertEquals(presenter.shown[0].id, presenter.shown[1].id)
+        assertEquals(1, inbox.items.value.size)
+        assertEquals(12L, inbox.get(7)!!.seq)
+    }
+
+    @Test
+    fun `medium to high - the medium is withdrawn, the high one rings in its place`() = runBlocking {
+        repo.onNotification(wlan(1, 10, "medium", "high"))
+        assertEquals("push_topic_alarm", presenter.shown.last().channel.id)
+        // server order: revoke of the „mittel“ first, then the new „hoch“
+        repo.onRevoke(listOf(1))
+        repo.onNotification(wlan(2, 12, "high", "critical"))
+        val nid = PushChannels.notificationId(2, "wlan:12")
+        assertEquals(listOf(nid), presenter.cancelled)
+        assertEquals(PushChannels.ALARM, presenter.shown.last().channel.id)
+        assertEquals(nid, presenter.shown.last().id)
+        assertEquals(listOf(2L), inbox.items.value.map { it.id })
+    }
+
+    @Test
+    fun `a late revoke of the medium leaves the high alarm in the shade`() = runBlocking {
+        repo.onNotification(wlan(1, 10, "medium", "high"))
+        repo.onNotification(wlan(2, 12, "high", "critical"))
+        repo.onRevoke(listOf(1))
+        assertTrue(presenter.cancelled.isEmpty())
+        assertEquals(listOf(2L), inbox.items.value.map { it.id })
+    }
+
+    @Test
+    fun `the all-clear withdraws the alarm and takes its place silently`() = runBlocking {
+        repo.onNotification(wlan(2, 12, "high", "critical"))
+        repo.onRevoke(listOf(2))
+        repo.onNotification(wlan(3, 13, "clear", "info", silent = true))
+        val clear = presenter.shown.last()
+        assertEquals(3L, clear.message.id)
+        assertEquals(PushChannels.INFO, clear.channel.id)
+        assertFalse(clear.channel.sound)
+        assertEquals(PushChannels.notificationId(2, "wlan:12"), clear.id, "the same notification as the alarm")
+        assertEquals(listOf(3L), inbox.items.value.map { it.id })
+    }
+
+    @Test
+    fun `1 h stumm of a medium alarm never silences the high one`() = runBlocking {
+        repo.onNotification(wlan(1, 10, "medium", "high", ck = "wlan:12:sensor"))
+        repo.runAction(1, PushAction("mute_1h", "1 h stumm", PushActionType.MUTE_1H))
+        repo.onNotification(wlan(2, 11, "medium", "high"))
+        repo.onNotification(wlan(3, 12, "high", "critical", ck = "wlan:14"))
+        assertTrue(presenter.shown.first { it.message.id == 2L }.quiet)
+        assertFalse(presenter.shown.first { it.message.id == 3L }.quiet)
+    }
+
+    @Test
+    fun `gesehen acknowledges read with the action ack`() = runBlocking {
+        repo.onNotification(wlan(2, 12, "high", "critical"))
+        repo.runAction(2, PushAction("ack", "Gesehen", PushActionType.ACK))
+        assertTrue(acks().contains(listOf(12L) to "read:ack"))
+        // again from the detail screen (already read): still sent, the server marks the incident
+        repo.runAction(2, PushAction("ack", "Gesehen", PushActionType.ACK))
+        assertEquals(2, acks().count { it == (listOf(12L) to "read:ack") })
+    }
+
+    @Test
+    fun `the topic alarm is reported to the server when switched off`() = runBlocking {
+        store.setTopicMuted("alarm", true)
+        repo.syncPrefs(force = true)
+        val body = requests.last { it.first.startsWith("/api/v1/client/push/prefs") }.second
+        assertTrue(body.contains("\"alarm\""), body)
+    }
 }

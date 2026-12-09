@@ -273,4 +273,27 @@ class NotificationSettingsViewModelTest {
         s = await { vm.uiState.first { !it.email.ready } }
         assertFalse(s.email.usable)
     }
+
+    @Test
+    fun `the section Alarm appears with the topic alarm, its switch is on by default and stored`() {
+        val vm = vm()
+        assertFalse(await { vm.uiState.first() }.alarmAvailable)
+        await { store.saveTopics(listOf(PushTopic("devices", "Geräte"), PushTopic(PushTopic.ALARM, "Hausalarm"))) }
+        val ui = await { vm.uiState.first { it.alarmAvailable } }
+        assertTrue(ui.alarmBypass)
+        vm.setAlarmBypass(false)
+        await { vm.uiState.first { !it.alarmBypass } }
+        assertFalse(await { store.current() }.alarmBypass)
+        // the topic itself has a normal switch (not locked)
+        assertFalse(ui.topics.first { it.id == PushTopic.ALARM }.locked)
+    }
+
+    @Test
+    fun `missing access to Do Not Disturb is shown after resume`() {
+        val vm = vm()
+        vm.refreshSystemState(notificationsAllowed = true, alarmDndAllowed = false)
+        await { vm.uiState.first { !it.alarmDndAllowed } }
+        vm.refreshSystemState(notificationsAllowed = true, alarmDndAllowed = true)
+        await { vm.uiState.first { it.alarmDndAllowed } }
+    }
 }

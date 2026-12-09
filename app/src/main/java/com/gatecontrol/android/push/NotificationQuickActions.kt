@@ -34,14 +34,21 @@ object NotificationQuickActions {
 
     /**
      * Server actions with "Gesehen" after the first one (mockup: Details ·
-     * Gesehen · 1 h stumm). A quick_action with `auth: device` needs the
+     * Gesehen · 1 h stumm); a server action of type ack is that "Gesehen". A quick_action with `auth: device` needs the
      * device unlocked (biometrics / PIN) before Android sends it; without
      * auth it runs straight away — `confirm` is a question for the app
      * screen, the notification never asks (the unlock is the confirmation).
      */
-    fun plan(actions: List<PushAction>, seen: PushAction): List<NotificationButton> =
-        // Callback buttons ("In 1 Std.", "Erledigt") mark the message read themselves: no "Gesehen" beside them.
-        (if (actions.any { it.type == PushActionType.CALLBACK }) actions else actions.take(1) + seen + actions.drop(1)).take(MAX_BUTTONS).map { action ->
+    fun plan(actions: List<PushAction>, seen: PushAction): List<NotificationButton> {
+        // The server's own "Gesehen" (type ack, e.g. the Hausalarm: it marks the incident) takes the place of the app's.
+        val ack = actions.firstOrNull { it.type == PushActionType.ACK }
+        val others = actions.filter { it !== ack }
+        val ordered = when {
+            // Callback buttons ("In 1 Std.", "Erledigt") mark the message read themselves: no "Gesehen" beside them.
+            actions.any { it.type == PushActionType.CALLBACK } -> actions
+            else -> others.take(1) + (ack ?: seen) + others.drop(1)
+        }
+        return ordered.take(MAX_BUTTONS).map { action ->
             when {
                 action === seen -> NotificationButton(action, ButtonKind.SEEN, authRequired = false)
                 action.type == PushActionType.QUICK_ACTION ->
@@ -51,6 +58,7 @@ object NotificationQuickActions {
                 else -> NotificationButton(action, ButtonKind.OPEN, authRequired = false)
             }
         }
+    }
 
     /** Outcome of the checks before a quick action of a message runs. */
     enum class Decision {

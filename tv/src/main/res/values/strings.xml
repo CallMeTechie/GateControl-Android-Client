@@ -115,6 +115,9 @@
     <string name="tv_channel_services">Services</string>
     <string name="tv_channel_system">System</string>
     <string name="tv_channel_admin">Notices from the administrator</string>
+    <string name="tv_channel_alarm">Home alarm (breaks through Do Not Disturb)</string>
+    <string name="tv_channel_alarm_std">Home alarm</string>
+    <string name="tv_channel_alarm_topic">Home alarm – warnings</string>
     <string name="tv_channel_other">Messages</string>
     <string name="tv_ongoing_vpn_on">VPN on</string>
     <string name="tv_ongoing_vpn_off">VPN off</string>

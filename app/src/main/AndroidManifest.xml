@@ -40,6 +40,11 @@
     <!-- Notification center: "GateControl ausnehmen" asks to be exempted from
          battery optimisation so the push connection survives Doze. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Hausalarm (WLAN-Wächter): with the person's access to „Nicht stören“ (granted in Android's
+         settings, never by a dialog) the channel of the alarm „hoch“ may break through Do Not Disturb.
+         The app never changes the Do Not Disturb mode itself. No USE_FULL_SCREEN_INTENT: Android 14+ and
+         Google Play keep it for alarm clocks and calls. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- Trusted WLANs by name (SSID): Android only reveals the WLAN name with
          a location permission, in the background only with "Allow all the
          time". Requested only when the user adds a WLAN name; the app never

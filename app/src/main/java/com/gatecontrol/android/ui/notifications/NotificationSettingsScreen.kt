@@ -2,6 +2,7 @@ package com.gatecontrol.android.ui.notifications
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -60,6 +61,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gatecontrol.android.R
 import com.gatecontrol.android.notify.BlockReason
+import com.gatecontrol.android.notify.PushChannels
 import com.gatecontrol.android.notify.PushMode
 import com.gatecontrol.android.notify.PushStatus
 import com.gatecontrol.android.notify.WaitReason
@@ -97,6 +99,39 @@ private fun Context.openAppNotificationSettings() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
+}
+
+/**
+ * The Hausalarm channel may break through „Nicht stören“: GateControl has access to „Nicht stören“ (then the
+ * channel gets `setBypassDnd` the next time it is set up), or the person allowed it on the channel by hand.
+ */
+internal fun alarmDndAllowed(context: Context): Boolean {
+    val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+    return nm.isNotificationPolicyAccessGranted || nm.getNotificationChannel(PushChannels.ALARM)?.canBypassDnd() == true
+}
+
+/** Android's channel page (sound, „Nicht stören“ ignorieren); the app's notification page when it has none. */
+private fun Context.openChannelSettings(channelId: String) {
+    val opened = runCatching {
+        startActivity(
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }.isSuccess
+    if (!opened) openAppNotificationSettings()
+}
+
+/**
+ * „Zugriff erlauben“: Android's list „Zugriff auf „Nicht stören““. Devices without it (Android Go) get the alarm
+ * channel's page, where „„Nicht stören“ ignorieren“ can be switched on by hand.
+ */
+private fun Context.openDndAccess() {
+    val opened = runCatching {
+        startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.isSuccess
+    if (!opened) openChannelSettings(PushChannels.ALARM)
 }
 
 /**
@@ -140,7 +175,7 @@ fun NotificationSettingsScreen(
     }
 
     LifecycleResumeEffect(Unit) {
-        viewModel.refreshSystemState(notificationsAllowed(context))
+        viewModel.refreshSystemState(notificationsAllowed(context), alarmDndAllowed(context))
         onPauseOrDispose { }
     }
 
@@ -259,6 +294,9 @@ fun NotificationSettingsScreen(
                 )
             }
 
+            // --- Alarm (Hausalarm „hoch“, only when the server offers the topic) ---
+            if (ui.alarmAvailable) AlarmSection(ui, onBypass = viewModel::setAlarmBypass)
+
             // --- Ruhezeiten (set per person in the portal) ---------------
             Group(stringResource(R.string.push_section_quiet)) {
                 when (val quiet = ui.quiet) {
@@ -276,7 +314,7 @@ fun NotificationSettingsScreen(
                         // Read only: set per person in the portal.
                         GcSwitchRow(
                             label = stringResource(R.string.push_quiet_critical),
-                            description = null,
+                            description = if (ui.alarmAvailable) stringResource(R.string.push_quiet_critical_alarm) else null,
                             checked = quiet.criticalBypass,
                             onCheckedChange = {},
                             enabled = false,
@@ -323,6 +361,48 @@ fun NotificationSettingsScreen(
                 TextButton(onClick = { viewModel.confirmMode(PushMode.VPN_ONLY) }) { Text(stringResource(R.string.push_mode_dialog_vpn)) }
             },
         )
+    }
+}
+
+/**
+ * „Alarm“: whether the Hausalarm „hoch“ breaks through „Nicht stören“ (on by default; off = the channel without
+ * the break-through), its sound (Android's channel page) and what Android still needs for it.
+ */
+@Composable
+private fun AlarmSection(ui: NotificationSettingsUiState, onBypass: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    Group(stringResource(R.string.push_section_alarm)) {
+        GcSwitchRow(
+            label = stringResource(R.string.push_alarm_bypass),
+            description = stringResource(R.string.push_alarm_bypass_desc),
+            checked = ui.alarmBypass,
+            onCheckedChange = onBypass,
+        )
+        GcRowDivider()
+        GcListRow(
+            title = stringResource(R.string.push_alarm_sound),
+            description = stringResource(R.string.push_alarm_sound_desc),
+            onClick = { context.openChannelSettings(if (ui.alarmBypass) PushChannels.ALARM else PushChannels.ALARM_STD) },
+            trailing = { GcChevron() },
+        )
+    }
+    if (ui.alarmBypass && !ui.alarmDndAllowed) {
+        GcBanner(tone = GcTone.Warn, icon = GcIcons.Moon) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.push_alarm_dnd_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                GcOutlineButton(text = stringResource(R.string.push_alarm_dnd_allow), onClick = { context.openDndAccess() }, minHeight = 40.dp)
+            }
+        }
+    }
+    if (ui.mode == PushMode.VPN_ONLY) {
+        GcBanner(tone = GcTone.Info, icon = GcIcons.Info) {
+            Text(
+                stringResource(R.string.push_alarm_mode_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 

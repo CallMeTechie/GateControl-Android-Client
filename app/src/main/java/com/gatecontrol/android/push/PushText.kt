@@ -13,6 +13,7 @@ object PushText {
     fun topicLabel(topic: String): Int? = when (topic) {
         PushTopic.SECURITY -> R.string.push_topic_security
         PushTopic.DEVICES -> R.string.push_topic_devices
+        PushTopic.ALARM -> R.string.push_topic_alarm
         PushTopic.SERVICES -> R.string.push_topic_services
         PushTopic.SYSTEM -> R.string.push_topic_system
         PushTopic.ADMIN_NOTICE -> R.string.push_topic_admin_notice
@@ -23,6 +24,7 @@ object PushText {
     fun topicDescription(topic: String): Int = when (topic) {
         PushTopic.SECURITY -> R.string.push_topic_security_desc
         PushTopic.DEVICES -> R.string.push_topic_devices_desc
+        PushTopic.ALARM -> R.string.push_topic_alarm_desc
         PushTopic.SERVICES -> R.string.push_topic_services_desc
         PushTopic.SYSTEM -> R.string.push_topic_system_desc
         PushTopic.ADMIN_NOTICE -> R.string.push_topic_admin_notice_desc
@@ -44,6 +46,10 @@ object PushText {
         PushChannels.KEY_INFO -> R.string.push_channel_info
         PushChannels.KEY_SILENT -> R.string.push_channel_silent
         PushChannels.KEY_CONNECTION -> R.string.push_channel_connection
+        PushChannels.KEY_ALARM -> R.string.push_channel_alarm
+        PushChannels.KEY_ALARM_STD -> R.string.push_channel_alarm_std
+        // the topic's own channel carries the alarm „mittel“
+        PushTopic.ALARM -> R.string.push_channel_alarm_topic
         else -> topicLabel(key)
     }
 

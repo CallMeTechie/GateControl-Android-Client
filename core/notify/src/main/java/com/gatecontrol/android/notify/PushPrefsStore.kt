@@ -58,6 +58,11 @@ data class PushSettings(
     val mutedTopics: Set<String> = emptySet(),
     /** Topic → epoch ms until which it is muted locally ("1 h stumm"). */
     val localMutes: Map<String, Long> = emptyMap(),
+    /**
+     * Hausalarm „hoch“ breaks through „Nicht stören“ (channel `push_alarm`); off: `push_alarm_std`.
+     * On by default (decided with the feature); only on this device, never sent to the server.
+     */
+    val alarmBypass: Boolean = true,
 ) {
     fun isLocallyMuted(topic: String, now: Long): Boolean = (localMutes[topic] ?: 0L) > now
 }
@@ -85,6 +90,7 @@ class PushPrefsStore @Inject constructor(private val dataStore: DataStore<Prefer
         val SERVER = stringPreferencesKey("push_server")
         val QUIET = stringPreferencesKey("push_quiet")
         val START_HINT_DISMISSED = booleanPreferencesKey("push_start_hint_dismissed")
+        val ALARM_BYPASS = booleanPreferencesKey("push_alarm_bypass")
         const val QUIET_NONE = "none"
 
         const val MAX_PENDING_ACKS = 1000
@@ -101,6 +107,7 @@ class PushPrefsStore @Inject constructor(private val dataStore: DataStore<Prefer
             everEnabled = p[EVER_ENABLED] ?: false,
             mutedTopics = p[MUTED_TOPICS].orEmpty(),
             localMutes = parseMutes(p[LOCAL_MUTES]),
+            alarmBypass = p[ALARM_BYPASS] ?: true,
         )
     }.distinctUntilChanged()
 
@@ -145,6 +152,11 @@ class PushPrefsStore @Inject constructor(private val dataStore: DataStore<Prefer
             val cur = it[MUTED_TOPICS].orEmpty()
             it[MUTED_TOPICS] = if (muted) cur + topic else cur - topic
         }
+    }
+
+    /** „„Nicht stören“ durchbrechen“ of the Hausalarm. */
+    suspend fun setAlarmBypass(enabled: Boolean) {
+        dataStore.edit { it[ALARM_BYPASS] = enabled }
     }
 
     /** Local "1 h stumm": no banner/sound for [topic] until [untilMs]; expired entries are dropped. */
