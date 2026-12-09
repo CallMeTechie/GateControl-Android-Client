@@ -314,6 +314,10 @@ class ManifestSecurityTest {
         assertTrue("android.permission.POST_NOTIFICATIONS" in permissions)
         assertTrue("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" in permissions)
         assertTrue("android.permission.FOREGROUND_SERVICE_SPECIAL_USE" in permissions)
+        // Hausalarm: the channel's break-through of „Nicht stören“ needs the access; never a full-screen intent
+        // (Android 14+ / Google Play: alarm clocks and calls only)
+        assertTrue("android.permission.ACCESS_NOTIFICATION_POLICY" in permissions)
+        assertFalse("android.permission.USE_FULL_SCREEN_INTENT" in permissions)
     }
 
     @Test

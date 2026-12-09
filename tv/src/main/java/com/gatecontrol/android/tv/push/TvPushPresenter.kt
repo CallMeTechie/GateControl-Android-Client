@@ -172,6 +172,9 @@ class TvPushPresenter @Inject constructor(
         PushTopic.SERVICES -> context.getString(R.string.tv_channel_services)
         PushTopic.SYSTEM -> context.getString(R.string.tv_channel_system)
         PushTopic.ADMIN_NOTICE -> context.getString(R.string.tv_channel_admin)
+        PushChannels.KEY_ALARM -> context.getString(R.string.tv_channel_alarm)
+        PushChannels.KEY_ALARM_STD -> context.getString(R.string.tv_channel_alarm_std)
+        PushTopic.ALARM -> context.getString(R.string.tv_channel_alarm_topic)
         else -> spec.label?.takeIf { it.isNotBlank() }?.take(40) ?: context.getString(R.string.tv_channel_other)
     }
 

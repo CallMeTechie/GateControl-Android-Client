@@ -11,9 +11,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -77,6 +80,7 @@ class PushNotifier @Inject constructor(
         /** A successful notification quick action's result stays this long. */
         private const val RESULT_TIMEOUT_MS = 10 * 60_000L
         private const val EXTRA_MESSAGE_ID = "com.gatecontrol.android.push.extra.MESSAGE_ID"
+        private val ALARM_VIBRATION = longArrayOf(0, 600, 300, 600, 300, 600)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
@@ -124,6 +128,23 @@ class PushNotifier @Inject constructor(
                     enableVibration(false)
                 }
                 if (spec.id == PushChannels.CONNECTION || spec.id == PushChannels.SILENT) setShowBadge(false)
+                if (spec.alarm) {
+                    // Hausalarm „hoch“: the alarm sound, on the lock screen in full (it names no addresses).
+                    val tone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: Settings.System.DEFAULT_NOTIFICATION_URI
+                    setSound(
+                        tone,
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build(),
+                    )
+                    enableVibration(true)
+                    vibrationPattern = ALARM_VIBRATION
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                }
+                // Honoured by Android only while GateControl has access to „Nicht stören“ (and the person did not
+                // change the channel by hand): then an existing channel is updated, too.
+                if (spec.bypassDnd) setBypassDnd(true)
             }
             nm.createNotificationChannel(channel)
         }
@@ -136,7 +157,13 @@ class PushNotifier @Inject constructor(
     override suspend fun ensureTopicChannels(topics: List<PushTopic>) {
         val ctx = localized()
         // Chat messages have their own channel "Chats" (ChatNotifier), not one per topic.
-        createChannels(ctx, PushChannels.fixed() + PushChannels.forTopics(topics.filter { it.isPlugin && it.id != com.gatecontrol.android.chat.MESSENGER_TOPIC }))
+        // The Hausalarm brings its alarm channels (only on servers that offer the topic).
+        createChannels(
+            ctx,
+            PushChannels.fixed() + PushChannels.forTopics(
+                topics.filter { (it.isPlugin || it.id == PushTopic.ALARM) && it.id != com.gatecontrol.android.chat.MESSENGER_TOPIC },
+            ),
+        )
     }
 
     /** Chat pushes (core 1.177+): one MessagingStyle notification per conversation. */
@@ -169,12 +196,15 @@ class PushNotifier @Inject constructor(
         val twin = runCatching { notizenReminders.get().onPush(message) }.getOrDefault(com.gatecontrol.android.notizen.ReminderGuard.Push.SHOW)
         if (twin == com.gatecontrol.android.notizen.ReminderGuard.Push.HIDE) return
         val ctx = localized()
-        if (nm.getNotificationChannel(channel.id) == null) createChannels(ctx, listOf(channel))
+        // The alarm channel is set up again before each alarm: access to „Nicht stören“ granted since then
+        // turns its break-through on.
+        if (nm.getNotificationChannel(channel.id) == null || channel.bypassDnd) createChannels(ctx, listOf(channel))
 
         val builder = baseBuilder(ctx, message, channel.id)
             .setOnlyAlertOnce(message.priorityLevel != PushPriority.CRITICAL)
             .setSilent(quiet || message.silent || twin == com.gatecontrol.android.notizen.ReminderGuard.Push.REPLACE)
             .setDeleteIntent(receiverIntent(PushActionReceiver.ACTION_DISMISSED, message, null, slot = 1))
+        if (message.topic == PushTopic.ALARM) applyAlarm(builder, message, channel, notificationId)
         addButtons(ctx, builder, message, notificationId)
 
         // Picture (core 1.169+, e.g. the doorbell snapshot): a short wait, else
@@ -192,6 +222,22 @@ class PushNotifier @Inject constructor(
                 post(notificationId, builder.build())
             }
         }
+    }
+
+    /**
+     * Hausalarm: an update of the shown alarm (same message id, new seq) replaces it without a second sound; a new
+     * alarm under the same collapse key (e.g. „mittel“ → „hoch“) sounds again. The alarm „hoch“ is of category
+     * alarm and shown in full on the lock screen — no full-screen intent (Android 14+ reserves it for alarm clocks
+     * and calls).
+     */
+    private fun applyAlarm(builder: NotificationCompat.Builder, message: PushMessage, channel: ChannelSpec, notificationId: Int) {
+        builder.setOnlyAlertOnce(isShowing(notificationId, message.id))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        when (channel.id) {
+            PushChannels.ALARM -> builder.setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX)
+            PushChannels.ALARM_STD -> builder.setPriority(NotificationCompat.PRIORITY_HIGH)
+        }
+        if (channel.id in PushChannels.ALARM_CHANNELS) builder.setColor(0xFFFF8080.toInt())
     }
 
     /** Title, topic, time, text and the tap of a message notification. */

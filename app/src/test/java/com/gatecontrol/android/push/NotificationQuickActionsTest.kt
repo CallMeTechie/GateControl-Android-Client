@@ -33,6 +33,18 @@ class NotificationQuickActionsTest {
     }
 
     @Test
+    fun `the server's own Gesehen (ack, Hausalarm) takes the place of the app's`() {
+        val details = PushAction("details", "Details", PushActionType.OPEN_APP_ROUTE, target = "gateways")
+        val portal = PushAction("portal", "Im Portal öffnen", PushActionType.OPEN_PORTAL, target = "/gateways#gw/12/wlan")
+        val ack = PushAction("ack", "Gesehen", PushActionType.ACK)
+        val plan = NotificationQuickActions.plan(listOf(details, portal, ack), seen)
+        assertEquals(listOf("details", "ack", "portal"), plan.map { it.action.id })
+        assertEquals(listOf(ButtonKind.OPEN, ButtonKind.BACKGROUND, ButtonKind.OPEN), plan.map { it.kind })
+        // ack sent first: still after the first other button, never twice
+        assertEquals(listOf("details", "ack"), NotificationQuickActions.plan(listOf(ack, details), seen).map { it.action.id })
+    }
+
+    @Test
     fun `quick action without auth runs without unlock, background and open buttons never need it`() {
         val plan = NotificationQuickActions.plan(listOf(relock, view, mute), seen)
         assertEquals(3, plan.size)

@@ -152,7 +152,13 @@ data class PushTopic(
         const val SERVICES = "services"
         const val SYSTEM = "system"
         const val ADMIN_NOTICE = "admin_notice"
-        val CORE = listOf(SECURITY, DEVICES, SERVICES, SYSTEM, ADMIN_NOTICE)
+
+        /**
+         * „Hausalarm“ (WLAN-Wächter, core `docs/feature-wlan-guard.md`): a WLAN attack or cameras gone. Not only
+         * for admins; the alarm „hoch“ has its own channel that may break through „Nicht stören“.
+         */
+        const val ALARM = "alarm"
+        val CORE = listOf(SECURITY, DEVICES, ALARM, SERVICES, SYSTEM, ADMIN_NOTICE)
     }
 }
 

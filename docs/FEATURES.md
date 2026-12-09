@@ -2162,6 +2162,37 @@ Zusätzlich werden Peer-Ablaufwarnungen angezeigt, wenn der WireGuard-Peer in we
   Android vorher nach Fingerabdruck/PIN. Das Ergebnis erscheint in der
   Mitteilung; abgelaufene Mitteilungen lösen nichts mehr aus.
 
+### Hausalarm (WLAN-Wächter)
+
+Thema `alarm` des Servers (Vertrag `docs/feature-wlan-guard.md` im
+Server-Repo). Die Kanäle entstehen erst, wenn der Server das Thema anbietet.
+
+| Lage | Kanal | Verhalten |
+|---|---|---|
+| Alarm „hoch“ (`data.wlan.level: high`) | `push_alarm` | Alarm-Ton (`USAGE_ALARM`), Kategorie Alarm, vollständig auf dem Sperrbildschirm, durchbricht „Nicht stören“ |
+| dito, Schalter „„Nicht stören“ durchbrechen“ aus | `push_alarm_std` | Ton und Banner, ohne Durchbruch |
+| Alarm „mittel“ | `push_topic_alarm` | hohe Wichtigkeit mit Ton, ohne Durchbruch |
+| Entwarnung (`clear`, lautlos) | `push_info_quiet` | ersetzt den Alarm lautlos (gleicher `collapse_key`), bleibt auf dem Sperrbildschirm |
+
+- **„Nicht stören“:** Der Kanal `push_alarm` setzt `setBypassDnd(true)`.
+  Android übernimmt das nur, solange GateControl Zugriff auf „Nicht stören“
+  hat (`ACCESS_NOTIFICATION_POLICY`, in den Android-Einstellungen erteilt);
+  die App legt den Kanal vor jedem Alarm neu an, damit ein später erteilter
+  Zugriff greift. Die App ändert den „Nicht stören“-Modus nie selbst. Ohne
+  Zugriff zeigt Einstellungen › Benachrichtigungen › Alarm einen Hinweis mit
+  „Zugriff erlauben“. Kein Vollbild-Intent (`USE_FULL_SCREEN_INTENT` ist ab
+  Android 14 und bei Google Play Weckern und Telefonie vorbehalten).
+- **Aktualisierung:** gleiche Mitteilungs-`id` mit neuer `seq` ersetzt den
+  Alarm ohne neuen Ton; „mittel“ → „hoch“ zieht der Server die alte zurück
+  (`revoke`), die neue klingelt. „1 h stumm“ eines „mittel“ macht einen
+  Alarm „hoch“ nie stumm.
+- **Gesehen:** der Knopf `ack` des Servers ersetzt das „Gesehen“ der App und
+  markiert den Vorfall (`push/ack` mit `action: ack`).
+- **Detailansicht:** Stufe, Gateway, Funkdaten (Kanal, Frames, Signalstärke,
+  „vermutlich gefälscht“), Geräte weg, Ursache, Beginn/Ende/Dauer und die
+  überwachten Geräte (weg/zurück/da) aus `data.wlan`; andere Mitteilungen
+  zeigen ihre `facts` als Liste.
+
 ---
 
 ## Sicherheitsmerkmale

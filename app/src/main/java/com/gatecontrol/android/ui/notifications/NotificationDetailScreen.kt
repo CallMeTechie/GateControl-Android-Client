@@ -14,6 +14,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import com.gatecontrol.android.notify.model.PushAction
+import com.gatecontrol.android.notify.PushEventParser
+import com.gatecontrol.android.notify.WlanAlarmParser
+import com.gatecontrol.android.notify.model.WlanAlarm
+import com.gatecontrol.android.ui.components.GcBanner
 import com.gatecontrol.android.push.NotificationQuickActions
 import com.gatecontrol.android.push.NotifyMediaLoader
 import com.gatecontrol.android.ui.components.DeviceAuthResult
@@ -185,6 +189,15 @@ private fun DetailContent(message: PushMessage, ui: NotificationDetailUiState, v
         else -> dateOf(day)
     }
     val whenText = listOf(dayText, timeOf(message, zone)).filter { it.isNotEmpty() }.joinToString(", ")
+    // Hausalarm (`data.wlan`) and the facts of any message (`data.facts`): listed on their own below the text.
+    val wlan = remember(message.topic, message.dataJson) { WlanAlarmParser.of(message) }
+    val facts = remember(message.dataJson) { WlanAlarmParser.facts(message.dataJson) }
+    val body = remember(message.body, message.dataJson, facts) {
+        if (facts.isEmpty()) message.body else PushEventParser.withoutFacts(message.body, message.dataJson)
+    }
+    val now = rememberNow(wlan?.active == true)
+    // „von Gateway Zuhause“ instead of the server for a Hausalarm
+    val from = wlan?.gateway ?: ui.host
 
     Column(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
@@ -195,19 +208,27 @@ private fun DetailContent(message: PushMessage, ui: NotificationDetailUiState, v
                 Icon(if (priority == PushPriority.CRITICAL) GcIcons.Alert else topicIcon(message.topic), contentDescription = null, tint = fg, modifier = Modifier.size(26.dp))
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                GcChip(
-                    text = stringResource(PushText.priorityLabel(priority)) + " · " + topic,
-                    tone = when (priority) {
-                        PushPriority.CRITICAL -> GcTone.Error
-                        PushPriority.HIGH -> GcTone.Warn
-                        PushPriority.INFO -> GcTone.Neutral
-                        PushPriority.NORMAL -> if (message.topic.startsWith("plugin:")) GcTone.Info else GcTone.Ok
-                    },
-                    small = true,
-                )
+                if (wlan != null) {
+                    // Hausalarm: its level („Alarm hoch“) and whether it is still running
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GcChip(text = stringResource(wlanLevelLabel(wlan.level)) + " · " + topic, tone = wlanLevelTone(wlan.level), small = true)
+                        wlanStateChip(wlan, now)?.let { (text, tone) -> GcChip(text = text, tone = tone, small = true) }
+                    }
+                } else {
+                    GcChip(
+                        text = stringResource(PushText.priorityLabel(priority)) + " · " + topic,
+                        tone = when (priority) {
+                            PushPriority.CRITICAL -> GcTone.Error
+                            PushPriority.HIGH -> GcTone.Warn
+                            PushPriority.INFO -> GcTone.Neutral
+                            PushPriority.NORMAL -> if (message.topic.startsWith("plugin:")) GcTone.Info else GcTone.Ok
+                        },
+                        small = true,
+                    )
+                }
                 Text(message.title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
                 Text(
-                    if (ui.host.isNotEmpty()) stringResource(R.string.push_detail_from, whenText, ui.host) else whenText,
+                    if (from.isNotEmpty()) stringResource(R.string.push_detail_from, whenText, from) else whenText,
                     style = MaterialTheme.typography.bodySmall,
                     color = extra.muted,
                 )
@@ -223,27 +244,16 @@ private fun DetailContent(message: PushMessage, ui: NotificationDetailUiState, v
             )
         }
 
-        if (message.body.isNotBlank()) {
-            Text(message.body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        if (body.isNotBlank()) {
+            Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         }
 
-        val actions = message.actions
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            actions.forEachIndexed { i, action ->
-                val busy = ui.busyAction == action.id
-                if (i == 0) {
-                    GcPrimaryButton(text = action.label, onClick = { onAction(action) }, loading = busy)
-                } else {
-                    GcOutlineButton(text = action.label, onClick = { onAction(action) }, loading = busy)
-                }
-            }
-            if (actions.none { it.type == PushActionType.MUTE_1H }) {
-                GcOutlineButton(
-                    text = stringResource(R.string.push_detail_mute),
-                    onClick = viewModel::muteTopic,
-                    loading = ui.busyAction == PushActionType.MUTE_1H,
-                )
-            }
+        if (wlan != null) {
+            WlanAlarmSections(wlan)
+            WlanAlarmActions(wlan, message, ui, onAction, onMute = viewModel::muteTopic)
+        } else {
+            if (facts.isNotEmpty()) FactsCard(facts)
+            MessageActions(message, ui, onAction, onMute = viewModel::muteTopic)
         }
 
         val footer = buildList {
@@ -251,10 +261,73 @@ private fun DetailContent(message: PushMessage, ui: NotificationDetailUiState, v
                 val at = java.time.Instant.ofEpochMilli(message.receivedAt).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
                 add(stringResource(if (message.via == "tunnel") R.string.push_detail_delivered_tunnel else R.string.push_detail_delivered_direct, at))
             }
-            if (message.collapseKey != null && priority >= PushPriority.HIGH) add(stringResource(R.string.push_detail_collapse_hint))
+            // A Hausalarm says it only while it runs (the all-clear follows); others whenever a collapse key may replace them.
+            val allClearFollows = if (wlan != null) wlan.active && wlan.level != WlanAlarm.Level.CLEAR else message.collapseKey != null && priority >= PushPriority.HIGH
+            if (allClearFollows) add(stringResource(R.string.push_detail_collapse_hint))
         }
         if (footer.isNotEmpty()) {
             Text(footer.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = extra.faint, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** The server's buttons (the first one prominent) and „1 Stunde stumm schalten“ when the message has no mute. */
+@Composable
+private fun MessageActions(message: PushMessage, ui: NotificationDetailUiState, onAction: (PushAction) -> Unit, onMute: () -> Unit) {
+    val actions = message.actions
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        actions.forEachIndexed { i, action ->
+            val busy = ui.busyAction == action.id
+            if (i == 0) {
+                GcPrimaryButton(text = action.label, onClick = { onAction(action) }, loading = busy)
+            } else {
+                GcOutlineButton(text = action.label, onClick = { onAction(action) }, loading = busy)
+            }
+        }
+        if (actions.none { it.type == PushActionType.MUTE_1H }) {
+            GcOutlineButton(
+                text = stringResource(R.string.push_detail_mute),
+                onClick = onMute,
+                loading = ui.busyAction == PushActionType.MUTE_1H,
+            )
+        }
+    }
+}
+
+/**
+ * A Hausalarm's buttons as in the mockup: the hint to check the cameras while an attack runs, then „Im Portal
+ * öffnen“ and „Gesehen“ (ack: marks the incident) side by side. „Details“ (route `gateways`) leads here and is
+ * left out; „1 h stumm“ only where the server offers it (never for the alarm „hoch“).
+ */
+@Composable
+private fun WlanAlarmActions(alarm: WlanAlarm, message: PushMessage, ui: NotificationDetailUiState, onAction: (PushAction) -> Unit, onMute: () -> Unit) {
+    val shown = message.actions.filter { !(it.type == PushActionType.OPEN_APP_ROUTE && it.target == "gateways") }
+    val portal = shown.firstOrNull { it.type == PushActionType.OPEN_PORTAL }
+    val ack = shown.firstOrNull { it.type == PushActionType.ACK }
+    val others = shown.filter { it !== portal && it !== ack }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val attack = alarm.kind == WlanAlarm.Kind.ATTACK || alarm.kind == WlanAlarm.Kind.DEAUTH
+        if (attack && alarm.active && alarm.level != WlanAlarm.Level.CLEAR) {
+            GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) {
+                Text(
+                    stringResource(R.string.push_wlan_check_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        if (portal != null || ack != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                portal?.let { GcOutlineButton(text = it.label, onClick = { onAction(it) }, loading = ui.busyAction == it.id, modifier = Modifier.weight(1f)) }
+                ack?.let { GcPrimaryButton(text = it.label, onClick = { onAction(it) }, loading = ui.busyAction == it.id, modifier = Modifier.weight(1f)) }
+            }
+        }
+        others.forEach { action ->
+            GcOutlineButton(text = action.label, onClick = { onAction(action) }, loading = ui.busyAction == action.id)
+        }
+        if (alarm.level == WlanAlarm.Level.MEDIUM && shown.none { it.type == PushActionType.MUTE_1H }) {
+            GcOutlineButton(text = stringResource(R.string.push_detail_mute), onClick = onMute, loading = ui.busyAction == PushActionType.MUTE_1H)
         }
     }
 }
