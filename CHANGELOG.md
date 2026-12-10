@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.177.0] - 2026-12-10
+
+### Features
+- Hausalarm (WLAN-Wächter) mit Alarm-Kanal, Detailansicht und Einstellung (#344)
+
+---
+
 ## [1.176.0] - 2026-12-06
 
 ### Features
