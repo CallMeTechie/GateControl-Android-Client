@@ -36,6 +36,13 @@ class DriveVaultNames internal constructor(private val file: File, private val c
         write(m)
     }
 
+    /** The vault [vaultId] is gone (deleted): its name goes. */
+    @Synchronized
+    fun remove(vaultId: String) {
+        val m = all()
+        if (m.remove(vaultId) != null) write(m)
+    }
+
     /** Only these vaults are still there (the others go). */
     @Synchronized
     fun keep(vaultIds: Set<String>) {

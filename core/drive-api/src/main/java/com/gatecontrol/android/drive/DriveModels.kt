@@ -162,6 +162,11 @@ data class DMe(
          * `POST|DELETE frame/photos { ids }` (the album „Fotorahmen“ of „Meine Dateien“).
          */
         const val FEATURE_FRAME_PHOTOS = "framePhotos"
+        /**
+         * Drive 1.35: "Tresor löschen" — `GET vaults/<id>/summary`, `POST vaults/<id>/challenge`, `POST vaults/<id>/delete`:
+         * a vault goes at once and for good (no trash, no undo).
+         */
+        const val FEATURE_VAULT_DELETE = "vaultDelete"
     }
 }
 
@@ -687,7 +692,54 @@ data class DVaultRecovery(val recoveryPub: String?, val keyVersion: Int?, val ke
 /** `POST vaults` → the new vault and its folder. */
 data class DVaultCreated(val vault: DVault, val node: DNode?)
 
-/** Live event `vault { vault, event: request | approved | rotated, device?, keyVersion? }`. */
+/**
+ * Drive 1.35 (`vaultDelete`): a folder of "Nur auf diesem Gerät" that keeps a vault from being deleted (its content is on
+ * that device only) — `summary.local` and the `409 local_only { folders }` of the delete.
+ */
+data class DVaultBlocking(
+    val nodeId: Long,
+    val parentId: Long?,
+    val nameCipher: String?,
+    val keyVersion: Int?,
+    val deviceId: String?,
+    val deviceName: String?,
+    val platform: String?,
+    val state: String,
+)
+
+/**
+ * `GET vaults/<id>/summary` (Drive 1.35): what deleting the vault takes along and whom it touches. [ways] what the
+ * person may use (`device` = an approved device of the person, which need not be this one; `recovery`; `manage`).
+ */
+data class DVaultSummary(
+    val vaultId: String,
+    val nodeId: Long,
+    val areaId: String?,
+    /** `mine` | `family` | `team` | `child`. */
+    val scope: String,
+    val files: Int,
+    val folders: Int,
+    val bytes: Long,
+    /** Persons with an approved device. */
+    val people: Int,
+    val devices: Int,
+    /** No device of the vault is approved any more. */
+    val keyless: Boolean,
+    val canDelete: Boolean,
+    val ways: Set<String>,
+    val local: List<DVaultBlocking>,
+) {
+    companion object {
+        const val WAY_DEVICE = "device"
+        const val WAY_RECOVERY = "recovery"
+        const val WAY_MANAGE = "manage"
+    }
+}
+
+/** `POST vaults/<id>/delete` → what went (`via`: `device` | `recovery` | `manage`). */
+data class DVaultDeleted(val vaultId: String, val nodeId: Long?, val files: Int, val folders: Int, val bytes: Long, val via: String?)
+
+/** Live event `vault { vault, event: request | approved | rotated | deleted, device?, keyVersion? }`. */
 data class DVaultEvent(val vault: String, val event: String, val device: String?, val keyVersion: Int?)
 
 // ─── Drive 1.12: several items at once (features `bulk`, `zip`, `multiLink`) ─

@@ -161,6 +161,8 @@ class DriveVaultViewModel @Inject constructor(
     private val localEdit: com.gatecontrol.android.drive.vault.DriveVaultLocalEdit,
     /** "Sicherung exportieren" / "importieren" (`.gctresor`, the recovery key opens it). */
     val localBackup: com.gatecontrol.android.drive.vault.DriveVaultLocalBackup,
+    /** "Tresor löschen" (Drive 1.35): a vault deleted here or elsewhere closes its pages. */
+    private val vaultDelete: com.gatecontrol.android.drive.vault.DriveVaultDelete,
 ) : ViewModel() {
 
     val vaultId: String = savedStateHandle.get<String>("vault").orEmpty()
@@ -288,7 +290,36 @@ class DriveVaultViewModel @Inject constructor(
             }
         }
         viewModelScope.launch { live.changed.collect { if (_ui.value is Ui.Ready) refresh(quiet = true) } }
+        // Drive 1.35: the vault was deleted (here, by another device or person): what it showed goes, the page closes
+        viewModelScope.launch {
+            vaultDelete.gone.collect { id ->
+                if (id != vaultId) return@collect
+                job?.cancel()
+                closeViewer()
+                _requests.value = null
+                _move.value = null
+                _localAsk.value = null
+                _localTrash.value = null
+                bulk.clear()
+                bulk.closeTarget()
+                _conflict.value?.let { resolve(it, null) }
+                _gone.value = if (vaultDelete.deletedHere(id)) Gone.HERE else Gone.ELSEWHERE
+            }
+        }
     }
+
+    /** The folder this page shows (the vault's own folder: its node id). */
+    fun currentFolderId(): Long = (_ui.value as? Ui.Ready)?.folder?.node?.id ?: folderId
+
+    /** How the vault went (Drive 1.35): deleted here (its question says so) or elsewhere (the page says so as it closes). */
+    enum class Gone { HERE, ELSEWHERE }
+
+    private val _gone = MutableStateFlow<Gone?>(null)
+    /** The vault is gone: the page closes (null: still there). */
+    val gone: StateFlow<Gone?> = _gone.asStateFlow()
+
+    /** "Tresor löschen …" is offered (Drive can, feature `vaultDelete`). */
+    val canDelete: StateFlow<Boolean> = live.me.map { it?.has(DMe.FEATURE_VAULT_DELETE) == true }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun clearMessage() { _message.value = null }
 
@@ -1174,8 +1205,25 @@ class DriveVaultViewModel @Inject constructor(
 /** A folder of a vault (its own page; a folder inside opens as the next page). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DriveVaultScreen(onBack: () -> Unit, onFolder: (vaultId: String, folderId: Long) -> Unit, viewModel: DriveVaultViewModel = hiltViewModel()) {
+fun DriveVaultScreen(
+    onBack: () -> Unit,
+    onFolder: (vaultId: String, folderId: Long) -> Unit,
+    viewModel: DriveVaultViewModel = hiltViewModel(),
+    /** The vault is gone (Drive 1.35, deleted): every page of it closes. */
+    onGone: () -> Unit = onBack,
+    deleteViewModel: DriveVaultDeleteViewModel = hiltViewModel(),
+) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val gone by viewModel.gone.collectAsStateWithLifecycle()
+    val canDelete by viewModel.canDelete.collectAsStateWithLifecycle()
+    val goneContext = LocalContext.current
+    LaunchedEffect(gone) {
+        val g = gone ?: return@LaunchedEffect
+        // deleted here: the question's own message names it; deleted elsewhere: said as the page closes
+        if (g == DriveVaultViewModel.Gone.ELSEWHERE) Toast.makeText(goneContext, R.string.drive_vault_deleted_elsewhere, Toast.LENGTH_LONG).show()
+        onGone()
+    }
+    VaultDeleteHost(deleteViewModel, onFolders = { v, f -> if (f != viewModel.currentFolderId()) onFolder(v, f) })
     val message by viewModel.message.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val upload by viewModel.upload.collectAsStateWithLifecycle()
@@ -1340,6 +1388,17 @@ fun DriveVaultScreen(onBack: () -> Unit, onFolder: (vaultId: String, folderId: L
                                             onClick = { keysOpen = false; confirmRecovery = true },
                                             enabled = !busy,
                                         )
+                                        // Drive 1.35: "Tresor löschen …" — at once and for good (below a line, in red)
+                                        if (canDelete && !ready.offline) {
+                                            androidx.compose.material3.HorizontalDivider()
+                                            val deleteWord = stringResource(R.string.drive_vault_delete_word)
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.drive_vault_delete), color = MaterialTheme.colorScheme.error) },
+                                                leadingIcon = { Icon(GcIcons.Trash, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                                onClick = { keysOpen = false; viewModel.touch(); deleteViewModel.start(ready.vault, deleteWord) },
+                                                enabled = !busy,
+                                            )
+                                        }
                                     }
                                 }
                             }

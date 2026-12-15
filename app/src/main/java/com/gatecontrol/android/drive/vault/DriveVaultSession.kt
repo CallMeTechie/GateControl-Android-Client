@@ -477,6 +477,30 @@ class DriveVaultSession @Inject constructor(
 
     private fun isLocal(node: DNode) = node.keyVersion == DriveVaultCrypto.LOCAL_KEY_VERSION
 
+    // ─── a vault deleted (Drive 1.35) ───────────────────────────────
+
+    /**
+     * The vault [vaultId] is gone: its keys in memory are overwritten and forgotten, its remembered name and the
+     * decrypted names go. What this phone kept of it otherwise (offline copies, folders kept here) goes in
+     * [DriveVaultDelete.forget].
+     */
+    fun forget(vaultId: String) {
+        keys.remove(vaultId)?.values?.forEach { it.fill(0) }
+        current.remove(vaultId)
+        synchronized(names) { names.clear() }
+        vaultNames.remove(vaultId)
+    }
+
+    /**
+     * The name of a vault from its folder's [cipher] (a push names it so): decrypted with the keys in memory, else the
+     * one this phone remembers; null when neither is there.
+     */
+    fun nameFromCipher(vaultId: String, cipher: String?): String? =
+        cipher?.let { nameOfCipher(vaultId, it) } ?: vaultNames.get(vaultId)
+
+    /** The name of [cipher] in the vault [vaultId] with the keys in memory (null: locked or not readable). */
+    fun nameOfCipherOrNull(vaultId: String, cipher: String?): String? = cipher?.let { nameOfCipher(vaultId, it) }
+
     // ─── names ──────────────────────────────────────────────────────
 
     /** The name of a vault node, decrypted with the keys in memory; null when they are not there. */

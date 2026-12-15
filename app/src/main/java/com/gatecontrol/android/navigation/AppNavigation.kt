@@ -2242,7 +2242,19 @@ private fun NavGraphBuilder.driveRoutes(
             navArgument(Screen.DriveVault.ARG_REQUESTS) { type = NavType.StringType; nullable = true; defaultValue = null },
         ),
     ) {
-        GcContentWidth { com.gatecontrol.android.ui.drive.DriveVaultScreen(onBack = back, onFolder = vault) }
+        GcContentWidth {
+            com.gatecontrol.android.ui.drive.DriveVaultScreen(
+                onBack = back,
+                onFolder = vault,
+                // Drive 1.35: the vault was deleted — every page of it closes (its folders opened one above the other)
+                onGone = {
+                    var n = 0
+                    while (n++ < 64 && navController.currentBackStackEntry?.destination?.route == Screen.DriveVault.route && navController.popBackStack()) Unit
+                    // the first page of the app (opened from a notification): to the tab instead
+                    if (navController.currentBackStackEntry?.destination?.route == Screen.DriveVault.route) back()
+                },
+            )
+        }
     }
     composable(Screen.DriveTrash.route) {
         GcContentWidth { com.gatecontrol.android.ui.drive.DriveTrashScreen(onBack = back) }

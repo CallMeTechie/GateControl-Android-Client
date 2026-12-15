@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Drive-Tresore: „Tresor löschen“ (Drive 1.35) – sofort und unwiderruflich, ohne Papierkorb und ohne Rückgängig. -->
+<resources>
+    <string name="drive_vault_actions">Tresor-Aktionen</string>
+    <string name="drive_vault_actions_export_desc">Ordner, die nur auf diesem Handy liegen</string>
+    <string name="drive_vault_delete">Tresor löschen …</string>
+    <string name="drive_vault_delete_hint">Sofort und unwiderruflich</string>
+    <string name="drive_vault_delete_title">„%1$s“ löschen?</string>
+    <string name="drive_vault_delete_title_locked">Tresor löschen?</string>
+    <string name="drive_vault_delete_loading">Wird geprüft …</string>
+    <plurals name="drive_vault_delete_files">
+        <item quantity="one">1 Datei</item>
+        <item quantity="other">%1$d Dateien</item>
+    </plurals>
+    <plurals name="drive_vault_delete_people">
+        <item quantity="one">1 Person mit freigegebenem Gerät</item>
+        <item quantity="other">%1$d Personen mit freigegebenem Gerät</item>
+    </plurals>
+    <string name="drive_vault_delete_private">Privat · nur deine Geräte haben den Schlüssel</string>
+    <string name="drive_vault_delete_keyless">Kein Gerät ist mehr freigegeben</string>
+    <string name="drive_vault_delete_text">Der Tresor wird sofort und unwiderruflich gelöscht – mit allem Inhalt, allen Versionen, allen Schlüsseln, den freigegebenen Geräten und dem Wiederherstellungszugang. Danach kann niemand den Inhalt wieder öffnen, auch kein Administrator und auch nicht mit dem Wiederherstellungsschlüssel. Es gibt keinen Papierkorb und kein Rückgängig.</string>
+    <string name="drive_vault_delete_text_shared">Der Tresor wird für alle sofort und unwiderruflich gelöscht – mit allem Inhalt, allen Versionen, allen Schlüsseln und den freigegebenen Geräten. Die anderen Personen bekommen eine Mitteilung „Tresor wurde gelöscht“. Es gibt keinen Papierkorb und kein Rückgängig.</string>
+    <string name="drive_vault_delete_text_keyless">Für diesen Tresor ist kein Gerät mehr freigegeben, niemand kann ihn mit einem Gerät öffnen. Als Verwalter dieses Bereichs kannst du ihn entfernen. Er wird sofort und unwiderruflich gelöscht – mit allem Inhalt, allen Versionen und dem Wiederherstellungszugang.</string>
+    <string name="drive_vault_delete_offline">Die Offline-Kopien dieses Tresors auf deinen Geräten werden sofort gelöscht.</string>
+    <string name="drive_vault_delete_recovery_text">Dieses Handy ist für den Tresor nicht freigegeben. Mit dem Wiederherstellungsschlüssel kannst du ihn trotzdem löschen.</string>
+    <string name="drive_vault_delete_type_name">Zur Bestätigung den Namen eintippen</string>
+    <string name="drive_vault_delete_type_word">Zur Bestätigung „%1$s“ eintippen</string>
+    <string name="drive_vault_delete_word">LÖSCHEN</string>
+    <string name="drive_vault_delete_go">Endgültig löschen</string>
+    <string name="drive_vault_deleted">„%1$s“ wurde gelöscht.</string>
+    <string name="drive_vault_deleted_plain">Der Tresor wurde gelöscht.</string>
+    <string name="drive_vault_deleted_elsewhere">Dieser Tresor wurde gelöscht.</string>
+    <string name="drive_vault_deleted_push_title">„%1$s“ wurde gelöscht</string>
+    <string name="drive_vault_delete_not_allowed">Du kannst diesen Tresor nicht löschen. Dazu brauchst du das Schreibrecht und ein für ihn freigegebenes Gerät oder seinen Wiederherstellungsschlüssel.</string>
+    <string name="drive_vault_delete_blocked_title">Noch nicht möglich</string>
+    <string name="drive_vault_delete_blocked_text">In diesem Tresor liegen Ordner, die nur auf einem Gerät gespeichert sind. Ihr Inhalt ist nicht auf dem Server, also würde er beim Löschen ohne Rückweg verloren gehen.</string>
+    <string name="drive_vault_delete_blocked_hint">Hole diese Ordner zuerst zurück auf den Server, oder exportiere und lösche sie auf dem jeweiligen Gerät.</string>
+    <string name="drive_vault_delete_blocked_go">Zu den Ordnern</string>
+    <string name="drive_vault_delete_on_device">nur auf %1$s</string>
+    <string name="drive_vault_delete_on_this_device">nur auf diesem Gerät</string>
+    <string name="drive_vault_delete_device_unknown">einem Gerät</string>
+    <string name="drive_vault_delete_folder_locked">Verschlüsselter Ordner</string>
+    <string name="drive_vault_delete_err_device">Dieses Handy ist für den Tresor nicht (mehr) freigegeben.</string>
+    <string name="drive_vault_delete_err_proof">Der Nachweis dieses Handys wurde nicht angenommen. Versuche es bitte noch einmal.</string>
+    <string name="drive_vault_delete_err_recovery">Dieser Wiederherstellungsschlüssel passt nicht zu diesem Tresor.</string>
+    <string name="drive_vault_delete_err_manage">Einen Tresor ohne freigegebenes Gerät kann nur ein Verwalter dieses Bereichs löschen. Mit dem Wiederherstellungsschlüssel geht es trotzdem.</string>
+    <string name="drive_vault_delete_err_forbidden">Du darfst diesen Tresor nicht löschen: Dir fehlt das Schreibrecht, oder der Bereich ist archiviert.</string>
+    <string name="drive_vault_delete_err_gone">Diesen Tresor gibt es nicht mehr.</string>
+    <string name="drive_vault_delete_err_confirm">Die Bestätigung kam nicht an. Versuche es bitte noch einmal.</string>
+    <string name="drive_vault_delete_err_auth">Ohne deine Bestätigung kann dieses Handy den Tresor nicht löschen.</string>
+</resources>

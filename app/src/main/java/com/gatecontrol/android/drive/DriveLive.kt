@@ -35,6 +35,8 @@ import javax.inject.Singleton
 class DriveLive @Inject constructor(
     @ApplicationContext private val context: Context,
     private val api: DriveApi,
+    /** Drive 1.35: a vault deleted (elsewhere) — what this phone holds of it goes at once. */
+    private val vaultDelete: dagger.Lazy<com.gatecontrol.android.drive.vault.DriveVaultDelete>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
 
@@ -51,7 +53,7 @@ class DriveLive @Inject constructor(
     val changed: SharedFlow<DChanged> = _changed.asSharedFlow()
 
     private val _vault = MutableSharedFlow<DVaultEvent>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    /** Drive 1.9 vaults: a device asks, a device was approved, a new key (event `vault`). */
+    /** Drive 1.9 vaults: a device asks, a device was approved, a new key, a vault deleted (Drive 1.35) (event `vault`). */
     val vault: SharedFlow<DVaultEvent> = _vault.asSharedFlow()
 
     private val _ops = MutableSharedFlow<DOp>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -132,7 +134,11 @@ class DriveLive @Inject constructor(
                 _changed.tryEmit(e)
             }
             "guard" -> scope.launch { refresh() }
-            "vault" -> DriveJson.vaultEvent(data)?.let { _vault.tryEmit(it) }
+            "vault" -> DriveJson.vaultEvent(data)?.let { e ->
+                // Drive 1.35: deleted (here or elsewhere) — its offline copies, keys and folders kept here go first
+                if (e.event == com.gatecontrol.android.drive.DrivePush.EVENT_DELETED) scope.launch { runCatching { vaultDelete.get().forget(e.vault) } }
+                _vault.tryEmit(e)
+            }
             "op" -> DriveJson.opEvent(data)?.let { _ops.tryEmit(it) }
         }
     }

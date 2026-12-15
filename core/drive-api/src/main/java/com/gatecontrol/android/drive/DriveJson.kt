@@ -988,6 +988,86 @@ object DriveJson {
         )
     }
 
+    // ─── Drive 1.35: "Tresor löschen" (feature `vaultDelete`) ───────
+
+    private val BLOCKING_STATES = setOf(DVaultLocal.STATE_MOVING, DVaultLocal.STATE_LOCAL, DVaultLocal.STATE_RETURNING)
+    private val DELETE_WAYS = setOf(DVaultSummary.WAY_DEVICE, DVaultSummary.WAY_RECOVERY, DVaultSummary.WAY_MANAGE)
+
+    /** A folder of "Nur auf diesem Gerät" in the way of the delete; null when it is not readable. */
+    fun vaultBlocking(o: JsonObject?): DVaultBlocking? {
+        if (o == null) return null
+        return DVaultBlocking(
+            nodeId = o.long("nodeId") ?: return null,
+            parentId = o.long("parentId"),
+            nameCipher = nameCipher(o.str("nameCipher")),
+            keyVersion = o.int("keyVersion"),
+            deviceId = vaultId(o.str("deviceId")),
+            deviceName = o.str("deviceName")?.trim()?.take(80)?.ifEmpty { null },
+            platform = o.str("platform")?.take(16),
+            state = o.str("state")?.takeIf { it in BLOCKING_STATES } ?: DVaultLocal.STATE_LOCAL,
+        )
+    }
+
+    private fun blockings(a: JsonArray?): List<DVaultBlocking> = a?.mapNotNull { vaultBlocking(it as? JsonObject) }?.take(200).orEmpty()
+
+    /** `GET vaults/<id>/summary` → `{ summary }`. */
+    fun vaultSummary(o: JsonObject): DVaultSummary? {
+        val s = o.obj("summary") ?: return null
+        return DVaultSummary(
+            vaultId = vaultId(s.str("vaultId")) ?: return null,
+            nodeId = s.long("nodeId") ?: return null,
+            areaId = areaId(s.str("areaId")),
+            scope = s.str("scope")?.take(20) ?: "mine",
+            files = s.int("files")?.coerceAtLeast(0) ?: 0,
+            folders = s.int("folders")?.coerceAtLeast(0) ?: 0,
+            bytes = s.long("bytes")?.coerceAtLeast(0) ?: 0,
+            people = s.int("people")?.coerceAtLeast(0) ?: 0,
+            devices = s.int("devices")?.coerceAtLeast(0) ?: 0,
+            keyless = s.bool("keyless") == true,
+            canDelete = s.bool("canDelete") == true,
+            ways = s.arr("ways")?.mapNotNull { e -> runCatching { e.asString }.getOrNull()?.takeIf { it in DELETE_WAYS } }?.toSet().orEmpty(),
+            local = blockings(s.arr("local")),
+        )
+    }
+
+    /** The folders of a `409 local_only { reason: 'vault_delete', folders }`; null for another refusal. */
+    fun vaultDeleteBlocked(body: JsonObject?): List<DVaultBlocking>? {
+        if (body == null || errorCode(body) != "local_only") return null
+        return blockings(body.arr("folders"))
+    }
+
+    /** `POST vaults/<id>/challenge` → the sealed challenge (the same shape as the one of "Nur auf diesem Gerät"). */
+    fun vaultChallenge(o: JsonObject): String? = vaultLocalChallenge(o)
+
+    /** `{ deleted: true, vaultId, nodeId, files, folders, bytes, via }`; null when the answer does not say it went. */
+    fun vaultDeleted(o: JsonObject): DVaultDeleted? {
+        if (o.bool("deleted") != true) return null
+        return DVaultDeleted(
+            vaultId = vaultId(o.str("vaultId")) ?: return null,
+            nodeId = o.long("nodeId"),
+            files = o.int("files")?.coerceAtLeast(0) ?: 0,
+            folders = o.int("folders")?.coerceAtLeast(0) ?: 0,
+            bytes = o.long("bytes")?.coerceAtLeast(0) ?: 0,
+            via = o.str("via")?.takeIf { it in DELETE_WAYS },
+        )
+    }
+
+    /**
+     * The body of the delete: `confirm: 'DELETE'` (the same word in every language — the app asks for the name or
+     * „LÖSCHEN“ itself) and one way: the device's [proof], the recovery key's [recoveryAuth], or neither (a manager of a
+     * vault without an approved device).
+     */
+    fun vaultDeleteBody(deviceId: String? = null, proof: String? = null, recoveryAuth: String? = null) = JsonObject().apply {
+        addProperty("confirm", VAULT_DELETE_CONFIRM)
+        if (deviceId != null && proof != null) {
+            addProperty("deviceId", deviceId)
+            addProperty("proof", proof)
+        }
+        recoveryAuth?.let { addProperty("recoveryAuth", it) }
+    }
+
+    const val VAULT_DELETE_CONFIRM = "DELETE"
+
     /** `reason` of a 409 `conflict` (`changed`, `state`, `purged`, `not_empty`, `count`, `purge_pending`). */
     fun conflictReason(body: JsonObject?): String? = body?.str("reason")?.take(40)
 

@@ -107,6 +107,12 @@ class DriveVaultMoveViewModelTest {
     private val localStore = kotlin.io.path.createTempDirectory("vault-local").toFile().let { d ->
         com.gatecontrol.android.drive.vault.DriveVaultLocalStore(java.io.File(d, "data"), java.io.File(d, "keys"))
     }
+    /** "Tresor löschen" (Drive 1.35): a vault gone here or elsewhere. */
+    private val gone = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val vaultDelete = mockk<com.gatecontrol.android.drive.vault.DriveVaultDelete>(relaxed = true).also {
+        every { it.gone } returns gone
+        every { it.deletedHere(any()) } returns false
+    }
     private val network = mockk<DriveUploadNetwork>().also { every { it.waitsForWifi() } returns false }
 
     /** The phone's side of the originals. */
@@ -143,6 +149,7 @@ class DriveVaultMoveViewModelTest {
             },
             localEdit = mockk(relaxed = true),
             localBackup = mockk(relaxed = true),
+            vaultDelete = vaultDelete,
         )
         models += vm
         // the page loads with a few steps on Dispatchers.IO: wait until it shows the folder
@@ -258,5 +265,25 @@ class DriveVaultMoveViewModelTest {
         assertEquals(DriveVaultMove.Outcome(moved = 1, deleted = 1), vm.moved.value)
         vm.movedShown()
         assertNull(vm.moved.value)
+    }
+
+    @Test
+    fun `a vault deleted elsewhere closes the page, another vault's deletion does not`() = runTest(dispatcher) {
+        val vm = model(Phone(emptyMap()))
+        gone.tryEmit("x".repeat(22))
+        advanceUntilIdle()
+        assertNull(vm.gone.value)
+        gone.tryEmit(vault.id)
+        advanceUntilIdle()
+        assertEquals(DriveVaultViewModel.Gone.ELSEWHERE, vm.gone.value)
+    }
+
+    @Test
+    fun `a vault deleted from this page says so through its question`() = runTest(dispatcher) {
+        every { vaultDelete.deletedHere(vault.id) } returns true
+        val vm = model(Phone(emptyMap()))
+        gone.tryEmit(vault.id)
+        advanceUntilIdle()
+        assertEquals(DriveVaultViewModel.Gone.HERE, vm.gone.value)
     }
 }
