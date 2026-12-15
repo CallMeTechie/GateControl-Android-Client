@@ -69,6 +69,8 @@ class PushNotifier @Inject constructor(
     private val vault: dagger.Lazy<com.gatecontrol.android.vault.VaultRepository>,
     private val driveSettings: dagger.Lazy<com.gatecontrol.android.drive.DriveSettings>,
     private val notizenReminders: dagger.Lazy<com.gatecontrol.android.notizen.NotizenReminderCenter>,
+    private val vaultSession: dagger.Lazy<com.gatecontrol.android.drive.vault.DriveVaultSession>,
+    private val vaultDelete: dagger.Lazy<com.gatecontrol.android.drive.vault.DriveVaultDelete>,
 ) : PushPresenter {
 
     companion object {
@@ -196,32 +198,41 @@ class PushNotifier @Inject constructor(
         val twin = runCatching { notizenReminders.get().onPush(message) }.getOrDefault(com.gatecontrol.android.notizen.ReminderGuard.Push.SHOW)
         if (twin == com.gatecontrol.android.notizen.ReminderGuard.Push.HIDE) return
         val ctx = localized()
+        // Drive 1.35: „Tresor wurde gelöscht“ names the vault when this phone can read its name (shown before it is forgotten)
+        val shown = driveVaultDeletedTitle(ctx, message)
         // The alarm channel is set up again before each alarm: access to „Nicht stören“ granted since then
         // turns its break-through on.
         if (nm.getNotificationChannel(channel.id) == null || channel.bypassDnd) createChannels(ctx, listOf(channel))
 
-        val builder = baseBuilder(ctx, message, channel.id)
-            .setOnlyAlertOnce(message.priorityLevel != PushPriority.CRITICAL)
-            .setSilent(quiet || message.silent || twin == com.gatecontrol.android.notizen.ReminderGuard.Push.REPLACE)
-            .setDeleteIntent(receiverIntent(PushActionReceiver.ACTION_DISMISSED, message, null, slot = 1))
-        if (message.topic == PushTopic.ALARM) applyAlarm(builder, message, channel, notificationId)
-        addButtons(ctx, builder, message, notificationId)
+        val builder = baseBuilder(ctx, shown, channel.id)
+            .setOnlyAlertOnce(shown.priorityLevel != PushPriority.CRITICAL)
+            .setSilent(quiet || shown.silent || twin == com.gatecontrol.android.notizen.ReminderGuard.Push.REPLACE)
+            .setDeleteIntent(receiverIntent(PushActionReceiver.ACTION_DISMISSED, shown, null, slot = 1))
+        if (shown.topic == PushTopic.ALARM) applyAlarm(builder, shown, channel, notificationId)
+        addButtons(ctx, builder, shown, notificationId)
 
         // Picture (core 1.169+, e.g. the doorbell snapshot): a short wait, else
         // posted without and updated quietly once it is there.
-        val url = message.imageUrl
+        val url = shown.imageUrl
         val picture = url?.let { media.peek(it, NotifyMediaLoader.NOTIFICATION_SIDE_PX) ?: withTimeoutOrNull(PICTURE_WAIT_MS) { media.load(it) } }
-        if (picture != null) applyPicture(builder, picture, message)
+        if (picture != null) applyPicture(builder, picture, shown)
         post(notificationId, builder.build())
 
         if (url != null && picture == null) {
             scope.launch {
                 val late = media.load(url) ?: return@launch
-                if (!isShowing(notificationId, message.id)) return@launch
-                applyPicture(builder.setOnlyAlertOnce(true).setSilent(true), late, message)
+                if (!isShowing(notificationId, shown.id)) return@launch
+                applyPicture(builder.setOnlyAlertOnce(true).setSilent(true), late, shown)
                 post(notificationId, builder.build())
             }
         }
+    }
+
+    /** The push „Tresor wurde gelöscht“ with the vault's name as its title, when a key or the remembered name gives it. */
+    private fun driveVaultDeletedTitle(ctx: Context, message: PushMessage): PushMessage {
+        val d = com.gatecontrol.android.drive.DrivePush.vaultDeleted(message) ?: return message
+        val name = runCatching { vaultSession.get().nameFromCipher(d.vaultId, d.nameCipher) }.getOrNull()?.takeIf { it.isNotBlank() } ?: return message
+        return message.copy(title = ctx.getString(R.string.drive_vault_deleted_push_title, name))
     }
 
     /**
@@ -376,6 +387,8 @@ class PushNotifier @Inject constructor(
         gatedrop.get().onNew(message)
         // Vault: a vault shared just now or an emergency step — fetch it (the push itself carries nothing)
         if (com.gatecontrol.android.vault.VaultPush.isVaultMessage(message)) runCatching { vault.get().syncNow() }
+        // Drive 1.35: a vault deleted elsewhere — its offline copies, keys and folders kept here go at once
+        com.gatecontrol.android.drive.DrivePush.vaultDeleted(message)?.let { d -> runCatching { vaultDelete.get().forget(d.vaultId) } }
     }
 
     /** Distinct data URI per message and slot: PendingIntents must not overwrite each other. */

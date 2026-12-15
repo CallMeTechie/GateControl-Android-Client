@@ -746,6 +746,23 @@ class DriveApi @Inject constructor(
     suspend fun vaultLocalForget(vaultId: String, nodeId: Long, deviceId: String, proof: String?): DResult<Unit> =
         post(localPath(vaultId, nodeId, "/forget") ?: return bad(), DriveJson.vaultLocalForgetBody(deviceId, proof), unit)
 
+    // ─── Drive 1.35: "Tresor löschen" (feature `vaultDelete`) ───────
+
+    /** What deleting the vault takes along, whom it touches and which ways the person may use (read right). */
+    suspend fun vaultSummary(vaultId: String): DResult<DVaultSummary> =
+        get((vaultPath(vaultId) ?: return bad()) + "/summary", parse = DriveJson::vaultSummary)
+
+    /** The challenge for the device's proof of the delete (60 seconds, once; `403 { reason: 'device' }` without an approved device). */
+    suspend fun vaultChallenge(vaultId: String, deviceId: String): DResult<String> =
+        post((vaultPath(vaultId) ?: return bad()) + "/challenge", DriveJson.deviceIdBody(deviceId), DriveJson::vaultChallenge)
+
+    /**
+     * Deletes the vault at once and for good (`POST vaults/<id>/delete`, the same as `DELETE vaults/<id>` with a body);
+     * [body] from [DriveJson.vaultDeleteBody]. `409 local_only { folders }` while a folder lies on one device only.
+     */
+    suspend fun vaultDelete(vaultId: String, body: JsonObject): DResult<DVaultDeleted> =
+        post((vaultPath(vaultId) ?: return bad()) + "/delete", body, DriveJson::vaultDeleted)
+
     /** A vault node's new encrypted name. */
     suspend fun renameVault(id: Long, nameCipher: String): DResult<DNode> = patch("nodes/$id", DriveJson.nameCipherPatchBody(nameCipher), DriveJson::nodeAnswer)
 

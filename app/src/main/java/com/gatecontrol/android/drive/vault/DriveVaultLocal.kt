@@ -566,6 +566,21 @@ class DriveVaultLocalStore internal constructor(private val dataRoot: File, priv
         _folders.value = _folders.value - nodeId
     }
 
+    /**
+     * The vault [vaultId] was deleted (Drive 1.35): every folder of it kept here goes with its files and keys — nothing
+     * of it can be read or brought back any more.
+     */
+    @Synchronized
+    fun removeVault(vaultId: String): Int {
+        val gone = ofVault(vaultId)
+        gone.forEach { remove(it.nodeId) }
+        DriveJson.vaultId(vaultId)?.let { id ->
+            runCatching { File(dataRoot, id).deleteRecursively() }
+            runCatching { File(keyRoot, id).deleteRecursively() }
+        }
+        return gone.size
+    }
+
     /** The entries' files that are no entry any more (an interrupted delete or write) and the files being written go. */
     fun tidy(folder: DriveVaultLocalFolder) {
         val dir = dirOf(folder.vaultId, folder.nodeId) ?: return

@@ -74,6 +74,10 @@ import com.gatecontrol.android.ui.theme.GateControlTheme
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -208,6 +212,10 @@ fun DriveHomeScreen(nav: DriveNav, viewModel: DriveHomeViewModel = hiltViewModel
     /** "Wer ist das?" of the overview: the person being named. */
     var naming by remember { mutableStateOf<Long?>(null) }
     val vaults by viewModel.vaults.collectAsStateWithLifecycle()
+    /** The vault whose sheet is open (a long press in the menu). */
+    var vaultActions by remember { mutableStateOf<DriveHomeViewModel.VaultEntry?>(null) }
+    val vaultDelete: DriveVaultDeleteViewModel = hiltViewModel()
+    val localVaultFolders by viewModel.localVaultFolders.collectAsStateWithLifecycle()
     val expanded by viewModel.expanded.collectAsStateWithLifecycle()
     val children by viewModel.children.collectAsStateWithLifecycle()
     LaunchedEffect(drawer.isOpen, me?.features) {
@@ -222,6 +230,21 @@ fun DriveHomeScreen(nav: DriveNav, viewModel: DriveHomeViewModel = hiltViewModel
         shown?.parentId?.let(folderViewModel::open)
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+
+    vaultActions?.let { e ->
+        val area = home?.areas?.firstOrNull { it.id == e.vault.areaId }
+        val kept = localVaultFolders.values.filter { it.vaultId == e.vault.id }
+        VaultActionsSheet(
+            title = e.name ?: stringResource(R.string.drive_vault),
+            subtitle = vaultLine(e, area),
+            onOpen = { scope.launch { drawer.close() }; nav.vault(e.vault.id, e.vault.nodeId) },
+            // "Sicherung exportieren": in the folder kept here (more than one: the vault, they show there)
+            onExport = if (kept.isNotEmpty()) ({ scope.launch { drawer.close() }; nav.vault(e.vault.id, kept.singleOrNull()?.nodeId ?: e.vault.nodeId) }) else null,
+            onDelete = if (me?.has(DMe.FEATURE_VAULT_DELETE) == true) ({ vaultDelete.start(e.vault, context.getString(R.string.drive_vault_delete_word)) }) else null,
+            onDismiss = { vaultActions = null },
+        )
+    }
+    VaultDeleteHost(vaultDelete, onFolders = { v, f -> scope.launch { drawer.close() }; nav.vault(v, f) })
 
     GcNavigationDrawer(
         drawerState = drawer,
@@ -258,6 +281,8 @@ fun DriveHomeScreen(nav: DriveNav, viewModel: DriveHomeViewModel = hiltViewModel
                     // Drive 1.9 (`vault`): the vaults are opened from here only (Drive 1.11)
                     vaults = if (me?.has(DMe.FEATURE_VAULT) == true) vaults else null,
                     onVault = { e -> close(); nav.vault(e.vault.id, e.vault.nodeId) },
+                    // Drive 1.35: a long press opens the vault's sheet (open, export, "Tresor löschen …")
+                    onVaultLongPress = { e -> vaultActions = e },
                     icons = buildList {
                         add(GcDrawerIcon(GcIcons.Trash, R.string.drive_trash) { close(); nav.trash() })
                         // Drive 1.20 (`offline`): what is kept on this phone (the arrow down into a tray, as everywhere for "offline verfügbar")
@@ -559,6 +584,7 @@ internal fun DriveDrawer(
     vaults: List<DriveHomeViewModel.VaultEntry>?,
     onVault: (DriveHomeViewModel.VaultEntry) -> Unit,
     icons: List<GcDrawerIcon>,
+    onVaultLongPress: (DriveHomeViewModel.VaultEntry) -> Unit = {},
 ) {
     Column(Modifier.fillMaxHeight()) {
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp)) {
@@ -573,7 +599,7 @@ internal fun DriveDrawer(
             }
             if (!vaults.isNullOrEmpty()) {
                 item(key = "l-vaults") { DrawerLabel(stringResource(R.string.drive_vaults)) }
-                items(vaults, key = { "v" + it.vault.id }) { e -> VaultRow(e, areas.firstOrNull { it.id == e.vault.areaId }, onClick = { onVault(e) }) }
+                items(vaults, key = { "v" + it.vault.id }) { e -> VaultRow(e, areas.firstOrNull { it.id == e.vault.areaId }, onClick = { onVault(e) }, onLongClick = { onVaultLongPress(e) }) }
             }
         }
         GcDrawerBar(icons)
@@ -663,10 +689,9 @@ private fun TreeRow(r: DriveTree.Row, selected: Boolean, onToggle: (Long) -> Uni
     }
 }
 
-/** A vault in the menu: lock icon, its name, whose it is ("Privat", "Mit Familie geteilt", a team) and whether it is locked. */
+/** "Privat · gesperrt": whose the vault is ("Privat", "Mit Familie geteilt", a team) and whether it is locked. */
 @Composable
-private fun VaultRow(e: DriveHomeViewModel.VaultEntry, area: DArea?, onClick: () -> Unit) {
-    val x = GateControlTheme.extraColors
+private fun vaultLine(e: DriveHomeViewModel.VaultEntry, area: DArea?): String {
     val whose = when (area?.kind) {
         "mine" -> stringResource(R.string.drive_vault_whose_mine)
         "family" -> stringResource(R.string.drive_vault_whose_family)
@@ -681,13 +706,33 @@ private fun VaultRow(e: DriveHomeViewModel.VaultEntry, area: DArea?, onClick: ()
         DriveHomeViewModel.VaultState.PENDING -> stringResource(R.string.drive_vault_menu_pending)
         DriveHomeViewModel.VaultState.NEW -> stringResource(R.string.drive_vault_state_new)
     }
+    return listOfNotNull(whose, state).joinToString(" · ")
+}
+
+/**
+ * A vault in the menu: lock icon, its name, whose it is and whether it is locked. A tap opens it, a long press its
+ * sheet (Drive 1.35: with "Tresor löschen …").
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun VaultRow(e: DriveHomeViewModel.VaultEntry, area: DArea?, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val x = GateControlTheme.extraColors
+    val haptic = LocalHapticFeedback.current
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .clip(RoundedCornerShape(12.dp))
             .heightIn(min = 56.dp)
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClickLabel = stringResource(R.string.drive_vault_actions),
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            )
             .padding(start = 40.dp, top = 6.dp, bottom = 6.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -704,7 +749,7 @@ private fun VaultRow(e: DriveHomeViewModel.VaultEntry, area: DArea?, onClick: ()
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(listOfNotNull(whose, state).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(vaultLine(e, area), style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

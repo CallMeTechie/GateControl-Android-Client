@@ -69,7 +69,12 @@ class DriveHomeViewModel @Inject constructor(
     private val portalLinks: com.gatecontrol.android.push.PortalLinkResolver,
     private val setup: com.gatecontrol.android.data.SetupRepository,
     private val vaultSession: com.gatecontrol.android.drive.vault.DriveVaultSession,
+    private val vaultLocal: com.gatecontrol.android.drive.vault.DriveVaultLocalStore,
+    private val vaultDelete: com.gatecontrol.android.drive.vault.DriveVaultDelete,
 ) : ViewModel() {
+
+    /** The folders of "Nur auf diesem Gerät" on this phone (the vault's sheet offers "Sicherung exportieren"). */
+    val localVaultFolders: StateFlow<Map<Long, com.gatecontrol.android.drive.vault.DriveVaultLocalFolder>> = vaultLocal.folders
 
     /**
      * "Aus Google Drive / OneDrive importieren" (Drive 1.8): the portal's direct link `/portal?drive=import#plg-…` on
@@ -249,6 +254,15 @@ class DriveHomeViewModel @Inject constructor(
     init {
         // locked (time without use, the app in the background): the menu says so
         viewModelScope.launch { vaultSession.locks.collect { loadVaults() } }
+        // Drive 1.35: a vault deleted (here or elsewhere) leaves the menu at once
+        viewModelScope.launch {
+            vaultDelete.gone.collect { id ->
+                _vaults.value = _vaults.value.filter { it.vault.id != id }
+                vaultJob?.cancel()
+                loadVaults()
+            }
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { vaultLocal.load() } }
     }
 
     /** Loads the vaults (the menu opens). Nothing is opened here: that asks for the person's confirmation first. */

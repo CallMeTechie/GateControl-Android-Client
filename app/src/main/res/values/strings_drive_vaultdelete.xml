@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Drive vaults: "Delete vault" (Drive 1.35) — at once and for good, no trash and no undo. -->
+<resources>
+    <string name="drive_vault_actions">Vault actions</string>
+    <string name="drive_vault_actions_export_desc">Folders kept only on this phone</string>
+    <string name="drive_vault_delete">Delete vault …</string>
+    <string name="drive_vault_delete_hint">At once and for good</string>
+    <string name="drive_vault_delete_title">Delete “%1$s”?</string>
+    <string name="drive_vault_delete_title_locked">Delete vault?</string>
+    <string name="drive_vault_delete_loading">Checking …</string>
+    <plurals name="drive_vault_delete_files">
+        <item quantity="one">1 file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <plurals name="drive_vault_delete_people">
+        <item quantity="one">1 person with an approved device</item>
+        <item quantity="other">%1$d people with an approved device</item>
+    </plurals>
+    <string name="drive_vault_delete_private">Private · only your devices have the key</string>
+    <string name="drive_vault_delete_keyless">No device is approved any more</string>
+    <string name="drive_vault_delete_text">The vault is deleted at once and for good – with everything in it, every version, every key, the approved devices and the recovery access. Afterwards nobody can open the content again, no administrator and not with the recovery key either. There is no trash and no undo.</string>
+    <string name="drive_vault_delete_text_shared">The vault is deleted for everyone at once and for good – with everything in it, every version, every key and the approved devices. The other people get a notification “Vault was deleted”. There is no trash and no undo.</string>
+    <string name="drive_vault_delete_text_keyless">No device is approved for this vault any more, nobody can open it with a device. As a manager of this area you can remove it. It is deleted at once and for good – with everything in it, every version and the recovery access.</string>
+    <string name="drive_vault_delete_offline">The offline copies of this vault on your devices are deleted at once.</string>
+    <string name="drive_vault_delete_recovery_text">This phone is not approved for the vault. With the recovery key you can delete it all the same.</string>
+    <string name="drive_vault_delete_type_name">Type the name to confirm</string>
+    <string name="drive_vault_delete_type_word">Type “%1$s” to confirm</string>
+    <string name="drive_vault_delete_word">DELETE</string>
+    <string name="drive_vault_delete_go">Delete for good</string>
+    <string name="drive_vault_deleted">“%1$s” was deleted.</string>
+    <string name="drive_vault_deleted_plain">The vault was deleted.</string>
+    <string name="drive_vault_deleted_elsewhere">This vault was deleted.</string>
+    <string name="drive_vault_deleted_push_title">“%1$s” was deleted</string>
+    <string name="drive_vault_delete_not_allowed">You cannot delete this vault. That needs the write right and a device approved for it or its recovery key.</string>
+    <string name="drive_vault_delete_blocked_title">Not possible yet</string>
+    <string name="drive_vault_delete_blocked_text">This vault holds folders that are stored on one device only. Their content is not on the server, so deleting would lose it with no way back.</string>
+    <string name="drive_vault_delete_blocked_hint">Bring these folders back to the server first, or export and delete them on that device.</string>
+    <string name="drive_vault_delete_blocked_go">Go to the folders</string>
+    <string name="drive_vault_delete_on_device">only on %1$s</string>
+    <string name="drive_vault_delete_on_this_device">only on this device</string>
+    <string name="drive_vault_delete_device_unknown">a device</string>
+    <string name="drive_vault_delete_folder_locked">Encrypted folder</string>
+    <string name="drive_vault_delete_err_device">This phone is not (or no longer) approved for the vault.</string>
+    <string name="drive_vault_delete_err_proof">The proof of this phone was not accepted. Please try again.</string>
+    <string name="drive_vault_delete_err_recovery">This recovery key does not fit this vault.</string>
+    <string name="drive_vault_delete_err_manage">Only a manager of this area can delete a vault without an approved device. With the recovery key it works all the same.</string>
+    <string name="drive_vault_delete_err_forbidden">You may not delete this vault: you lack the write right, or the area is archived.</string>
+    <string name="drive_vault_delete_err_gone">This vault does not exist any more.</string>
+    <string name="drive_vault_delete_err_confirm">The confirmation did not arrive. Please try again.</string>
+    <string name="drive_vault_delete_err_auth">Without your confirmation this phone cannot delete the vault.</string>
+</resources>
