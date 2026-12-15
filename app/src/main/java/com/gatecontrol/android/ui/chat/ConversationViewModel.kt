@@ -299,7 +299,14 @@ class ConversationViewModel @Inject constructor(
         loaded.value = false
         viewModelScope.launch {
             hasOlder.value = repository.hasOlder(conversationId)
-            if (repository.cachedConversation(conversationId) == null) repository.refreshConversation(conversationId)
+            val cached = repository.cachedConversation(conversationId)
+            when {
+                cached == null -> repository.refreshConversation(conversationId)
+                // a bridged chat stored with a link that was not well (abgemeldet, nicht erreichbar, …): asked again, so
+                // the bar does not hold on to a state that is long gone
+                com.gatecontrol.android.chat.ChatBridgeChat.recheck(cached) ->
+                    cached.person?.let { repository.refreshPerson(it.id) } ?: repository.refreshConversation(conversationId)
+            }
             if (repository.profile.value == null) repository.refreshProfile()
             // Messenger 1.21: a way of a person (a push, a shortcut) — the person opens
             if (com.gatecontrol.android.chat.ChatPeople.on(repository.profile.value?.features)) {

@@ -432,6 +432,13 @@ object ChatBridgeChat {
     }
 
     /**
+     * Whether an opened chat [c] from the cache is asked for again: a bridged chat whose link was not well when it was
+     * stored. The state is the link's (per person and service), and an older Messenger did not send such a chat again
+     * when the link came back — the bar „hat die Brücke abgemeldet“ stayed while other chats of the service worked.
+     */
+    fun recheck(c: ChatConversation): Boolean = c.bridge?.let { it.state != OK } == true
+
+    /**
      * Whether [m] of bridged chat [c] can be answered, changed or reacted to: only while sending works at all and the
      * message is at the other side (an own one that failed or still waits is not).
      */

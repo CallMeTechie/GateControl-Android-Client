@@ -445,6 +445,22 @@ class ChatBridgedUiTest {
     }
 
     @Test
+    fun `a chat stored while signed out - opened, asked again, the bar goes when the link is back`() {
+        // the cache still says „abgemeldet“ (an older Messenger did not send the chat again after linking anew)
+        coEvery { repository.refreshConversation(31) } answers {
+            val fresh = conv(state = "ok")
+            conversations.value = listOf(fresh)
+            com.gatecontrol.android.chat.ChatResult.Ok(fresh)
+        }
+        chat("08b-chat-abgemeldet-veraltet", conv(state = "logged_out")) {
+            rule.waitUntil(5_000) { count("WhatsApp hat die Brücke abgemeldet") == 0 }
+            assertEquals(0, count("Neu verknüpfen"))
+            assertEquals("the input is back", 1, rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        }
+        coVerify(atLeast = 1) { repository.refreshConversation(31) }
+    }
+
+    @Test
     fun `not linked any more, locked for a child, switched off, no longer in the chat`() {
         var opened = 0
         chat("09-chat-nicht-verknuepft", conv(state = "unlinked"), onLinked = { opened++ }) {
