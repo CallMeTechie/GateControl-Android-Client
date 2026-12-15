@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -282,12 +283,15 @@ internal fun VaultDeleteHost(viewModel: DriveVaultDeleteViewModel, onFolders: (S
     val auth = rememberGcDeviceAuth()
     val openTitle = stringResource(R.string.drive_vault_gate_prompt)
     val proofTitle = stringResource(R.string.drive_vault_local_auth)
+    val resources = LocalResources.current
+    val goneText = stringResource(R.string.drive_vault_deleted_elsewhere)
+    val plainText = stringResource(R.string.drive_vault_deleted_plain)
     LaunchedEffect(done) {
         val d = done ?: return@LaunchedEffect
         val text = when {
-            d.gone -> context.getString(R.string.drive_vault_deleted_elsewhere)
-            d.name != null -> context.getString(R.string.drive_vault_deleted, d.name)
-            else -> context.getString(R.string.drive_vault_deleted_plain)
+            d.gone -> goneText
+            d.name != null -> resources.getString(R.string.drive_vault_deleted, d.name)
+            else -> plainText
         }
         Toast.makeText(context, text, Toast.LENGTH_LONG).show()
         viewModel.doneShown()

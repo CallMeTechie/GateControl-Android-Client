@@ -231,6 +231,7 @@ fun DriveHomeScreen(nav: DriveNav, viewModel: DriveHomeViewModel = hiltViewModel
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
+    val deleteWord = stringResource(R.string.drive_vault_delete_word)
     vaultActions?.let { e ->
         val area = home?.areas?.firstOrNull { it.id == e.vault.areaId }
         val kept = localVaultFolders.values.filter { it.vaultId == e.vault.id }
@@ -240,7 +241,7 @@ fun DriveHomeScreen(nav: DriveNav, viewModel: DriveHomeViewModel = hiltViewModel
             onOpen = { scope.launch { drawer.close() }; nav.vault(e.vault.id, e.vault.nodeId) },
             // "Sicherung exportieren": in the folder kept here (more than one: the vault, they show there)
             onExport = if (kept.isNotEmpty()) ({ scope.launch { drawer.close() }; nav.vault(e.vault.id, kept.singleOrNull()?.nodeId ?: e.vault.nodeId) }) else null,
-            onDelete = if (me?.has(DMe.FEATURE_VAULT_DELETE) == true) ({ vaultDelete.start(e.vault, context.getString(R.string.drive_vault_delete_word)) }) else null,
+            onDelete = if (me?.has(DMe.FEATURE_VAULT_DELETE) == true) ({ vaultDelete.start(e.vault, deleteWord) }) else null,
             onDismiss = { vaultActions = null },
         )
     }
