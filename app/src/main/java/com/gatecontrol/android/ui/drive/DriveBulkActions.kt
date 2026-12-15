@@ -66,6 +66,12 @@ internal class DriveBulkActions(
 ) {
     private val me: DMe? get() = live.me.value
 
+    /**
+     * Drive 1.37 (`vaultPurge`): the items are of a vault, which has no trash — a delete is at once and for good, asked
+     * first ("Endgültig löschen"), without "Rückgängig".
+     */
+    fun forGood(): Boolean = vaultId != null && me?.has(DMe.FEATURE_VAULT_PURGE) == true
+
     // ─── the selection ──────────────────────────────────────────────
 
     private val _selected = MutableStateFlow<Set<Long>>(emptySet())
@@ -141,7 +147,7 @@ internal class DriveBulkActions(
             val failed = op.results?.failedCount ?: 0
             val skipped = op.results?.skipped ?: 0
             if (kind == "move" || kind == "copy") ops.markFresh(op.results?.resultIds?.takeIf { it.isNotEmpty() } ?: if (kind == "move") moved else emptyList())
-            val undo = if (!job.local && DriveBulk.canUndo(op, System.currentTimeMillis())) op.id else null
+            val undo = if (kind != KIND_PURGE && !job.local && DriveBulk.canUndo(op, System.currentTimeMillis())) op.id else null
             val n = op.items.takeIf { it > 0 } ?: count
             _snack.value = Snack(kind, n, target ?: op.targetName, failed, skipped, undo, cancelled = op.state == "cancelled")
             if (op.state == "failed") _message.value = op.error?.let { "bulk_error:$it" } ?: "bulk_failed"
@@ -419,11 +425,14 @@ internal class DriveBulkActions(
     /** Without Drive 1.12 there is no "Rückgängig": the app asks first. */
     val confirmDelete: StateFlow<List<DNode>?> = _confirmDelete.asStateFlow()
 
-    /** "Löschen" of the bar: with Drive 1.12 at once (and "Rückgängig"), else after a question. */
+    /**
+     * "Löschen" of the bar: with Drive 1.12 at once (and "Rückgängig"), else after a question; in a vault with Drive 1.37
+     * always after the question "endgültig löschen?" (no trash, no undo).
+     */
     fun delete(only: List<DNode>? = null) {
         val nodes = only ?: nodes()
         if (nodes.isEmpty()) return
-        if (me?.has(DMe.FEATURE_BULK) == true) {
+        if (me?.has(DMe.FEATURE_BULK) == true && !forGood()) {
             // shown at once (the ring, the items waiting) while the server takes it
             val chosen = _selected.value
             clear()
@@ -441,12 +450,28 @@ internal class DriveBulkActions(
 
     fun cancelDelete() { _confirmDelete.value = null }
 
-    /** The question said yes: each item into the trash by itself. */
+    /**
+     * The question said yes: each item into the trash by itself — in a vault with Drive 1.37 for good, as one job of the
+     * server when it has them (Drive 1.12), the snackbar without "Rückgängig".
+     */
     fun deleteConfirmed() {
         val nodes = _confirmDelete.value ?: return
         _confirmDelete.value = null
+        val purge = forGood()
+        if (purge && me?.has(DMe.FEATURE_BULK) == true) {
+            val chosen = _selected.value
+            clear()
+            val pending = ops.prepare("trash", nodes.size, nameOf(nodes.first()), null, DriveBulk.waitingFiles(nodes, nameOf), forGood = true)
+            scope.launch {
+                when (val r = ops.start("trash", nodes.map { it.id }, null, null, nameOf(nodes.first()), null, pending, forGood = true)) {
+                    is DResult.Ok -> follow(r.value.id, KIND_PURGE, nodes.size, null, emptyList())
+                    else -> failed(r.errorCode(), chosen)
+                }
+            }
+            return
+        }
         clear()
-        val id = ops.startLocal("trash", nodes.size, nameOf(nodes.first()), null)
+        val id = ops.startLocal("trash", nodes.size, nameOf(nodes.first()), null, forGood = purge)
         scope.launch {
             var done = 0
             val failed = ArrayList<DOpBlocked>()
@@ -456,7 +481,7 @@ internal class DriveBulkActions(
                 if (r is DResult.Ok) done++ else failed += DOpBlocked(n.id, r.errorCode() ?: "failed")
             }
             ops.finishLocal(id, DOpResults(done, 0, failed))
-            follow(id, "trash", done, null, emptyList())
+            follow(id, if (purge) KIND_PURGE else "trash", done, null, emptyList())
         }
     }
 
@@ -733,10 +758,13 @@ internal class DriveBulkActions(
 
     fun albumAreas(): List<DArea> = DriveLogic.sortAreas(me?.areas.orEmpty().filter { it.writable })
 
-    private companion object {
-        const val KEY_RECENT = "recent_targets"
+    companion object {
+        private const val KEY_RECENT = "recent_targets"
+
+        /** The snackbar's kind after a delete in a vault with Drive 1.37: "endgültig gelöscht", no "Rückgängig". */
+        const val KIND_PURGE = "purge"
 
         /** The vault the nodes are of (moves stay inside it); null outside a vault. */
-        fun vaultIdOf(nodes: List<DNode>): String? = nodes.firstNotNullOfOrNull { it.vaultId }
+        private fun vaultIdOf(nodes: List<DNode>): String? = nodes.firstNotNullOfOrNull { it.vaultId }
     }
 }

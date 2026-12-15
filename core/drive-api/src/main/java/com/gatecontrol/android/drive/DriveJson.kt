@@ -679,6 +679,7 @@ object DriveJson {
             }?.take(20).orEmpty(),
             limited = o.bool("limited") ?: false,
             lost = o.count("lost"),
+            forGood = o.bool("forGood") ?: false,
         )
     }
 
@@ -991,7 +992,7 @@ object DriveJson {
     // ─── Drive 1.35: "Tresor löschen" (feature `vaultDelete`) ───────
 
     private val BLOCKING_STATES = setOf(DVaultLocal.STATE_MOVING, DVaultLocal.STATE_LOCAL, DVaultLocal.STATE_RETURNING)
-    private val DELETE_WAYS = setOf(DVaultSummary.WAY_DEVICE, DVaultSummary.WAY_RECOVERY, DVaultSummary.WAY_MANAGE)
+    private val DELETE_WAYS = setOf(DVaultSummary.WAY_DEVICE, DVaultSummary.WAY_RECOVERY, DVaultSummary.WAY_MANAGE, DVaultSummary.WAY_MEMBER)
 
     /** A folder of "Nur auf diesem Gerät" in the way of the delete; null when it is not readable. */
     fun vaultBlocking(o: JsonObject?): DVaultBlocking? {

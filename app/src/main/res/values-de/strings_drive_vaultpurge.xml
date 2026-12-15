@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Drive-Tresore (Drive 1.37, vaultPurge): im Tresor gibt es keinen Papierkorb – Löschen ist sofort und unwiderruflich. -->
+<resources>
+    <string name="drive_vault_purge_title">„%1$s“ endgültig löschen?</string>
+    <string name="drive_vault_purge_text_file">Im Tresor gibt es keinen Papierkorb. Die Datei wird sofort und unwiderruflich gelöscht – mit allen Versionen, auf allen Geräten. Das lässt sich nicht rückgängig machen.</string>
+    <string name="drive_vault_purge_text_folder">Im Tresor gibt es keinen Papierkorb. Der Ordner wird mit allem, was darin liegt, sofort und unwiderruflich gelöscht – mit allen Versionen, auf allen Geräten. Das lässt sich nicht rückgängig machen.</string>
+    <string name="drive_vault_purge_text_local">Es gibt keinen Papierkorb und keine Kopie auf dem Server. Es wird sofort und unwiderruflich von diesem Handy gelöscht. Das lässt sich nicht rückgängig machen.</string>
+    <string name="drive_vault_purge_go">Endgültig löschen</string>
+    <plurals name="drive_vault_purge_bulk_title">
+        <item quantity="one">%1$d Element endgültig löschen?</item>
+        <item quantity="other">%1$d Elemente endgültig löschen?</item>
+    </plurals>
+    <string name="drive_vault_purge_bulk_text">Im Tresor gibt es keinen Papierkorb. Alles Ausgewählte wird sofort und unwiderruflich gelöscht – mit allen Versionen und allem, was in den Ordnern liegt. Das lässt sich nicht rückgängig machen.</string>
+    <plurals name="drive_snack_purge">
+        <item quantity="one">%1$d Element endgültig gelöscht</item>
+        <item quantity="other">%1$d Elemente endgültig gelöscht</item>
+    </plurals>
+    <string name="drive_vault_local_forget_text_purge">„%1$s“ liegt nur auf %2$s. Der Platzhalter wird endgültig gelöscht, ohne Papierkorb – danach erinnert nichts mehr daran. Ist das Gerät verloren, ist der Inhalt endgültig weg.</string>
+    <plurals name="drive_tt_purge">
+        <item quantity="one">%1$d seither neue Datei wird endgültig gelöscht</item>
+        <item quantity="other">%1$d seither neue Dateien werden endgültig gelöscht</item>
+    </plurals>
+    <string name="drive_tt_op_purge">endgültig löschen</string>
+    <string name="drive_tt_purge_warn">Im Tresor gibt es keinen Papierkorb: Was seit damals neu dazugekommen ist, wird endgültig gelöscht. „Rückgängig“ bringt es nicht zurück.</string>
+    <string name="drive_tt_purged">Endgültig gelöscht: %1$d</string>
+    <string name="drive_tt_purge_undo_note">Endgültig Gelöschtes bringt „Rückgängig“ nicht zurück.</string>
+    <string name="drive_why_vault_delete">Einen Tresor löschst du über „Tresor löschen …“</string>
+</resources>

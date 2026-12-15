@@ -718,11 +718,12 @@ internal fun VaultLocalTrashScreen(
 
 /** "Platzhalter entfernen?" — the content of a lost device is gone for good then. */
 @Composable
-internal fun VaultForgetDialog(name: String, device: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun VaultForgetDialog(name: String, device: String, onConfirm: () -> Unit, onDismiss: () -> Unit, purge: Boolean = false) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.drive_vault_local_forget_title)) },
-        text = { Text(stringResource(R.string.drive_vault_local_forget_text, name, device)) },
+        // Drive 1.37: the placeholder goes for good, not into the trash
+        text = { Text(stringResource(if (purge) R.string.drive_vault_local_forget_text_purge else R.string.drive_vault_local_forget_text, name, device)) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.drive_vault_local_forget_go), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.drive_cancel)) } },
     )

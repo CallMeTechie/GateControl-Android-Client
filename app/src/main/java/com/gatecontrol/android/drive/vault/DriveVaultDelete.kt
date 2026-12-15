@@ -26,8 +26,9 @@ import javax.inject.Singleton
 /**
  * "Tresor löschen" (Drive 1.35, feature `vaultDelete`): a vault goes **at once and for good** — no trash, no undo. The
  * server wants the write right and one way: this device's proof (`POST vaults/<id>/challenge` opened with the device key,
- * as for "Nur auf diesem Gerät"), the recovery key's proof, or — for a vault without any approved device — nothing but
- * the role of a manager. After it (here, by a live event or by a push) [forget] removes everything of the vault on this
+ * as for "Nur auf diesem Gerät"), the recovery key's proof, or nothing but the confirmation — for a manager (until Drive
+ * 1.36 only of a vault without any approved device) and, since Drive 1.37 (`vaultPurge`), for a person with any approved
+ * device of the vault (`member`). After it (here, by a live event or by a push) [forget] removes everything of the vault on this
  * phone: the offline copies, the keys in memory, the remembered name and the folders kept only here.
  */
 @Singleton
@@ -90,7 +91,7 @@ class DriveVaultDelete internal constructor(
 
     /**
      * Deletes [vault] the [way] chosen ([DVaultSummary.WAY_DEVICE], `recovery` with the written-down key [recoveryText],
-     * `manage`). A proof refused as old or used is asked once more with a new challenge. Deleted: [forget] ran already.
+     * `manage`, `member`). A proof refused as old or used is asked once more with a new challenge. Deleted: [forget] ran already.
      */
     suspend fun delete(vault: DVault, way: String, recoveryText: String? = null): Outcome = withContext(Dispatchers.IO) {
         var last: Outcome = Outcome.Failed("failed")
@@ -212,11 +213,13 @@ object DriveVaultDeleteLogic {
 
     /**
      * The way of this phone: its own device when it is approved here and can be opened ([canUnlock]: a screen lock),
-     * else a manager's (only a vault without approved devices), else the recovery key; null: none — the person cannot
-     * delete it.
+     * else (Drive 1.37) the person's other approved device (`member`: only the confirmation, also from a phone that is
+     * not approved), else a manager's (until Drive 1.36 only a vault without approved devices), else the recovery key;
+     * null: none — the person cannot delete it.
      */
     fun way(summary: DVaultSummary, approvedHere: Boolean, canUnlock: Boolean): String? = when {
         DVaultSummary.WAY_DEVICE in summary.ways && approvedHere && canUnlock -> DVaultSummary.WAY_DEVICE
+        DVaultSummary.WAY_MEMBER in summary.ways -> DVaultSummary.WAY_MEMBER
         DVaultSummary.WAY_MANAGE in summary.ways -> DVaultSummary.WAY_MANAGE
         DVaultSummary.WAY_RECOVERY in summary.ways -> DVaultSummary.WAY_RECOVERY
         else -> null
@@ -225,9 +228,15 @@ object DriveVaultDeleteLogic {
     /** Folders of "Nur auf diesem Gerät" stop the delete (not for a vault without approved devices: none can bring them back). */
     fun blocked(summary: DVaultSummary): Boolean = summary.local.isNotEmpty() && !summary.keyless
 
-    /** What is typed to confirm: the vault's name (only readable with its key, the device way), else [word] („LÖSCHEN“). */
+    /**
+     * What is typed to confirm: the vault's name (only readable with its key — the device way, or the way `member` while
+     * the vault is open here), else [word] („LÖSCHEN“).
+     */
     fun confirmWord(way: String, name: String?, word: String): String =
-        if (way == DVaultSummary.WAY_DEVICE && !name.isNullOrBlank()) name else word
+        if (byName(way) && !name.isNullOrBlank()) name else word
+
+    /** The ways whose question may ask for the vault's name (when this phone can read it). */
+    fun byName(way: String): Boolean = way == DVaultSummary.WAY_DEVICE || way == DVaultSummary.WAY_MEMBER
 
     /** The typed text is the word (trimmed, the same Unicode form). */
     fun matches(typed: String, word: String): Boolean =

@@ -130,6 +130,19 @@ class DriveVaultDeleteTest {
     }
 
     @Test
+    fun `Drive 1_37 - the way member sends the word only, also from a phone that is not approved`(@TempDir dir: File) = runBlocking {
+        val e = env(dir)
+        val body = slot<JsonObject>()
+        coEvery { e.api.vaultDelete(vaultId, capture(body)) } returns DResult.Ok(deleted.copy(via = "member"))
+        val o = e.delete.delete(vault.copy(myDevices = emptyList()), DVaultSummary.WAY_MEMBER)
+        assertEquals("member", (o as DriveVaultDelete.Outcome.Deleted).deleted.via)
+        assertEquals(setOf("confirm"), body.captured.keySet())
+        // no challenge, no device key read
+        coVerify(exactly = 0) { e.api.vaultChallenge(any(), any()) }
+        assertEquals(listOf(vaultId), e.forgotten)
+    }
+
+    @Test
     fun `local_only names the folders and nothing is forgotten`(@TempDir dir: File) = runBlocking {
         val e = env(dir)
         coEvery { e.api.vaultDelete(vaultId, any()) } returns DResult.Failed(
@@ -203,6 +216,27 @@ class DriveVaultDeleteLogicTest {
         assertEquals("recovery", DriveVaultDeleteLogic.way(summary(setOf("device", "recovery")), approvedHere = false, canUnlock = true))
         assertNull(DriveVaultDeleteLogic.way(summary(setOf("device")), approvedHere = false, canUnlock = true))
         assertNull(DriveVaultDeleteLogic.way(summary(emptySet()), approvedHere = true, canUnlock = true))
+    }
+
+    @Test
+    fun `Drive 1_37 - member after this device, before the manager and the recovery key`() {
+        val all = setOf("device", "member", "recovery", "manage")
+        assertEquals("device", DriveVaultDeleteLogic.way(summary(all), approvedHere = true, canUnlock = true))
+        // this phone not approved (or no screen lock): one of the person's devices is enough
+        assertEquals("member", DriveVaultDeleteLogic.way(summary(all), approvedHere = false, canUnlock = true))
+        assertEquals("member", DriveVaultDeleteLogic.way(summary(all), approvedHere = true, canUnlock = false))
+        assertEquals("member", DriveVaultDeleteLogic.way(summary(setOf("member", "recovery")), approvedHere = false, canUnlock = false))
+        // a manager while devices are approved (Drive 1.37): from ways alone
+        assertEquals("manage", DriveVaultDeleteLogic.way(summary(setOf("manage", "recovery"), keyless = false), approvedHere = false, canUnlock = true))
+    }
+
+    @Test
+    fun `Drive 1_37 - member types the name when this phone can read it, else LOESCHEN`() {
+        assertEquals("Alte Unterlagen", DriveVaultDeleteLogic.confirmWord("member", "Alte Unterlagen", "LÖSCHEN"))
+        assertEquals("LÖSCHEN", DriveVaultDeleteLogic.confirmWord("member", null, "LÖSCHEN"))
+        assertTrue(DriveVaultDeleteLogic.byName("member"))
+        assertFalse(DriveVaultDeleteLogic.byName("manage"))
+        assertTrue(DriveVaultDeleteLogic.ready("member", "LÖSCHEN", "LÖSCHEN", ""))
     }
 
     @Test

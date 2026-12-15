@@ -60,6 +60,8 @@ class DriveOps internal constructor(
         val target: String? = null,
         val local: Boolean = false,
         val pending: Boolean = false,
+        /** Drive 1.37: a delete of nodes of a vault — at once and for good, not into the trash ("Lösche … endgültig"). */
+        val forGood: Boolean = false,
     )
 
     private val _jobs = MutableStateFlow<Map<String, Job>>(emptyMap())
@@ -98,11 +100,11 @@ class DriveOps internal constructor(
      * plus, the sheet with [files] (the chosen items, waiting). Its id goes to [start] (or [undo]), which puts the
      * server's job in its place — or takes it away when the start fails.
      */
-    fun prepare(kind: String, count: Int, title: String?, targetName: String?, files: List<DOpFile>? = null): String {
+    fun prepare(kind: String, count: Int, title: String?, targetName: String?, files: List<DOpFile>? = null, forGood: Boolean = false): String {
         val id = PENDING + pendingIds.incrementAndGet()
         val shown = files?.takeIf { it.isNotEmpty() }
         val op = DOp(id, kind, "running", 0, 0, 0, 0, items = count, files = shown, filesMore = (count - (shown?.size ?: count)).coerceAtLeast(0))
-        _jobs.update { it + (id to Job(op, title, count, targetName, pending = true)) }
+        _jobs.update { it + (id to Job(op, title, count, targetName, pending = true, forGood = forGood)) }
         return id
     }
 
@@ -110,7 +112,7 @@ class DriveOps internal constructor(
      * Starts [kind] for [ids] (to [target]); a running job is followed until it ends. [pending]: the placeholder of
      * [prepare] it replaces (stopped meanwhile: the job is stopped right away).
      */
-    suspend fun start(kind: String, ids: List<Long>, target: Long?, onConflict: String?, title: String?, targetName: String?, pending: String? = null): DResult<DOp> =
+    suspend fun start(kind: String, ids: List<Long>, target: Long?, onConflict: String?, title: String?, targetName: String?, pending: String? = null, forGood: Boolean = false): DResult<DOp> =
         scope.async {
             val r = try {
                 api.startOp(kind, ids, target, onConflict)
@@ -124,7 +126,7 @@ class DriveOps internal constructor(
                     // the live event may have told the end before the answer came
                     val op = merged(m[answer.id]?.op, answer) ?: m[answer.id]?.op ?: answer
                     (if (pending != null) m - pending else m) +
-                        (op.id to Job(op, title ?: op.label, op.items.takeIf { n -> n > 0 } ?: ids.size, targetName ?: op.targetName ?: DriveBulk.lastPart(op.targetPath)))
+                        (op.id to Job(op, title ?: op.label, op.items.takeIf { n -> n > 0 } ?: ids.size, targetName ?: op.targetName ?: DriveBulk.lastPart(op.targetPath), forGood = forGood))
                 }
                 if (pending != null && cancelled.remove(pending)) cancel(answer.id)
                 if (_jobs.value[answer.id]?.op?.running == true) follow(answer.id)
@@ -273,9 +275,9 @@ class DriveOps internal constructor(
     // ─── a job the app runs itself (without Drive 1.12) ─────────────
 
     /** Starts a job of [kind] over [count] items that the app runs itself; its id. */
-    fun startLocal(kind: String, count: Int, title: String?, targetName: String?): String {
+    fun startLocal(kind: String, count: Int, title: String?, targetName: String?, forGood: Boolean = false): String {
         val id = "local-" + localIds.incrementAndGet()
-        _jobs.update { it + (id to Job(DOp(id, kind, "running", count, 0, 0, 0), title, count, targetName, local = true)) }
+        _jobs.update { it + (id to Job(DOp(id, kind, "running", count, 0, 0, 0), title, count, targetName, local = true, forGood = forGood)) }
         return id
     }
 

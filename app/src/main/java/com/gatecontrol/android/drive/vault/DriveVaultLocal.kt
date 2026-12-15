@@ -549,18 +549,45 @@ class DriveVaultLocalStore internal constructor(private val dataRoot: File, priv
         val gone = f.trash.filter { it.id in entryIds }
         if (gone.isEmpty()) return f
         val next = update(nodeId) { x -> x.copy(trash = x.trash.filter { it.id !in entryIds }) } ?: return null
-        gone.flatMap { it.items }.filter { !it.isDir }.forEach { i -> runCatching { fileOf(next, i.id)?.delete() } }
+        gone.flatMap { it.items }.filter { !it.isDir }.forEach { i -> fileOf(next, i.id)?.let { wipe(it) } }
         return next
     }
 
     /** [purgeExpired] for every folder kept here (opening a vault, the daily look). */
     fun purgeExpiredAll(now: Long): Int = load().keys.sumOf { runCatching { purgeExpired(it, now) }.getOrDefault(0) }
 
+    /**
+     * Drive 1.37 (`vaultPurge`): nothing of a vault lies in a trash — the trash of every folder kept here goes for good
+     * at once (what an older version of the app put there). Returns how many entries went.
+     */
+    fun purgeTrashAll(): Int = load().values.sumOf { f ->
+        if (f.trash.isEmpty()) 0 else runCatching { dropTrash(f.nodeId, f.trash.mapTo(HashSet()) { it.id }); f.trash.size }.getOrDefault(0)
+    }
+
+    /**
+     * The entry [itemId] of [nodeId] and everything below it go **for good** (Drive 1.37, no trash): first out of the
+     * index, then their files are overwritten and deleted. Returns the folder as it is then; null when [itemId] is no
+     * entry of it.
+     */
+    @Synchronized
+    fun purgeItem(nodeId: Long, itemId: Long): DriveVaultLocalFolder? {
+        val f = get(nodeId) ?: return null
+        if (f.items.none { it.id == itemId }) return null
+        val gone = DriveVaultLocalLogic.subtree(f, itemId)
+        val files = f.items.filter { it.id in gone && !it.isDir }
+        val next = update(nodeId) { x -> x.copy(items = x.items.filter { it.id !in gone }, changedAt = System.currentTimeMillis()) } ?: return null
+        files.forEach { i -> fileOf(next, i.id)?.let { wipe(it) } }
+        return next
+    }
+
     /** Removes the folder from this phone: its files, its index and its key (only the person's own choice comes here). */
     @Synchronized
     fun remove(nodeId: Long) {
         val f = get(nodeId) ?: return
         keys.remove(nodeId)?.fill(0)
+        // the sealed key first (without it the files are unreadable), then the files overwritten, then the rest
+        keyFileOf(f.vaultId, f.nodeId)?.let { wipe(it) }
+        dirOf(f.vaultId, f.nodeId)?.let { d -> File(d, FILES).listFiles()?.forEach { wipe(it) } }
         runCatching { dirOf(f.vaultId, f.nodeId)?.deleteRecursively() }
         runCatching { keyFileOf(f.vaultId, f.nodeId)?.delete() }
         _folders.value = _folders.value - nodeId
@@ -579,6 +606,28 @@ class DriveVaultLocalStore internal constructor(private val dataRoot: File, priv
             runCatching { File(keyRoot, id).deleteRecursively() }
         }
         return gone.size
+    }
+
+    /**
+     * [file] gone as far as the phone allows: overwritten with zeros (the ciphertext of LK, so the bytes alone say nothing
+     * either), synced, then deleted. A file that cannot be overwritten is still deleted.
+     */
+    internal fun wipe(file: File) {
+        if (!file.isFile) return
+        runCatching {
+            java.io.RandomAccessFile(file, "rw").use { raf ->
+                val zeros = ByteArray(64 * 1024)
+                var left = raf.length()
+                raf.seek(0)
+                while (left > 0) {
+                    val n = minOf(left, zeros.size.toLong()).toInt()
+                    raf.write(zeros, 0, n)
+                    left -= n
+                }
+                raf.fd.sync()
+            }
+        }.onFailure { Timber.w("Drive vault local: a file not overwritten (%s)", it.javaClass.simpleName) }
+        runCatching { file.delete() }
     }
 
     /** The entries' files that are no entry any more (an interrupted delete or write) and the files being written go. */

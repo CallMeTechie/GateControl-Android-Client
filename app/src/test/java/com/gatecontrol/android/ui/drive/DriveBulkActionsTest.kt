@@ -152,4 +152,70 @@ class DriveBulkActionsTest {
         assertTrue(ops.running.value.isEmpty())
         assertEquals(setOf(12L), bulk.selected.value)
     }
+
+    // ─── Drive 1.37 (`vaultPurge`): in a vault for good ─────────────
+
+    private val vault = "Vt9bJm0n2QwErTyUiOpAsD"
+    private val vaultFiles = files.map { it.copy(vaultId = vault, nameCipher = "c") }
+
+    private fun TestScope.vaultActions(ops: DriveOps, features: Set<String>): DriveBulkActions {
+        every { live.me } returns MutableStateFlow(me.copy(features = features))
+        return DriveBulkActions(
+            context, backgroundScope, api, ops, mockk<DriveTransfers>(relaxed = true), live,
+            items = { vaultFiles }, here = { folderHere }, vaultId = vault, nameOf = { it.name },
+        )
+    }
+
+    @Test
+    fun `in a vault with vaultPurge - asked first, then one job, for good and without Rueckgaengig`() = runTest {
+        // the server would still offer an undo: the app never does for a delete for good
+        coEvery { api.startOp("trash", listOf(10L, 11L), null, null) } returns
+            DResult.Ok(DOp(opId, "trash", "done", 2, 2, 200, 200, items = 2, undoUntil = "2099-01-01T00:00:00Z"))
+        val ops = ops()
+        val bulk = vaultActions(ops, setOf(DMe.FEATURE_BULK, DMe.FEATURE_VAULT_PURGE))
+        runCurrent()
+        assertTrue(bulk.forGood())
+        bulk.toggle(vaultFiles[0])
+        bulk.toggle(vaultFiles[1])
+        bulk.delete()
+        runCurrent()
+        // nothing started yet: the question "endgültig löschen?" first
+        assertEquals(listOf(10L, 11L), bulk.confirmDelete.value!!.map { it.id })
+        io.mockk.coVerify(exactly = 0) { api.startOp(any(), any(), any(), any()) }
+        bulk.deleteConfirmed()
+        runCurrent()
+        io.mockk.coVerify(exactly = 1) { api.startOp("trash", listOf(10L, 11L), null, null) }
+        val snack = bulk.snack.value!!
+        assertEquals(DriveBulkActions.KIND_PURGE, snack.kind)
+        assertNull(snack.undoId)
+        assertTrue(bulk.selected.value.isEmpty())
+    }
+
+    @Test
+    fun `in a vault with vaultPurge and without jobs - one by one, for good`() = runTest {
+        coEvery { api.delete(10L, false) } returns DResult.Ok(Unit)
+        val ops = ops()
+        val bulk = vaultActions(ops, setOf(DMe.FEATURE_VAULT_PURGE))
+        runCurrent()
+        bulk.toggle(vaultFiles[0])
+        bulk.delete()
+        bulk.deleteConfirmed()
+        runCurrent()
+        assertEquals(DriveBulkActions.KIND_PURGE, bulk.snack.value!!.kind)
+        assertNull(bulk.snack.value!!.undoId)
+    }
+
+    @Test
+    fun `in a vault of an older Drive - as before, at once into the trash`() = runTest {
+        coEvery { api.startOp("trash", listOf(10L), null, null) } returns DResult.Ok(DOp(opId, "trash", "done", 1, 1, 100, 100, items = 1))
+        val ops = ops()
+        val bulk = vaultActions(ops, setOf(DMe.FEATURE_BULK))
+        runCurrent()
+        assertFalse(bulk.forGood())
+        bulk.toggle(vaultFiles[0])
+        bulk.delete()
+        runCurrent()
+        assertNull(bulk.confirmDelete.value)
+        assertEquals("trash", bulk.snack.value!!.kind)
+    }
 }

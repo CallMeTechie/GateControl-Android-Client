@@ -88,6 +88,8 @@ internal object DriveBulk {
         NO_ALBUMS,
         /** Blocked by the virus scan (Drive 1.19 `scan`): not sent, saved, zipped, linked or opened in the office. */
         SCAN_BLOCKED,
+        /** Drive 1.37 (`vaultPurge`): a vault's own folder goes only through "Tresor löschen …", never as a delete. */
+        VAULT_DELETE,
     }
 
     data class Can(val ok: Boolean, val why: Why? = null) {
@@ -163,7 +165,8 @@ internal object DriveBulk {
                 me?.has(DMe.FEATURE_COPY_SERVER) != true -> Can.no(Why.NEEDS_COPY_SERVER)
                 else -> Can.YES
             }
-            Action.DELETE -> rights(nodes, where)
+            // Drive 1.37: a vault's own folder (a vault folder outside its pages) is deleted only as a vault
+            Action.DELETE -> if (!where.vault && me?.has(DMe.FEATURE_VAULT_PURGE) == true && nodes.any { it.encrypted && it.isDir }) Can.no(Why.VAULT_DELETE) else rights(nodes, where)
             // files one by one, each folder as its own ZIP
             Action.SAVE -> when {
                 vault -> Can.no(Why.VAULT)
