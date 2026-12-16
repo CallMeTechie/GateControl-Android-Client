@@ -37,8 +37,6 @@ class DriveLive @Inject constructor(
     private val api: DriveApi,
     /** Drive 1.35: a vault deleted (elsewhere) — what this phone holds of it goes at once. */
     private val vaultDelete: dagger.Lazy<com.gatecontrol.android.drive.vault.DriveVaultDelete>,
-    /** Drive 1.37: the folders kept only here — their trash goes for good once the server says `vaultPurge`. */
-    private val vaultLocal: dagger.Lazy<com.gatecontrol.android.drive.vault.DriveVaultLocalStore>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
 
@@ -63,7 +61,6 @@ class DriveLive @Inject constructor(
     val ops: SharedFlow<DOp> = _ops.asSharedFlow()
 
     @Volatile private var lastSeq = 0L
-    private val localTrashPurged = java.util.concurrent.atomic.AtomicBoolean(false)
     private var lockJob: Job? = null
 
     init {
@@ -86,15 +83,6 @@ class DriveLive @Inject constructor(
         if (r is DResult.Ok) {
             _me.value = r.value
             meAt = SystemClock.elapsedRealtime()
-            // Drive 1.37: nothing of a vault in a trash — what lies in the local trash of a folder kept here goes for
-            // good, once per start of the app
-            if (r.value.has(DMe.FEATURE_VAULT_PURGE) && localTrashPurged.compareAndSet(false, true)) {
-                scope.launch {
-                    runCatching { vaultLocal.get().purgeTrashAll() }
-                        .onSuccess { if (it > 0) Timber.i("Drive vault local: %d trash entries deleted for good", it) }
-                        .onFailure { Timber.w("Drive vault local: trash not deleted (%s)", it.javaClass.simpleName) }
-                }
-            }
             val locked = DriveLogic.locked(r.value)
             if (locked || mayUnlock) setLocked(locked)
         }

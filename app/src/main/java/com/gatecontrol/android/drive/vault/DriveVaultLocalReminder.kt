@@ -25,8 +25,8 @@ interface DriveVaultLocalReminderEntryPoint {
 }
 
 /**
- * The daily look at the folders kept only on this phone: what lies longer than 30 days in a folder's trash goes for
- * good (no key needed, nothing is decrypted), and the monthly reminder of a new export (concept 1.7, question 5):
+ * The daily look at the folders kept only on this phone: nothing of a vault lies in a trash here — what an older version
+ * of the app put into a folder's trash goes for good (no key needed, nothing is decrypted), and the monthly reminder of a new export (concept 1.7, question 5):
  * whether a folder has no export, one older than a month or one older than its last change — then, at most once a
  * month, a notification "Zeit für eine neue Sicherung". Never a folder's name (it is a vault's).
  */
@@ -34,7 +34,7 @@ class DriveVaultLocalReminderWorker(appContext: Context, params: WorkerParameter
     override suspend fun doWork(): Result {
         val store = EntryPointAccessors.fromApplication(applicationContext, DriveVaultLocalReminderEntryPoint::class.java).store()
         val now = System.currentTimeMillis()
-        runCatching { store.purgeExpiredAll(now) }.onFailure { Timber.w("Drive vault local: trash not emptied (%s)", it.javaClass.simpleName) }
+        runCatching { store.purgeTrashAll() }.onFailure { Timber.w("Drive vault local: trash not emptied (%s)", it.javaClass.simpleName) }
         val due = store.load().values.filter { DriveVaultLocalLogic.remindNow(it, now) }
         if (due.isNotEmpty()) {
             due.forEach { f -> runCatching { store.update(f.nodeId) { it.copy(remindedAt = now) } } }

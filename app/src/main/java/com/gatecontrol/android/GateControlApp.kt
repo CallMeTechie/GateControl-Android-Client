@@ -197,6 +197,16 @@ class GateControlApp : Application() {
             }
         }
 
+        // Drive vaults: nothing of a vault lies in a trash on this phone — what an older version of the app put into the
+        // trash of a folder kept only here goes for good, once per start (whatever the server can, `vaultPurge` or not)
+        if (getProcessName() == packageName) {
+            appScope.launch {
+                runCatching { EntryPointAccessors.fromApplication(this@GateControlApp, com.gatecontrol.android.drive.vault.DriveVaultLocalReminderEntryPoint::class.java).store().purgeTrashAll() }
+                    .onSuccess { if (it > 0) Timber.i("Drive vault local: %d trash entries deleted for good", it) }
+                    .onFailure { Timber.w("Drive vault local: trash not deleted (%s)", it.javaClass.simpleName) }
+            }
+        }
+
         // Crash reports of earlier runs go to the server as a support bundle — with the exits Android recorded that
         // the handler never saw (ANR, native crash, ended for memory).
         try {
