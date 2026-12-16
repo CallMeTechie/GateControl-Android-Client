@@ -167,6 +167,12 @@ data class DMe(
          * a vault goes at once and for good (no trash, no undo).
          */
         const val FEATURE_VAULT_DELETE = "vaultDelete"
+        /**
+         * Drive 1.37: nothing of a vault goes into the trash — every delete of a node of a vault is at once and for good
+         * (`DELETE nodes/<id>` → `purged: true`, `ops/check` `forGood`, no undo), the vault's own folder only through
+         * "Tresor löschen"; "Tresor löschen" also by the way `member` (any approved device of the person).
+         */
+        const val FEATURE_VAULT_PURGE = "vaultPurge"
     }
 }
 
@@ -465,6 +471,8 @@ data class DTimeTravelPreview(
     val limited: Boolean,
     /** Files whose version of then is gone already (they stay as they are). */
     val lost: Int = 0,
+    /** Drive 1.37 (`vaultPurge`), a folder of a vault: what is new since goes for good, not into the trash (no undo). */
+    val forGood: Boolean = false,
 ) {
     val total: Int get() = restore + revert + trash + move
 }
@@ -709,7 +717,8 @@ data class DVaultBlocking(
 
 /**
  * `GET vaults/<id>/summary` (Drive 1.35): what deleting the vault takes along and whom it touches. [ways] what the
- * person may use (`device` = an approved device of the person, which need not be this one; `recovery`; `manage`).
+ * person may use (`device` = an approved device of the person, which need not be this one; `recovery`; `manage`;
+ * since Drive 1.37 `member` = the person has an approved device of the vault, the delete needs no proof of it).
  */
 data class DVaultSummary(
     val vaultId: String,
@@ -733,10 +742,12 @@ data class DVaultSummary(
         const val WAY_DEVICE = "device"
         const val WAY_RECOVERY = "recovery"
         const val WAY_MANAGE = "manage"
+        /** Drive 1.37 (`vaultPurge`): an approved device of the person, any of them — only the confirmation is sent. */
+        const val WAY_MEMBER = "member"
     }
 }
 
-/** `POST vaults/<id>/delete` → what went (`via`: `device` | `recovery` | `manage`). */
+/** `POST vaults/<id>/delete` → what went (`via`: `device` | `recovery` | `manage` | `member`). */
 data class DVaultDeleted(val vaultId: String, val nodeId: Long?, val files: Int, val folders: Int, val bytes: Long, val via: String?)
 
 /** Live event `vault { vault, event: request | approved | rotated | deleted, device?, keyVersion? }`. */

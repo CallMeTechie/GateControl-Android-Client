@@ -321,6 +321,14 @@ class DriveVaultViewModel @Inject constructor(
     /** "Tresor löschen …" is offered (Drive can, feature `vaultDelete`). */
     val canDelete: StateFlow<Boolean> = live.me.map { it?.has(DMe.FEATURE_VAULT_DELETE) == true }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /**
+     * Drive 1.37 (`vaultPurge`): nothing of the vault goes into a trash — a delete here is at once and for good ("Endgültig
+     * löschen", no undo), and the folders kept only here have no trash of their own any more.
+     */
+    val purge: StateFlow<Boolean> = live.me.map { it?.has(DMe.FEATURE_VAULT_PURGE) == true }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private fun purgeNow(): Boolean = live.me.value?.has(DMe.FEATURE_VAULT_PURGE) == true
+
     fun clearMessage() { _message.value = null }
 
     // ─── "Nur auf diesem Gerät" (Drive 1.32, feature `vaultLocal`) ────────────
@@ -348,8 +356,14 @@ class DriveVaultViewModel @Inject constructor(
             ?: localStore.folderOfItem(fid)?.takeIf { f -> f.items.any { it.id == fid && it.isDir } }
             ?: return null
         if (lf.vaultId != vaultId || lf.state == com.gatecontrol.android.drive.vault.DriveVaultLocalFolder.State.MOVING) return null
-        // opened: what lies longer than 30 days in its trash goes (the daily look does it too)
-        runCatching { localStore.purgeExpired(lf.nodeId, System.currentTimeMillis()) }
+        // opened: what lies longer than 30 days in its trash goes (the daily look does it too); Drive 1.37: all of it
+        runCatching {
+            if (purgeNow()) {
+                if (lf.trash.isNotEmpty()) localStore.dropTrash(lf.nodeId, lf.trash.mapTo(HashSet()) { it.id })
+            } else {
+                localStore.purgeExpired(lf.nodeId, System.currentTimeMillis())
+            }
+        }
         val L = com.gatecontrol.android.drive.vault.DriveVaultLocalLogic
         val pageNode = if (fid == lf.nodeId) {
             DNode(
@@ -515,7 +529,7 @@ class DriveVaultViewModel @Inject constructor(
     /** "Ordner löschen" of a folder kept only here (with the device's proof): gone for good. */
     fun deleteLocalFolder(nodeId: Long) {
         val pair = keyPair() ?: return
-        act("done_trash") { localJobs.deleteHere(nodeId, pair).also { if (it is DResult.Ok) refresh(quiet = true) } }
+        act(if (purgeNow()) "done_purge" else "done_trash") { localJobs.deleteHere(nodeId, pair).also { if (it is DResult.Ok) refresh(quiet = true) } }
     }
 
     /** "Platzhalter entfernen" of a folder on another device of mine (that device lost; after the 24 hours). */
@@ -599,10 +613,11 @@ class DriveVaultViewModel @Inject constructor(
         act("done_rename") { localEdit.rename(lf.nodeId, node.id, name) }
     }
 
-    /** Into the trash of the folder kept here (30 days; nothing on the server). */
+    /** Into the trash of the folder kept here (30 days; nothing on the server) — Drive 1.37: at once and for good. */
     fun deleteLocal(node: DNode) {
         val (lf, _) = localHere() ?: return
-        act("local_trashed") { localEdit.delete(lf.nodeId, node.id) }
+        // the files are overwritten before they go: not on the main thread
+        if (purgeNow()) act("done_purge") { withContext(Dispatchers.IO) { localEdit.purgeNow(lf.nodeId, node.id) } } else act("local_trashed") { localEdit.delete(lf.nodeId, node.id) }
     }
 
     // ─── the trash of a folder kept here (30 days) ──────────────────
@@ -612,6 +627,8 @@ class DriveVaultViewModel @Inject constructor(
     val localTrash: StateFlow<Long?> = _localTrash.asStateFlow()
 
     fun openLocalTrash() {
+        // Drive 1.37: no trash of its own any more
+        if (purgeNow()) return
         val (lf, _) = localHere() ?: return
         lock.touch()
         runCatching { localStore.purgeExpired(lf.nodeId, System.currentTimeMillis()) }
@@ -1072,7 +1089,8 @@ class DriveVaultViewModel @Inject constructor(
 
     fun rename(node: DNode, name: String) = act("done_rename") { session.rename(node, name).also { if (it is DResult.Ok) refresh(quiet = true) } }
 
-    fun delete(node: DNode) = act("done_trash") { api.delete(node.id).also { if (it is DResult.Ok) refresh(quiet = true) } }
+    /** Into Drive's trash — Drive 1.37 (`vaultPurge`): at once and for good (the server decides, `purged: true`). */
+    fun delete(node: DNode) = act(if (purgeNow()) "done_purge" else "done_trash") { api.delete(node.id).also { if (it is DResult.Ok) refresh(quiet = true) } }
 
     /**
      * Opens [node] in the viewer: decrypted in memory only (a picture, a text, a PDF in a memory file), a video chunk by
@@ -1239,6 +1257,7 @@ fun DriveVaultScreen(
     val localJobs by viewModel.localJobs.progress.collectAsStateWithLifecycle()
     val localAsk by viewModel.localAsk.collectAsStateWithLifecycle()
     val localTrash by viewModel.localTrash.collectAsStateWithLifecycle()
+    val purge by viewModel.purge.collectAsStateWithLifecycle()
     var placeholderFor by remember { mutableStateOf<Pair<DNode, String>?>(null) }
     var forgetFor by remember { mutableStateOf<Pair<DNode, String>?>(null) }
     var backFor by remember { mutableStateOf<Triple<Long, String, Boolean>?>(null) }
@@ -1445,7 +1464,7 @@ fun DriveVaultScreen(
                             undoUntil = if (canUndo) lf.purgeAt else null,
                             onBack = if (top && !lf.revoked && !s.offline && localJobs[lf.nodeId]?.running != true) ({ backFor = Triple(lf.nodeId, s.title, true) }) else null,
                             onUndo = if (top && canUndo && !s.offline) ({ viewModel.undoLocal(lf.nodeId) }) else null,
-                            onTrash = { viewModel.openLocalTrash() },
+                            onTrash = if (purge) null else ({ viewModel.openLocalTrash() }),
                             extra = { if (top) VaultLocalExportButton { startExport(lf.nodeId, s.title) } },
                         )
                         if (top && com.gatecontrol.android.drive.vault.DriveVaultLocalLogic.needsBackup(lf, now)) {
@@ -1634,7 +1653,7 @@ fun DriveVaultScreen(
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = if (selecting) 88.dp else 84.dp))
         // the trash of a folder kept here, over the page (30 days, on this phone only)
         val trashOf = localTrash?.let { localFolders[it] }
-        if (trashOf != null && ready?.local != null) {
+        if (trashOf != null && ready?.local != null && !purge) {
             val trashTitle = viewModel.session.nameOf(
                 DNode(trashOf.nodeId, trashOf.areaId, trashOf.parentId, "", true, 0, null, null, 1, null, null, null, vaultId = trashOf.vaultId, nameCipher = trashOf.nameCipher),
             ) ?: "…"
@@ -1832,13 +1851,18 @@ fun DriveVaultScreen(
         )
     }
     deleting?.let { (n, name) ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(stringResource(R.string.drive_delete_title, name)) },
-            text = { Text(stringResource(R.string.drive_delete_server_desc)) },
-            confirmButton = { TextButton(onClick = { deleting = null; viewModel.delete(n) }) { Text(stringResource(R.string.drive_delete_server)) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.drive_cancel)) } },
-        )
+        if (purge) {
+            // Drive 1.37: no trash in a vault — the question says so, nothing comes back
+            VaultPurgeDialog(name, n.isDir, onConfirm = { deleting = null; viewModel.delete(n) }, onDismiss = { deleting = null })
+        } else {
+            AlertDialog(
+                onDismissRequest = { deleting = null },
+                title = { Text(stringResource(R.string.drive_delete_title, name)) },
+                text = { Text(stringResource(R.string.drive_delete_server_desc)) },
+                confirmButton = { TextButton(onClick = { deleting = null; viewModel.delete(n) }) { Text(stringResource(R.string.drive_delete_server)) } },
+                dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.drive_cancel)) } },
+            )
+        }
     }
     requests?.let { r ->
         ModalBottomSheet(onDismissRequest = viewModel::closeRequests) {
@@ -1884,10 +1908,10 @@ fun DriveVaultScreen(
         }
     }
     forgetFor?.let { (n, name) ->
-        VaultForgetDialog(name, n.local?.let { localDeviceName(it) } ?: "", onConfirm = { forgetFor = null; viewModel.forgetPlaceholder(n) }, onDismiss = { forgetFor = null })
+        VaultForgetDialog(name, n.local?.let { localDeviceName(it) } ?: "", onConfirm = { forgetFor = null; viewModel.forgetPlaceholder(n) }, onDismiss = { forgetFor = null }, purge = purge)
     }
     backFor?.let { (id, name, keep) ->
-        VaultLocalBackDialog(name, keep, onConfirm = { k -> backFor = null; confirmThen { viewModel.backToServer(id, name, k) } }, onDismiss = { backFor = null }, trash = localFolders[id]?.trash?.size ?: 0)
+        VaultLocalBackDialog(name, keep, onConfirm = { k -> backFor = null; confirmThen { viewModel.backToServer(id, name, k) } }, onDismiss = { backFor = null }, trash = if (purge) 0 else localFolders[id]?.trash?.size ?: 0)
     }
     deleteLocalFolderFor?.let { (id, name) ->
         VaultLocalDeleteDialog(name, onConfirm = { deleteLocalFolderFor = null; confirmThen { viewModel.deleteLocalFolder(id) } }, onDismiss = { deleteLocalFolderFor = null })
@@ -1899,7 +1923,11 @@ fun DriveVaultScreen(
         VaultLocalDeleteDialog(exportName, onConfirm = { dropLocalFor = null; viewModel.dropLocalHere(f.nodeId) }, onDismiss = { dropLocalFor = null })
     }
     deletingLocal?.let { (n, name) ->
-        VaultLocalTrashDialog(name, onConfirm = { deletingLocal = null; viewModel.deleteLocal(n) }, onDismiss = { deletingLocal = null })
+        if (purge) {
+            VaultPurgeDialog(name, n.isDir, local = true, onConfirm = { deletingLocal = null; viewModel.deleteLocal(n) }, onDismiss = { deletingLocal = null })
+        } else {
+            VaultLocalTrashDialog(name, onConfirm = { deletingLocal = null; viewModel.deleteLocal(n) }, onDismiss = { deletingLocal = null })
+        }
     }
     if (confirmRotate) {
         AlertDialog(

@@ -32,6 +32,12 @@ data class DriveTimeTravel(
         }
     }
 
+    /**
+     * Drive 1.37 (`vaultPurge`), a folder of a vault: what is new since then goes for good, not into the trash — the
+     * preview warns, the result says "endgültig gelöscht", and "Rückgängig" cannot bring it back.
+     */
+    val forGood: Boolean get() = preview?.forGood == true
+
     /** Something to do, and nothing running. */
     val canRun: Boolean get() = step == Step.PREVIEW && (preview?.total ?: 0) > 0 && atMs != null
 

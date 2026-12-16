@@ -99,7 +99,7 @@ class DriveVaultDeleteUiTest {
     @Composable
     private fun Question(step: DriveVaultDeleteViewModel.Step.Confirm, area: DArea? = null, onType: (String) -> Unit = {}, onSend: () -> Unit = {}) {
         Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-            VaultDeleteContent(step, area, byName = step.way == "device" && step.name != null, onType = onType, onRecovery = {})
+            VaultDeleteContent(step, area, byName = com.gatecontrol.android.drive.vault.DriveVaultDeleteLogic.byName(step.way) && step.name != null, onType = onType, onRecovery = {})
             VaultDeleteGoButton(step, onSend)
         }
     }
@@ -159,6 +159,37 @@ class DriveVaultDeleteUiTest {
         rule.onNodeWithText("Kein Gerät ist mehr freigegeben").assertExists()
         rule.onNodeWithText("Als Verwalter", substring = true).assertExists()
         rule.onNodeWithText("Offline-Kopien", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Endgültig löschen").assertIsEnabled()
+    }
+
+    @Test
+    fun `Drive 1_37 - member - LOESCHEN typed is enough, this phone need not be approved`() {
+        page {
+            Question(DriveVaultDeleteViewModel.Step.Confirm(vault, summary().copy(ways = setOf("device", "member")), "member", null, "LÖSCHEN", typed = "LÖSCHEN"))
+        }
+        rule.onNodeWithText("Zur Bestätigung „LÖSCHEN“ eintippen").assertExists()
+        rule.onNodeWithText("Eines deiner Geräte ist für diesen Tresor freigegeben", substring = true).assertExists()
+        rule.onNodeWithText("Wiederherstellungsschlüssel").assertDoesNotExist()
+        rule.onNodeWithText("Endgültig löschen").assertIsEnabled()
+    }
+
+    @Test
+    fun `Drive 1_37 - member with the vault open here - its name is typed`() {
+        page {
+            Question(DriveVaultDeleteViewModel.Step.Confirm(vault, summary().copy(ways = setOf("member")), "member", "Ausweise", "Ausweise"))
+        }
+        rule.onNodeWithText("Zur Bestätigung den Namen eintippen").assertExists()
+        rule.onNodeWithText("Endgültig löschen").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `Drive 1_37 - a manager while devices are approved - for everyone, not the keyless text`() {
+        page {
+            Question(DriveVaultDeleteViewModel.Step.Confirm(vault, summary("family", people = 3).copy(ways = setOf("manage")), "manage", null, "LÖSCHEN", typed = "LÖSCHEN"))
+        }
+        rule.onNodeWithText("Als Verwalter dieses Bereichs kannst du den Tresor löschen", substring = true).assertExists()
+        rule.onNodeWithText("Für diesen Tresor ist kein Gerät mehr freigegeben", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Offline-Kopien", substring = true).assertExists()
         rule.onNodeWithText("Endgültig löschen").assertIsEnabled()
     }
 

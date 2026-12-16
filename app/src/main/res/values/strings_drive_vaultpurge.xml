@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Drive vaults (Drive 1.37, vaultPurge): a vault has no trash — a delete is at once and for good. -->
+<resources>
+    <string name="drive_vault_purge_title">Delete “%1$s” for good?</string>
+    <string name="drive_vault_purge_text_file">A vault has no trash. The file is deleted at once and for good – with all its versions, on every device. This cannot be undone.</string>
+    <string name="drive_vault_purge_text_folder">A vault has no trash. The folder and everything in it are deleted at once and for good – with all versions, on every device. This cannot be undone.</string>
+    <string name="drive_vault_purge_text_local">There is no trash and no copy on the server. It is deleted from this phone at once and for good. This cannot be undone.</string>
+    <string name="drive_vault_purge_go">Delete for good</string>
+    <plurals name="drive_vault_purge_bulk_title">
+        <item quantity="one">Delete %1$d item for good?</item>
+        <item quantity="other">Delete %1$d items for good?</item>
+    </plurals>
+    <string name="drive_vault_purge_bulk_text">A vault has no trash. Everything selected is deleted at once and for good – with all versions and everything inside the folders. This cannot be undone.</string>
+    <plurals name="drive_snack_purge">
+        <item quantity="one">%1$d item deleted for good</item>
+        <item quantity="other">%1$d items deleted for good</item>
+    </plurals>
+    <string name="drive_vault_local_forget_text_purge">“%1$s” is only on %2$s. The placeholder is deleted for good, without a trash – afterwards nothing reminds of it. If the device is lost, the content is gone for good.</string>
+    <plurals name="drive_tt_purge">
+        <item quantity="one">%1$d file new since then is deleted for good</item>
+        <item quantity="other">%1$d files new since then are deleted for good</item>
+    </plurals>
+    <string name="drive_tt_op_purge">delete for good</string>
+    <string name="drive_tt_purge_warn">A vault has no trash: what was added since then is deleted for good. “Undo” does not bring it back.</string>
+    <string name="drive_tt_purged">Deleted for good: %1$d</string>
+    <string name="drive_tt_purge_undo_note">“Undo” does not bring back what was deleted for good.</string>
+    <string name="drive_why_vault_delete">A vault is deleted with “Delete vault …”</string>
+</resources>

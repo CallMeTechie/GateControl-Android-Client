@@ -192,7 +192,7 @@ class DriveVaultDeleteViewModel @Inject constructor(
     }
 
     private fun confirmStep(vault: DVault, summary: DVaultSummary, way: String): Step.Confirm {
-        val name = if (way == DVaultSummary.WAY_DEVICE) session.nameOf(vault) else null
+        val name = if (DriveVaultDeleteLogic.byName(way)) session.nameOf(vault) else null
         return Step.Confirm(vault, summary, way, name, DriveVaultDeleteLogic.confirmWord(way, name, word))
     }
 
@@ -376,7 +376,7 @@ internal fun VaultDeleteDialog(
     onSend: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val byName = step.way == DVaultSummary.WAY_DEVICE && step.name != null
+    val byName = DriveVaultDeleteLogic.byName(step.way) && step.name != null
     AlertDialog(
         onDismissRequest = { if (!step.sending) onDismiss() },
         icon = {
@@ -424,7 +424,9 @@ internal fun VaultDeleteContent(
         Text(vaultDeleteScope(s, area), style = MaterialTheme.typography.bodySmall, color = x.muted)
     }
     val text = when {
-        step.way == DVaultSummary.WAY_MANAGE -> R.string.drive_vault_delete_text_keyless
+        step.way == DVaultSummary.WAY_MANAGE && s.keyless -> R.string.drive_vault_delete_text_keyless
+        // Drive 1.37: a manager also while devices are approved
+        step.way == DVaultSummary.WAY_MANAGE -> R.string.drive_vault_delete_text_manage
         s.scope == "mine" -> R.string.drive_vault_delete_text
         else -> R.string.drive_vault_delete_text_shared
     }
@@ -433,6 +435,8 @@ internal fun VaultDeleteContent(
         Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
     if (!s.keyless) Text(stringResource(R.string.drive_vault_delete_offline), style = MaterialTheme.typography.bodyMedium, color = x.muted)
+    // Drive 1.37: one approved device of the person is enough — this phone need not be one
+    if (step.way == DVaultSummary.WAY_MEMBER) Text(stringResource(R.string.drive_vault_delete_member_text), style = MaterialTheme.typography.bodyMedium, color = x.muted)
     if (step.way == DVaultSummary.WAY_RECOVERY) {
         Text(stringResource(R.string.drive_vault_delete_recovery_text), style = MaterialTheme.typography.bodyMedium, color = x.muted)
         GcTextField(

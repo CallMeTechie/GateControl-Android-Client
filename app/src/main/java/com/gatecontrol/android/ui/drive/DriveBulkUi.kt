@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -126,6 +127,7 @@ internal fun whyRes(why: DriveBulk.Why): Int = when (why) {
     DriveBulk.Why.ONLY_FILES -> R.string.drive_why_only_files
     DriveBulk.Why.NOT_MEDIA -> R.string.drive_why_not_media
     DriveBulk.Why.VAULT -> R.string.drive_why_vault
+    DriveBulk.Why.VAULT_DELETE -> R.string.drive_why_vault_delete
     DriveBulk.Why.NO_OFFICE -> R.string.drive_why_office
     DriveBulk.Why.NO_ALBUMS -> R.string.drive_why_albums
     DriveBulk.Why.SCAN_BLOCKED -> R.string.scan_drive_why_blocked
@@ -694,7 +696,7 @@ internal fun JobRows(job: DriveOps.Job, onCancel: () -> Unit) {
         "undo" -> stringResource(R.string.drive_snack_undo)
         "copy" -> stringResource(R.string.drive_op_copy, what, target)
         "move" -> stringResource(R.string.drive_op_move, what, target)
-        "trash" -> stringResource(R.string.drive_op_trash, what)
+        "trash" -> if (job.forGood) stringResource(R.string.drive_op_purge, what) else stringResource(R.string.drive_op_trash, what)
         "restore" -> stringResource(R.string.drive_op_restore, what)
         else -> stringResource(R.string.drive_op_purge, what)
     }
@@ -821,6 +823,8 @@ internal fun snackText(context: Context, s: DriveBulkActions.Snack): String {
         s.kind == "undo" -> context.getString(R.string.drive_snack_undone)
         s.kind == "move" -> r.getQuantityString(R.plurals.drive_snack_move, s.count, s.count, s.target ?: "…")
         s.kind == "copy" -> r.getQuantityString(R.plurals.drive_snack_copy, s.count, s.count, s.target ?: "…")
+        // Drive 1.37: in a vault at once and for good
+        s.kind == DriveBulkActions.KIND_PURGE -> r.getQuantityString(R.plurals.drive_snack_purge, s.count, s.count)
         else -> r.getQuantityString(R.plurals.drive_snack_trash, s.count, s.count)
     }
     val skipped = if (s.skipped > 0) r.getQuantityString(R.plurals.drive_snack_skipped, s.skipped, s.skipped) else ""
@@ -880,13 +884,20 @@ internal fun DriveBulkHost(bulk: DriveBulkActions, snackbar: SnackbarHostState, 
     }
     ask?.let { a -> BulkAskDialog(a, onAnswer = bulk::answer) }
     confirm?.let { nodes ->
+        // Drive 1.37: in a vault there is no trash — the question says "endgültig"
+        val forGood = bulk.forGood()
         AlertDialog(
             onDismissRequest = bulk::cancelDelete,
-            title = { Text(pluralStringResource(R.plurals.drive_bulk_delete_title, nodes.size, nodes.size)) },
-            text = { Text(stringResource(R.string.drive_bulk_delete_text)) },
+            title = {
+                Text(
+                    if (forGood) pluralStringResource(R.plurals.drive_vault_purge_bulk_title, nodes.size, nodes.size)
+                    else pluralStringResource(R.plurals.drive_bulk_delete_title, nodes.size, nodes.size),
+                )
+            },
+            text = { Text(stringResource(if (forGood) R.string.drive_vault_purge_bulk_text else R.string.drive_bulk_delete_text)) },
             confirmButton = {
-                TextButton(onClick = bulk::deleteConfirmed, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.drive_bulk_delete_go), color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = bulk::deleteConfirmed, modifier = Modifier.heightIn(min = 48.dp).testTag("bulk-delete-go")) {
+                    Text(stringResource(if (forGood) R.string.drive_vault_purge_go else R.string.drive_bulk_delete_go), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = { TextButton(onClick = bulk::cancelDelete, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.drive_cancel)) } },

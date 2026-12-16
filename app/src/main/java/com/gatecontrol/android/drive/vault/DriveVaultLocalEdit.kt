@@ -72,6 +72,16 @@ class DriveVaultLocalEdit internal constructor(
     }
 
     /**
+     * Drive 1.37 (`vaultPurge`, nothing of a vault in a trash): the entry [itemId] and everything below it go **at once
+     * and for good** — out of the index, their files overwritten and deleted. There is no copy anywhere else.
+     */
+    fun purgeNow(folderId: Long, itemId: Long): DResult<Unit> {
+        writable(folderId) ?: return DResult.Failed("local_locked", 0)
+        store.purgeItem(folderId, itemId) ?: return DResult.Failed("not_found", 0)
+        return DResult.Ok(Unit)
+    }
+
+    /**
      * The trash entry [entryId] back where it was (or at the top, when that folder is gone); a name taken there by now
      * gets a free one, "Name (2)" (as Drive's trash does). Returns the name it has now.
      */

@@ -186,6 +186,19 @@ class DriveBulkTest {
         assertTrue(DriveBulk.can(DriveBulk.Action.COPY, ns, inVault, all).ok)
     }
 
+    @Test
+    fun `Drive 1_37 - a vault's own folder is deleted only as a vault, its content still in its pages`() {
+        val v = "a".repeat(22)
+        val root = node(1, dir = true, vault = v)
+        val purge = me(DMe.FEATURE_BULK, DMe.FEATURE_VAULT_PURGE)
+        assertEquals(DriveBulk.Why.VAULT_DELETE, DriveBulk.can(DriveBulk.Action.DELETE, listOf(root, node(2)), writable, purge).why)
+        // an older Drive: as before (the server decides)
+        assertTrue(DriveBulk.can(DriveBulk.Action.DELETE, listOf(root), writable, me(DMe.FEATURE_BULK)).ok)
+        // inside the vault's pages: its folders and files go (for good)
+        val inVault = DriveBulk.Where(writable = { true }, vault = true)
+        assertTrue(DriveBulk.can(DriveBulk.Action.DELETE, listOf(node(3, dir = true, vault = v), node(4, vault = v)), inVault, purge).ok)
+    }
+
     // ─── the target ─────────────────────────────────────────────────
 
     private fun folder(id: Long, crumbs: List<Long> = listOf(1), role: String = "write", vault: String? = null) = DFolder(

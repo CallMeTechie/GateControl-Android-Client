@@ -110,6 +110,27 @@ class DriveVaultDeleteViewModelTest {
     }
 
     @Test
+    fun `Drive 1_37 - this phone not approved, another device of mine is - LOESCHEN, no key, no proof`() = runTest(dispatcher) {
+        every { session.nameOf(any<DVault>()) } returns null
+        coEvery { delete.summary(vaultId) } returns DResult.Ok(summary(setOf("device", "member", "recovery")))
+        coEvery { delete.approvedHere(vault) } returns false
+        coEvery { delete.delete(vault, "member", null) } returns DriveVaultDelete.Outcome.Deleted(DVaultDeleted(vaultId, 3, 214, 9, 1, "member"))
+        val vm = model()
+        vm.start(vault, "LÖSCHEN")
+        advanceUntilIdle()
+        val c = vm.step.value as DriveVaultDeleteViewModel.Step.Confirm
+        assertEquals("member", c.way)
+        assertEquals("LÖSCHEN", c.word)
+        vm.type("LÖSCHEN")
+        assertTrue((vm.step.value as DriveVaultDeleteViewModel.Step.Confirm).ready)
+        assertFalse(vm.needsAuthToSend())
+        vm.send()
+        advanceUntilIdle()
+        coVerify { delete.delete(vault, "member", null) }
+        assertNull(vm.step.value)
+    }
+
+    @Test
     fun `no key here - the recovery key and LOESCHEN`() = runTest(dispatcher) {
         coEvery { delete.summary(vaultId) } returns DResult.Ok(summary(setOf("device", "recovery")))
         coEvery { delete.approvedHere(vault) } returns false

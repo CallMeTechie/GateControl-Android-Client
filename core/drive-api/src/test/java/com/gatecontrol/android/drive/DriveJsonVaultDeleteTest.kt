@@ -48,6 +48,18 @@ class DriveJsonVaultDeleteTest {
     }
 
     @Test
+    fun `Drive 1_37 - the feature vaultPurge, the way member, a time travel for good`() {
+        val me = DriveJson.me(json("""{"me":{"id":1},"features":["vault","vaultDelete","vaultPurge"]}"""))!!
+        assertTrue(me.has(DMe.FEATURE_VAULT_PURGE))
+        val s = DriveJson.vaultSummary(json("""{"summary":{"vaultId":"$vault","nodeId":3,"ways":["device","member","manage"]}}"""))!!
+        assertEquals(setOf("device", "member", "manage"), s.ways)
+        val d = DriveJson.vaultDeleted(json("""{"deleted":true,"vaultId":"$vault","nodeId":3,"files":1,"folders":0,"bytes":5,"via":"member"}"""))!!
+        assertEquals("member", d.via)
+        assertTrue(DriveJson.timeTravelPreview(json("""{"restore":0,"revert":0,"trash":2,"move":0,"forGood":true}"""))!!.forGood)
+        assertFalse(DriveJson.timeTravelPreview(json("""{"restore":0,"revert":0,"trash":2,"move":0}"""))!!.forGood)
+    }
+
+    @Test
     fun `a summary without the ids is none, missing numbers are 0`() {
         assertNull(DriveJson.vaultSummary(json("""{"summary":{"nodeId":3}}""")))
         assertNull(DriveJson.vaultSummary(json("""{}""")))

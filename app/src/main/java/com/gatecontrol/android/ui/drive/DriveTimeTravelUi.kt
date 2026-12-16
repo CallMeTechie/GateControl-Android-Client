@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -89,7 +90,7 @@ internal fun TimeTravelDialogs(
             AlertDialog(
                 onDismissRequest = onClose,
                 title = { Text(stringResource(if (t.undone) R.string.drive_tt_undone_title else R.string.drive_tt_done_title)) },
-                text = { ResultText(r, t.error) },
+                text = { ResultText(r, t.error, t.forGood && !t.undone) },
                 confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.drive_tt_done)) } },
                 dismissButton = if (t.canUndo) ({ TextButton(onClick = onUndo) { Text(stringResource(R.string.drive_tt_undo)) } }) else null,
             )
@@ -130,7 +131,12 @@ private fun PreviewText(t: DriveTimeTravel, p: DTimeTravelPreview) {
         } else {
             if (p.restore > 0) Text("• " + pluralStringResource(R.plurals.drive_tt_restore, p.restore, p.restore))
             if (p.revert > 0) Text("• " + pluralStringResource(R.plurals.drive_tt_revert, p.revert, p.revert))
-            if (p.trash > 0) Text("• " + pluralStringResource(R.plurals.drive_tt_trash, p.trash, p.trash))
+            if (p.trash > 0) {
+                Text(
+                    "• " + if (p.forGood) pluralStringResource(R.plurals.drive_tt_purge, p.trash, p.trash) else pluralStringResource(R.plurals.drive_tt_trash, p.trash, p.trash),
+                    color = if (p.forGood) MaterialTheme.colorScheme.error else Color.Unspecified,
+                )
+            }
             if (p.move > 0) Text("• " + pluralStringResource(R.plurals.drive_tt_move, p.move, p.move))
             if (p.lost > 0) Text("• " + pluralStringResource(R.plurals.drive_tt_lost, p.lost, p.lost), color = x.warn)
             if (p.sample.isNotEmpty()) {
@@ -139,14 +145,19 @@ private fun PreviewText(t: DriveTimeTravel, p: DTimeTravelPreview) {
                     val op = when (s.op) {
                         "restore" -> stringResource(R.string.drive_tt_op_restore)
                         "revert" -> stringResource(R.string.drive_tt_op_revert)
-                        "trash" -> stringResource(R.string.drive_tt_op_trash)
+                        "trash" -> stringResource(if (p.forGood) R.string.drive_tt_op_purge else R.string.drive_tt_op_trash)
                         "move" -> stringResource(R.string.drive_tt_op_move)
                         else -> s.op
                     }
                     Text("${s.path?.takeIf { it.isNotBlank() } ?: s.name} · $op", style = MaterialTheme.typography.bodySmall, color = x.muted)
                 }
             }
-            Text(stringResource(R.string.drive_tt_safe), style = MaterialTheme.typography.bodySmall, color = x.muted)
+            if (p.forGood) {
+                // Drive 1.37: a vault has no trash — what is new since then is gone for good
+                GcBanner(tone = GcTone.Error, icon = GcIcons.Alert) { Text(stringResource(R.string.drive_tt_purge_warn), style = MaterialTheme.typography.bodySmall) }
+            } else {
+                Text(stringResource(R.string.drive_tt_safe), style = MaterialTheme.typography.bodySmall, color = x.muted)
+            }
         }
         if (p.limited) {
             GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) {
@@ -161,17 +172,19 @@ private fun PreviewText(t: DriveTimeTravel, p: DTimeTravelPreview) {
 }
 
 @Composable
-private fun ResultText(r: DTimeTravelResult, error: String?) {
+private fun ResultText(r: DTimeTravelResult, error: String?, forGood: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val lines = listOfNotNull(
             r.restored.takeIf { it > 0 }?.let { stringResource(R.string.drive_tt_restored, it) },
             r.reverted.takeIf { it > 0 }?.let { stringResource(R.string.drive_tt_reverted, it) },
-            r.trashed.takeIf { it > 0 }?.let { stringResource(R.string.drive_tt_trashed, it) },
+            r.trashed.takeIf { it > 0 }?.let { stringResource(if (forGood) R.string.drive_tt_purged else R.string.drive_tt_trashed, it) },
             r.moved.takeIf { it > 0 }?.let { stringResource(R.string.drive_tt_moved, it) },
         )
         if (lines.isEmpty()) Text(stringResource(R.string.drive_tt_nothing_done)) else lines.forEach { Text("• $it") }
         if (r.failed > 0) Text(stringResource(R.string.drive_tt_failed, r.failed), color = MaterialTheme.colorScheme.error)
         if (r.lost > 0) Text(pluralStringResource(R.plurals.drive_tt_lost, r.lost, r.lost), color = GateControlTheme.extraColors.warn)
+        // what went for good does not come back with "Rückgängig"
+        if (forGood && r.trashed > 0) Text(stringResource(R.string.drive_tt_purge_undo_note), style = MaterialTheme.typography.bodySmall, color = GateControlTheme.extraColors.muted)
         error?.let { Text(ttError(it), color = MaterialTheme.colorScheme.error) }
     }
 }

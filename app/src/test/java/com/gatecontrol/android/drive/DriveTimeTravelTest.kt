@@ -14,6 +14,19 @@ class DriveTimeTravelTest {
     private val result = DTimeTravelResult("at", "2026-10-28T09:00:00Z", 1, 0, 2, 0, 0)
 
     @Test
+    fun `Drive 1_37 - a vault's folder - the preview says for good, the result keeps it`() {
+        var t = DriveTimeTravel(folder).pick(now - 60_000, now)
+        assertFalse(t.forGood)
+        t = t.previewed(DResult.Ok(DTimeTravelPreview("at", null, 0, 0, 2, 0, emptyList(), false, forGood = true)))
+        assertTrue(t.forGood)
+        t = t.running().ran(DResult.Ok(result))
+        assertEquals(DriveTimeTravel.Step.DONE, t.step)
+        assertTrue(t.forGood)
+        // "Rückgängig" stays offered (it turns back what it can)
+        assertTrue(t.canUndo)
+    }
+
+    @Test
     fun `a time in the future is refused`() {
         val t = DriveTimeTravel(folder).pick(now + 1, now)
         assertEquals(DriveTimeTravel.Step.PICK, t.step)
