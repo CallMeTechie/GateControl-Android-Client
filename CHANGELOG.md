@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.179.1] - 2026-12-16
+
+### Fixes
+- Brücken-Chat beim Öffnen neu laden, wenn der Cache „abgemeldet“ sagt (#349)
+
+---
+
 ## [1.179.0] - 2026-12-16
 
 ### Features
