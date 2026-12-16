@@ -557,8 +557,9 @@ class DriveVaultLocalStore internal constructor(private val dataRoot: File, priv
     fun purgeExpiredAll(now: Long): Int = load().keys.sumOf { runCatching { purgeExpired(it, now) }.getOrDefault(0) }
 
     /**
-     * Drive 1.37 (`vaultPurge`): nothing of a vault lies in a trash — the trash of every folder kept here goes for good
-     * at once (what an older version of the app put there). Returns how many entries went.
+     * Nothing of a vault lies in a trash on this phone (whatever the server can): the trash of every folder kept here goes
+     * for good at once (what an older version of the app put there) — at each start of the app and in the daily look.
+     * Returns how many entries went.
      */
     fun purgeTrashAll(): Int = load().values.sumOf { f ->
         if (f.trash.isEmpty()) 0 else runCatching { dropTrash(f.nodeId, f.trash.mapTo(HashSet()) { it.id }); f.trash.size }.getOrDefault(0)

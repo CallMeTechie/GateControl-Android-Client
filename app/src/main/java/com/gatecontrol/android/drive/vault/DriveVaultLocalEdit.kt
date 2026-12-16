@@ -62,8 +62,9 @@ class DriveVaultLocalEdit internal constructor(
     }
 
     /**
-     * The entry [itemId] and everything below it go into the trash of the folder kept here (30 days, still encrypted
-     * with LK where they are — there is no copy anywhere else).
+     * The entry [itemId] and everything below it go into the trash of the folder kept here (the way of older versions;
+     * the app no longer deletes so — a vault has no trash on this phone, see [purgeNow]; kept to read and test what
+     * such a trash holds until it goes for good at the next start).
      */
     fun delete(folderId: Long, itemId: Long): DResult<Unit> {
         writable(folderId) ?: return DResult.Failed("local_locked", 0)
@@ -72,8 +73,9 @@ class DriveVaultLocalEdit internal constructor(
     }
 
     /**
-     * Drive 1.37 (`vaultPurge`, nothing of a vault in a trash): the entry [itemId] and everything below it go **at once
-     * and for good** — out of the index, their files overwritten and deleted. There is no copy anywhere else.
+     * Deleting in a folder kept here (nothing of a vault in a trash, whatever the server can): the entry [itemId] and
+     * everything below it go **at once and for good** — out of the index, their files overwritten and deleted. There
+     * is no copy anywhere else.
      */
     fun purgeNow(folderId: Long, itemId: Long): DResult<Unit> {
         writable(folderId) ?: return DResult.Failed("local_locked", 0)
