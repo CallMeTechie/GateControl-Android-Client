@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.179.0] - 2026-12-16
+
+### Features
+- Tresor-Inhalte endgültig löschen (Drive 1.37) (#348)
+
+---
+
 ## [1.178.0] - 2026-12-15
 
 ### Features
