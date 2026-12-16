@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.178.0] - 2026-12-15
+
+### Features
+- Tresor löschen – sofort und unwiderruflich (#347)
+
+---
+
 ## [1.177.0] - 2026-12-10
 
 ### Features
