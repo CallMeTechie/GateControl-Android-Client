@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.179.2] - 2026-12-16
+
+### Fixes
+- Tresor-Dateien auf dem Gerät nie in einen Papierkorb (#350)
+
+---
+
 ## [1.179.1] - 2026-12-16
 
 ### Fixes
