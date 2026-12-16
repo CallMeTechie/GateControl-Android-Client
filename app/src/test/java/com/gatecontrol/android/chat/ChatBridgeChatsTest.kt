@@ -128,6 +128,16 @@ class ChatBridgeChatsTest {
     }
 
     @Test
+    fun `an opened chat from the cache is asked again while its link was not well`() {
+        assertFalse(ChatBridgeChat.recheck(conv(state = "ok")))
+        assertFalse(ChatBridgeChat.recheck(conv(state = "ok", closed = true)), "closed is the chat's own, not the link's")
+        for (s in listOf("logged_out", "unreachable", "unlinked", "locked", "off")) assertTrue(ChatBridgeChat.recheck(conv(state = s)), s)
+        val plain = ChatJson.conversation(json(convJson().replace(""""bridge":{"network":"whatsapp","label":"WhatsApp","state":"ok","closed":false,"supports":$supports},""", "")))!!
+        assertNull(plain.bridge)
+        assertFalse(ChatBridgeChat.recheck(plain))
+    }
+
+    @Test
     fun `the list - a filter per service and the mark at the picture`() {
         val wa = conv()
         val gc = conv().copy(id = 5, bridge = null)
