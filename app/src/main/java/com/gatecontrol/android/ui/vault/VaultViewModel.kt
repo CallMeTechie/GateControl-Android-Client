@@ -188,6 +188,16 @@ class VaultViewModel @Inject constructor(
 
     fun toggleFavorite(e: Entry) = save(e.id, e.vaultId, e.data.copy(fav = !e.data.fav)) { }
 
+    /**
+     * Plugin 1.8.0: one backup code of entry [id] marked used today ([used] false: open again) — on the entry's newest
+     * version. Only for a vault with write access (the screens never offer it otherwise; the repository refuses too).
+     */
+    fun setBackupUsed(id: String, key: String, used: Boolean, done: (VaultRepository.Save) -> Unit = {}) {
+        val e = repository.entry(id) ?: return
+        val d = com.gatecontrol.android.vault.VaultBackupCodes.setUsed(e.data, key, if (used) com.gatecontrol.android.vault.VaultBackupCodes.today() else null) ?: return
+        save(e.id, e.vaultId, d, done)
+    }
+
     fun trash(id: String, done: (VResult<Unit>) -> Unit) = viewModelScope.launch { done(repository.trash(id)) }
     fun restore(id: String, done: (VResult<Unit>) -> Unit) = viewModelScope.launch { done(repository.restore(id)) }
     fun purge(id: String, done: (VResult<Unit>) -> Unit) = viewModelScope.launch { done(repository.purge(id)) }

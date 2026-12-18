@@ -68,6 +68,7 @@ import com.gatecontrol.android.ui.theme.GateControlTheme
 import com.gatecontrol.android.ui.theme.MonoFontFamily
 import com.gatecontrol.android.vault.EntryData
 import com.gatecontrol.android.vault.VaultApiKey
+import com.gatecontrol.android.vault.VaultBackupCodes
 import com.gatecontrol.android.vault.VaultGenerator
 import com.gatecontrol.android.vault.VaultRepository
 import com.gatecontrol.android.vault.VaultTags
@@ -335,6 +336,20 @@ fun VaultEditScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GcSecondaryButton(stringResource(R.string.vault_add_url), onClick = { draft = draft.copy(urls = urls + "") }, icon = GcIcons.Plus, fillWidth = false)
                         GcSecondaryButton(stringResource(R.string.vault_add_app), onClick = { draft = draft.copy(apps = draft.apps + "") }, icon = GcIcons.Plus, fillWidth = false)
+                    }
+                }
+                // plugin 1.8.0: the backup codes of a login / 2FA entry, one per line (a later version's format: not here)
+                if (draft.type in VaultBackupCodes.TYPES) {
+                    if (draft.backupEditable) {
+                        var codesText by remember(id) { mutableStateOf(VaultBackupCodes.toText(start.backup)) }
+                        if (codesText.isNotBlank()) com.gatecontrol.android.ui.components.SecureScreenEffect()
+                        GcTextField(
+                            codesText, { t -> codesText = t; draft = VaultBackupCodes.fromText(draft, t) }, stringResource(R.string.vault_bk_edit_field),
+                            singleLine = false, mono = true, hint = stringResource(R.string.vault_bk_edit_hint),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                        )
+                    } else {
+                        Text(stringResource(R.string.vault_bk_later), style = MaterialTheme.typography.bodySmall, color = x.muted)
                     }
                 }
                 // vault

@@ -55,6 +55,7 @@ import com.gatecontrol.android.vault.Entry
 import com.gatecontrol.android.vault.EntryData
 import com.gatecontrol.android.vault.VResult
 import com.gatecontrol.android.vault.VaultApiKey
+import com.gatecontrol.android.vault.VaultBackupCodes
 import com.gatecontrol.android.vault.VaultMatch
 import com.gatecontrol.android.vault.VaultRepository
 import com.gatecontrol.android.vault.VaultTotp
@@ -305,6 +306,9 @@ fun VaultEntryScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var rotate by remember { mutableStateOf(false) }
     var convert by remember { mutableStateOf(false) }
+    // plugin 1.8.0: the backup code import over the entry, the code just copied („Als verbraucht“)
+    var backupImport by remember { mutableStateOf(false) }
+    var copiedCode by remember { mutableStateOf<VaultBackupCodes.Code?>(null) }
     VaultLockGate(viewModel, onForgot) {
         val entry: Entry? = entries.firstOrNull { it.id == id }
         if (entry == null) {
@@ -343,10 +347,19 @@ fun VaultEntryScreen(
                         )
                     }
                     if (keysInNote > 0 && canWrite && !entry.trashed) VaultNoteKeysNotice(keysInNote, onConvert = { convert = true })
+                    // codes kept in the note or a custom field: „Übernehmen?“
+                    if (editable && !entry.trashed) VaultBackupOfferNotice(entry.data) { d -> viewModel.save(entry.id, entry.vaultId, d) { r -> error = saveError(viewModel, r) } }
                     VaultEntryFields(
                         entry.data, viewModel.clipboardSeconds,
                         onTag = { t -> viewModel.setTagFilter(com.gatecontrol.android.vault.VaultTags.Filter(tag = t)); onShowList() },
-                    ) { toast = it }
+                    ) { toast = it; copiedCode = null }
+                    // plugin 1.8.0: the backup codes of a login / 2FA entry (ticks only with write access)
+                    VaultBackupSection(
+                        entry.data, canTick = editable && !entry.trashed, clipboardSeconds = viewModel.clipboardSeconds, readOnlyHint = !canWrite,
+                        onTick = { k, used -> viewModel.setBackupUsed(entry.id, k, used) { r -> error = saveError(viewModel, r) } },
+                        onImport = { backupImport = true },
+                        onCopied = { c -> toast = null; copiedCode = c },
+                    )
                     if (entry.data.type == VaultApiKey.TYPE) VaultApiKeyActions(entry.data, viewModel.clipboardSeconds) { toast = it }
                     if (entry.data.type == "wifi") {
                         // 1.4.0: the Wi-Fi QR code, large; the shares on the wall tablet / portal (not before the server has the entry)
@@ -382,7 +395,13 @@ fun VaultEntryScreen(
                 }
             }
             VaultToast(toast, onGone = { toast = null }, modifier = Modifier.align(Alignment.BottomCenter))
+            VaultBackupCopiedBar(
+                copiedCode, canTick = editable && !entry.trashed,
+                onMark = { c -> viewModel.setBackupUsed(entry.id, c.key, true) { r -> error = saveError(viewModel, r) } },
+                onGone = { copiedCode = null }, modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
+        if (backupImport) VaultBackupImportSheet(viewModel, start = null, fixedEntry = entry.id, onClose = { backupImport = false })
         if (rotate) {
             VaultApiKeyRotateDialog(entry.data, onDismiss = { rotate = false }, onSave = { d ->
                 rotate = false

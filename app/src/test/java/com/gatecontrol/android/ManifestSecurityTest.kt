@@ -432,6 +432,18 @@ class ManifestSecurityTest {
     }
 
     @Test
+    fun `the share target of Vault backup codes is off until the server offers Vault, text and PDF only`() {
+        val activity = components("activity").first { it.androidAttr("name").endsWith("VaultBackupShareActivity") }
+        assertEquals("true", activity.androidAttr("exported"), "for the system's share sheet")
+        assertEquals("false", activity.androidAttr("enabled"), "switched on at runtime only while the plugin is there")
+        assertEquals("true", activity.androidAttr("excludeFromRecents"))
+        val types = (0 until activity.getElementsByTagName("data").length).map { (activity.getElementsByTagName("data").item(it) as Element).androidAttr("mimeType") }
+        assertEquals(setOf("text/plain", "application/pdf"), types.toSet())
+        val actions = (0 until activity.getElementsByTagName("action").length).map { (activity.getElementsByTagName("action").item(it) as Element).androidAttr("name") }
+        assertEquals(setOf("android.intent.action.SEND"), actions.toSet())
+    }
+
+    @Test
     fun `the share target of Notizen und Aufgaben is off until the server offers the plugin, its opened files have their own folder`() {
         val activity = components("activity").first { it.androidAttr("name").endsWith("NotizenShareActivity") }
         assertEquals("true", activity.androidAttr("exported"), "for the system's share sheet")

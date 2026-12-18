@@ -1,0 +1,4449 @@
+{
+  "$comment": "gatecontrol-vault 1.8.0: backup code rules every client checks (plugin README \"Backup-Codes\"). Copy as it is into gatecontrol-client-core (src/utils/vault.js) and the Android app (VaultBackupCodes.kt) and run every section. Entry key `backup` (top level, never in `fields`; missing when there are no codes, never {codes: []}): { codes: [{ c, used? }], added?, source? } — c the code as written (NFC; U+0000-001F, U+007F and \",\" -> blank; runs of JavaScript \\s -> one blank; trimmed; 1-64 code points, a longer one is dropped), used an ISO day or missing (another value of a later version is kept and counts as used), added an ISO day, source file | pdf | paste | manual | note | import. Other keys of the object and of each code are kept. At most 50 codes, first ones in order. Same code: key = cleaned code without \" \" and \"-\", toUpperCase(); the first stays, used if either is (the earlier ISO day). `backup` of another shape (not an object with an array `codes` of objects with a string `c`) is kept exactly as it is: shown read-only, never ticked. Only login and totp show the section; other types keep the key. State: total >= 2 and left == 0 -> \"empty\" (red); total >= 2 and left <= 2 -> \"low\" (yellow, filter „Wenige Backup-Codes“); else \"ok\" (a single recovery code never warns). Sections: cleanCode {in, out}; sameCode {a, b, same}; normalize {in (a backup value), out (null = no key), editable}; entry {in (entry JSON), hasKey, stored, editable}; info {backup, total, left, used, single, state, lastUsed}; summary {entry, backupLeft, backupTotal (null: no badge), low}; setUsed {backup, key, day (null: open again), out (null: no such code)}; apply {before, codes ([{c, used: true = today | day}]), today, source, out}. parse {text, fileName, codes: [{c, used, sure}] in the result order, shape (\"4+4 digit\" = group lengths with their joins + class; null), expected (known shapes: \"4+4 digit\" 10, \"5-5 hex\" 16, \"4-4 lower-alnum\" 10, \"10 upper-alnum\" 10, \"5-5-5-5-5 upper-alnum\" 1; else null), service, serviceFrom (\"head\" | \"file\" | null), account, single, lines (the kind of each line: code | unsure | ignored | empty)} — parseBackupCodes(text, { fileName }). pdfText {fileName, items: [{str, x, y, w, h, page}] (text items as pdf.js gives them: x = transform[4], y = transform[5], w = width, h = height; extracted from test/fixtures/backup-pdf/<fileName>, rounded to 2 decimals), text (pdfText(items)), then the same keys as parse for parseBackupCodes(text, { fileName })}. pdfFiles {file, error | null, codes}: what the portal reads from the PDFs in test/fixtures/backup-pdf (clients with their own PDF reader may check them too). decode {hex (the file bytes), text}: decodeText — UTF-8 (with or without BOM), UTF-16 LE / BE with BOM, else Windows-1252. serviceFromFile {in, out}. note {notes, codes ([{c, used}] or null), lines (the note lines the block holds)}. offer {entry, offer (null or {from: \"note\" | \"custom\", codes, lines | index})}. takeOver {entry, remove, today, out}. merge {mine, theirs, base?, out (null: a normal conflict)}: backupMerge — without base: theirs with each code used on the earliest day either side has; with base: three-way, the side that changed a mark wins (mine first). csvLine {backup, line, back (codes read back with today = \"2026-12-18\")}: the line in the `fields` column of Vault's own CSV. target {query {service, account}, writable?, best, ranked [{id, score, why}]} over targetSummaries: backupTarget. importRedirect {text, code}: parseImport of a file that is no export.",
+  "version": 1,
+  "today": "2026-12-18",
+  "limits": {
+    "maxCodes": 50,
+    "maxChars": 64,
+    "maxText": 65536,
+    "low": 2
+  },
+  "cleanCode": [
+    {
+      "in": "1047 2291",
+      "out": "1047 2291"
+    },
+    {
+      "in": "  1047   2291  ",
+      "out": "1047 2291"
+    },
+    {
+      "in": "1047\t2291",
+      "out": "1047 2291"
+    },
+    {
+      "in": "k7m2-qp9x",
+      "out": "k7m2-qp9x"
+    },
+    {
+      "in": "a b c d",
+      "out": "a b c d"
+    },
+    {
+      "in": "école12",
+      "out": "école12"
+    },
+    {
+      "in": "12,34",
+      "out": "12 34"
+    },
+    {
+      "in": "\u0007ABC123",
+      "out": "ABC123"
+    },
+    {
+      "in": "",
+      "out": ""
+    },
+    {
+      "in": "   ",
+      "out": ""
+    },
+    {
+      "in": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "out": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "in": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "out": ""
+    },
+    {
+      "in": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "out": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    },
+    {
+      "in": "R7K2M-9QXTB-4WZ8N-P3VEH-6JD5C",
+      "out": "R7K2M-9QXTB-4WZ8N-P3VEH-6JD5C"
+    }
+  ],
+  "sameCode": [
+    {
+      "a": "k7m2-qp9x",
+      "b": "K7M2 QP9X",
+      "same": true
+    },
+    {
+      "a": "1047 2291",
+      "b": "10472291",
+      "same": true
+    },
+    {
+      "a": "1047 2291",
+      "b": "1047-2291",
+      "same": true
+    },
+    {
+      "a": "ab12cd",
+      "b": "AB12CE",
+      "same": false
+    },
+    {
+      "a": "straße1",
+      "b": "STRASSE1",
+      "same": true
+    },
+    {
+      "a": "10 47",
+      "b": "1 047",
+      "same": true
+    }
+  ],
+  "normalize": [
+    {
+      "in": {
+        "codes": [
+          {
+            "c": "1047 2291",
+            "used": "2026-12-02"
+          },
+          {
+            "c": "3385 6102"
+          }
+        ],
+        "added": "2026-12-18",
+        "source": "file"
+      },
+      "out": {
+        "codes": [
+          {
+            "c": "1047 2291",
+            "used": "2026-12-02"
+          },
+          {
+            "c": "3385 6102"
+          }
+        ],
+        "added": "2026-12-18",
+        "source": "file"
+      },
+      "editable": true
+    },
+    {
+      "in": {
+        "codes": []
+      },
+      "out": null,
+      "editable": true
+    },
+    {
+      "in": {
+        "codes": [
+          {
+            "c": "  "
+          },
+          {
+            "c": ""
+          }
+        ]
+      },
+      "out": null,
+      "editable": true
+    },
+    {
+      "in": {
+        "codes": [
+          {
+            "c": "1047 2291"
+          },
+          {
+            "c": "10472291",
+            "used": "2026-12-03"
+          },
+          {
+            "c": "1047-2291",
+            "used": "2026-12-01"
+          }
+        ]
+      },
+      "out": {
+        "codes": [
+          {
+            "c": "1047 2291",
+            "used": "2026-12-01"
+          }
+        ]
+      },
+      "editable": true
+    },
+    {
+      "in": {
+        "codes": [
+          {
+            "c": "1047 2291",
+            "used": true
+          },
+          {
+            "c": "3385 6102",
+            "used": null
+          },
+          {
+            "c": "7741 9023",
+            "used": false
+          },
+          {
+            "c": "5520 7314",
+            "used": ""
+          }
+        ]
+      },
+      "out": {
+        "codes": [
+          {
+            "c": "1047 2291",
+            "used": true
+          },
+          {
+            "c": "3385 6102"
+          },
+          {
+            "c": "7741 9023"
+          },
+          {
+            "c": "5520 7314"
+          }
+        ]
+      },
+      "editable": true
+    },
+    {
+      "in": {
+        "codes": [
+          {
+            "c": "1047 2291",
+            "note": "later key"
+          }
+        ],
+        "later": {
+          "x": 1
+        },
+        "source": "scanner"
+      },
+      "out": {
+        "codes": [
+          {
+            "c": "1047 2291",
+            "note": "later key"
+          }
+        ],
+        "source": "scanner",
+        "later": {
+          "x": 1
+        }
+      },
+      "editable": true
+    },
+    {
+      "in": {
+        "codes": [
+          {
+            "c": "code 1000"
+          },
+          {
+            "c": "code 1001"
+          },
+          {
+            "c": "code 1002"
+          },
+          {
+            "c": "code 1003"
+          },
+          {
+            "c": "code 1004"
+          },
+          {
+            "c": "code 1005"
+          },
+          {
+            "c": "code 1006"
+          },
+          {
+            "c": "code 1007"
+          },
+          {
+            "c": "code 1008"
+          },
+          {
+            "c": "code 1009"
+          },
+          {
+            "c": "code 1010"
+          },
+          {
+            "c": "code 1011"
+          },
+          {
+            "c": "code 1012"
+          },
+          {
+            "c": "code 1013"
+          },
+          {
+            "c": "code 1014"
+          },
+          {
+            "c": "code 1015"
+          },
+          {
+            "c": "code 1016"
+          },
+          {
+            "c": "code 1017"
+          },
+          {
+            "c": "code 1018"
+          },
+          {
+            "c": "code 1019"
+          },
+          {
+            "c": "code 1020"
+          },
+          {
+            "c": "code 1021"
+          },
+          {
+            "c": "code 1022"
+          },
+          {
+            "c": "code 1023"
+          },
+          {
+            "c": "code 1024"
+          },
+          {
+            "c": "code 1025"
+          },
+          {
+            "c": "code 1026"
+          },
+          {
+            "c": "code 1027"
+          },
+          {
+            "c": "code 1028"
+          },
+          {
+            "c": "code 1029"
+          },
+          {
+            "c": "code 1030"
+          },
+          {
+            "c": "code 1031"
+          },
+          {
+            "c": "code 1032"
+          },
+          {
+            "c": "code 1033"
+          },
+          {
+            "c": "code 1034"
+          },
+          {
+            "c": "code 1035"
+          },
+          {
+            "c": "code 1036"
+          },
+          {
+            "c": "code 1037"
+          },
+          {
+            "c": "code 1038"
+          },
+          {
+            "c": "code 1039"
+          },
+          {
+            "c": "code 1040"
+          },
+          {
+            "c": "code 1041"
+          },
+          {
+            "c": "code 1042"
+          },
+          {
+            "c": "code 1043"
+          },
+          {
+            "c": "code 1044"
+          },
+          {
+            "c": "code 1045"
+          },
+          {
+            "c": "code 1046"
+          },
+          {
+            "c": "code 1047"
+          },
+          {
+            "c": "code 1048"
+          },
+          {
+            "c": "code 1049"
+          },
+          {
+            "c": "code 1050"
+          },
+          {
+            "c": "code 1051"
+          },
+          {
+            "c": "code 1052"
+          },
+          {
+            "c": "code 1053"
+          },
+          {
+            "c": "code 1054"
+          }
+        ]
+      },
+      "out": {
+        "codes": [
+          {
+            "c": "code 1000"
+          },
+          {
+            "c": "code 1001"
+          },
+          {
+            "c": "code 1002"
+          },
+          {
+            "c": "code 1003"
+          },
+          {
+            "c": "code 1004"
+          },
+          {
+            "c": "code 1005"
+          },
+          {
+            "c": "code 1006"
+          },
+          {
+            "c": "code 1007"
+          },
+          {
+            "c": "code 1008"
+          },
+          {
+            "c": "code 1009"
+          },
+          {
+            "c": "code 1010"
+          },
+          {
+            "c": "code 1011"
+          },
+          {
+            "c": "code 1012"
+          },
+          {
+            "c": "code 1013"
+          },
+          {
+            "c": "code 1014"
+          },
+          {
+            "c": "code 1015"
+          },
+          {
+            "c": "code 1016"
+          },
+          {
+            "c": "code 1017"
+          },
+          {
+            "c": "code 1018"
+          },
+          {
+            "c": "code 1019"
+          },
+          {
+            "c": "code 1020"
+          },
+          {
+            "c": "code 1021"
+          },
+          {
+            "c": "code 1022"
+          },
+          {
+            "c": "code 1023"
+          },
+          {
+            "c": "code 1024"
+          },
+          {
+            "c": "code 1025"
+          },
+          {
+            "c": "code 1026"
+          },
+          {
+            "c": "code 1027"
+          },
+          {
+            "c": "code 1028"
+          },
+          {
+            "c": "code 1029"
+          },
+          {
+            "c": "code 1030"
+          },
+          {
+            "c": "code 1031"
+          },
+          {
+            "c": "code 1032"
+          },
+          {
+            "c": "code 1033"
+          },
+          {
+            "c": "code 1034"
+          },
+          {
+            "c": "code 1035"
+          },
+          {
+            "c": "code 1036"
+          },
+          {
+            "c": "code 1037"
+          },
+          {
+            "c": "code 1038"
+          },
+          {
+            "c": "code 1039"
+          },
+          {
+            "c": "code 1040"
+          },
+          {
+            "c": "code 1041"
+          },
+          {
+            "c": "code 1042"
+          },
+          {
+            "c": "code 1043"
+          },
+          {
+            "c": "code 1044"
+          },
+          {
+            "c": "code 1045"
+          },
+          {
+            "c": "code 1046"
+          },
+          {
+            "c": "code 1047"
+          },
+          {
+            "c": "code 1048"
+          },
+          {
+            "c": "code 1049"
+          }
+        ]
+      },
+      "editable": true
+    },
+    {
+      "in": {
+        "codes": [
+          {
+            "c": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          },
+          {
+            "c": "ok-1234"
+          }
+        ]
+      },
+      "out": {
+        "codes": [
+          {
+            "c": "ok-1234"
+          }
+        ]
+      },
+      "editable": true
+    },
+    {
+      "in": {
+        "codes": [
+          "1047 2291"
+        ]
+      },
+      "out": null,
+      "editable": false
+    },
+    {
+      "in": [
+        "1047 2291"
+      ],
+      "out": null,
+      "editable": false
+    },
+    {
+      "in": "a string",
+      "out": null,
+      "editable": false
+    },
+    {
+      "in": {
+        "codes": [
+          {
+            "c": 12345678
+          }
+        ]
+      },
+      "out": null,
+      "editable": false
+    }
+  ],
+  "entry": [
+    {
+      "$comment": "no codes: no key",
+      "in": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": []
+      },
+      "hasKey": false,
+      "stored": null,
+      "editable": true
+    },
+    {
+      "$comment": "codes kept, normalised",
+      "in": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": " 1047  2291 "
+            },
+            {
+              "c": "3385 6102",
+              "used": "2026-12-02"
+            }
+          ],
+          "added": "2026-12-18",
+          "source": "file"
+        }
+      },
+      "hasKey": true,
+      "stored": {
+        "codes": [
+          {
+            "c": "1047 2291"
+          },
+          {
+            "c": "3385 6102",
+            "used": "2026-12-02"
+          }
+        ],
+        "added": "2026-12-18",
+        "source": "file"
+      },
+      "editable": true
+    },
+    {
+      "$comment": "an empty list: the key goes",
+      "in": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": []
+        }
+      },
+      "hasKey": false,
+      "stored": null,
+      "editable": true
+    },
+    {
+      "$comment": "another shape: kept as it is",
+      "in": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": [
+          "1047 2291"
+        ]
+      },
+      "hasKey": true,
+      "stored": [
+        "1047 2291"
+      ],
+      "editable": false
+    },
+    {
+      "$comment": "a note keeps the key (not shown)",
+      "in": {
+        "v": 1,
+        "type": "note",
+        "title": "N",
+        "notes": "x",
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            }
+          ]
+        }
+      },
+      "hasKey": true,
+      "stored": {
+        "codes": [
+          {
+            "c": "1047 2291"
+          }
+        ]
+      },
+      "editable": true
+    }
+  ],
+  "info": [
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 1000",
+            "used": "2026-12-01"
+          },
+          {
+            "c": "3385 1001",
+            "used": "2026-12-02"
+          },
+          {
+            "c": "7741 1002",
+            "used": "2026-12-03"
+          },
+          {
+            "c": "5520 1003"
+          },
+          {
+            "c": "9068 1004"
+          },
+          {
+            "c": "6219 1005"
+          },
+          {
+            "c": "8803 1006"
+          },
+          {
+            "c": "2950 1007"
+          },
+          {
+            "c": "4416 1008"
+          },
+          {
+            "c": "1173 1009"
+          }
+        ],
+        "added": "2026-12-18",
+        "source": "pdf"
+      },
+      "total": 10,
+      "left": 7,
+      "used": 3,
+      "single": false,
+      "state": "ok",
+      "lastUsed": "2026-12-03"
+    },
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 1000",
+            "used": "2026-12-01"
+          },
+          {
+            "c": "3385 1001",
+            "used": "2026-12-02"
+          },
+          {
+            "c": "7741 1002",
+            "used": "2026-12-03"
+          },
+          {
+            "c": "5520 1003",
+            "used": "2026-12-04"
+          },
+          {
+            "c": "9068 1004",
+            "used": "2026-12-05"
+          },
+          {
+            "c": "6219 1005",
+            "used": "2026-12-06"
+          },
+          {
+            "c": "8803 1006",
+            "used": "2026-12-07"
+          },
+          {
+            "c": "2950 1007"
+          },
+          {
+            "c": "4416 1008"
+          },
+          {
+            "c": "1173 1009"
+          }
+        ],
+        "added": "2026-12-18",
+        "source": "pdf"
+      },
+      "total": 10,
+      "left": 3,
+      "used": 7,
+      "single": false,
+      "state": "ok",
+      "lastUsed": "2026-12-07"
+    },
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 1000",
+            "used": "2026-12-01"
+          },
+          {
+            "c": "3385 1001",
+            "used": "2026-12-02"
+          },
+          {
+            "c": "7741 1002",
+            "used": "2026-12-03"
+          },
+          {
+            "c": "5520 1003",
+            "used": "2026-12-04"
+          },
+          {
+            "c": "9068 1004",
+            "used": "2026-12-05"
+          },
+          {
+            "c": "6219 1005",
+            "used": "2026-12-06"
+          },
+          {
+            "c": "8803 1006",
+            "used": "2026-12-07"
+          },
+          {
+            "c": "2950 1007",
+            "used": "2026-12-08"
+          },
+          {
+            "c": "4416 1008"
+          },
+          {
+            "c": "1173 1009"
+          }
+        ],
+        "added": "2026-12-18",
+        "source": "pdf"
+      },
+      "total": 10,
+      "left": 2,
+      "used": 8,
+      "single": false,
+      "state": "low",
+      "lastUsed": "2026-12-08"
+    },
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 1000",
+            "used": "2026-12-01"
+          },
+          {
+            "c": "3385 1001",
+            "used": "2026-12-02"
+          },
+          {
+            "c": "7741 1002",
+            "used": "2026-12-03"
+          },
+          {
+            "c": "5520 1003",
+            "used": "2026-12-04"
+          },
+          {
+            "c": "9068 1004",
+            "used": "2026-12-05"
+          },
+          {
+            "c": "6219 1005",
+            "used": "2026-12-06"
+          },
+          {
+            "c": "8803 1006",
+            "used": "2026-12-07"
+          },
+          {
+            "c": "2950 1007",
+            "used": "2026-12-08"
+          },
+          {
+            "c": "4416 1008",
+            "used": "2026-12-09"
+          },
+          {
+            "c": "1173 1009",
+            "used": "2026-12-01"
+          }
+        ],
+        "added": "2026-12-18",
+        "source": "pdf"
+      },
+      "total": 10,
+      "left": 0,
+      "used": 10,
+      "single": false,
+      "state": "empty",
+      "lastUsed": "2026-12-09"
+    },
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 1000",
+            "used": "2026-12-01"
+          },
+          {
+            "c": "3385 1001"
+          },
+          {
+            "c": "7741 1002"
+          }
+        ],
+        "added": "2026-12-18",
+        "source": "pdf"
+      },
+      "total": 3,
+      "left": 2,
+      "used": 1,
+      "single": false,
+      "state": "low",
+      "lastUsed": "2026-12-01"
+    },
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 1000"
+          },
+          {
+            "c": "3385 1001"
+          }
+        ],
+        "added": "2026-12-18",
+        "source": "pdf"
+      },
+      "total": 2,
+      "left": 2,
+      "used": 0,
+      "single": false,
+      "state": "low",
+      "lastUsed": null
+    },
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 1000",
+            "used": "2026-12-01"
+          },
+          {
+            "c": "3385 1001",
+            "used": "2026-12-02"
+          }
+        ],
+        "added": "2026-12-18",
+        "source": "pdf"
+      },
+      "total": 2,
+      "left": 0,
+      "used": 2,
+      "single": false,
+      "state": "empty",
+      "lastUsed": "2026-12-02"
+    },
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 1000"
+          }
+        ],
+        "added": "2026-12-18",
+        "source": "pdf"
+      },
+      "total": 1,
+      "left": 1,
+      "used": 0,
+      "single": true,
+      "state": "ok",
+      "lastUsed": null
+    },
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 1000",
+            "used": "2026-12-01"
+          }
+        ],
+        "added": "2026-12-18",
+        "source": "pdf"
+      },
+      "total": 1,
+      "left": 0,
+      "used": 1,
+      "single": true,
+      "state": "ok",
+      "lastUsed": "2026-12-01"
+    },
+    {
+      "$comment": "a later version's used value counts as used",
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 2291",
+            "used": true
+          },
+          {
+            "c": "3385 6102"
+          },
+          {
+            "c": "7741 9023"
+          }
+        ]
+      },
+      "total": 3,
+      "left": 2,
+      "used": 1,
+      "single": false,
+      "state": "low",
+      "lastUsed": null
+    }
+  ],
+  "summary": [
+    {
+      "$comment": "login 7 of 10",
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 1000",
+              "used": "2026-12-01"
+            },
+            {
+              "c": "3385 1001",
+              "used": "2026-12-02"
+            },
+            {
+              "c": "7741 1002",
+              "used": "2026-12-03"
+            },
+            {
+              "c": "5520 1003"
+            },
+            {
+              "c": "9068 1004"
+            },
+            {
+              "c": "6219 1005"
+            },
+            {
+              "c": "8803 1006"
+            },
+            {
+              "c": "2950 1007"
+            },
+            {
+              "c": "4416 1008"
+            },
+            {
+              "c": "1173 1009"
+            }
+          ]
+        }
+      },
+      "backupLeft": 7,
+      "backupTotal": 10,
+      "low": false
+    },
+    {
+      "$comment": "login 2 of 10: low",
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 1000",
+              "used": "2026-12-01"
+            },
+            {
+              "c": "3385 1001",
+              "used": "2026-12-02"
+            },
+            {
+              "c": "7741 1002",
+              "used": "2026-12-03"
+            },
+            {
+              "c": "5520 1003",
+              "used": "2026-12-04"
+            },
+            {
+              "c": "9068 1004",
+              "used": "2026-12-05"
+            },
+            {
+              "c": "6219 1005",
+              "used": "2026-12-06"
+            },
+            {
+              "c": "8803 1006",
+              "used": "2026-12-07"
+            },
+            {
+              "c": "2950 1007",
+              "used": "2026-12-08"
+            },
+            {
+              "c": "4416 1008"
+            },
+            {
+              "c": "1173 1009"
+            }
+          ]
+        }
+      },
+      "backupLeft": 2,
+      "backupTotal": 10,
+      "low": true
+    },
+    {
+      "$comment": "totp 0 of 16: low (empty)",
+      "entry": {
+        "v": 1,
+        "type": "totp",
+        "title": "T",
+        "fields": {},
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 1000",
+              "used": "2026-12-01"
+            },
+            {
+              "c": "3385 1001",
+              "used": "2026-12-02"
+            },
+            {
+              "c": "7741 1002",
+              "used": "2026-12-03"
+            },
+            {
+              "c": "5520 1003",
+              "used": "2026-12-04"
+            },
+            {
+              "c": "9068 1004",
+              "used": "2026-12-05"
+            },
+            {
+              "c": "6219 1005",
+              "used": "2026-12-06"
+            },
+            {
+              "c": "8803 1006",
+              "used": "2026-12-07"
+            },
+            {
+              "c": "2950 1007",
+              "used": "2026-12-08"
+            },
+            {
+              "c": "4416 1008",
+              "used": "2026-12-09"
+            },
+            {
+              "c": "1173 1009",
+              "used": "2026-12-01"
+            },
+            {
+              "c": "1047 1010",
+              "used": "2026-12-02"
+            },
+            {
+              "c": "3385 1011",
+              "used": "2026-12-03"
+            },
+            {
+              "c": "7741 1012",
+              "used": "2026-12-04"
+            },
+            {
+              "c": "5520 1013",
+              "used": "2026-12-05"
+            },
+            {
+              "c": "9068 1014",
+              "used": "2026-12-06"
+            },
+            {
+              "c": "6219 1015",
+              "used": "2026-12-07"
+            }
+          ]
+        }
+      },
+      "backupLeft": 0,
+      "backupTotal": 16,
+      "low": true
+    },
+    {
+      "$comment": "a single recovery code, used: never low",
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 1000",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "backupLeft": 0,
+      "backupTotal": 1,
+      "low": false
+    },
+    {
+      "$comment": "a card with codes: no badge",
+      "entry": {
+        "v": 1,
+        "type": "card",
+        "title": "K",
+        "fields": {},
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 1000",
+              "used": "2026-12-01"
+            },
+            {
+              "c": "3385 1001",
+              "used": "2026-12-02"
+            },
+            {
+              "c": "7741 1002",
+              "used": "2026-12-03"
+            },
+            {
+              "c": "5520 1003",
+              "used": "2026-12-04"
+            },
+            {
+              "c": "9068 1004",
+              "used": "2026-12-05"
+            },
+            {
+              "c": "6219 1005",
+              "used": "2026-12-06"
+            },
+            {
+              "c": "8803 1006",
+              "used": "2026-12-07"
+            },
+            {
+              "c": "2950 1007",
+              "used": "2026-12-08"
+            },
+            {
+              "c": "4416 1008",
+              "used": "2026-12-09"
+            },
+            {
+              "c": "1173 1009"
+            }
+          ]
+        }
+      },
+      "backupLeft": null,
+      "backupTotal": null,
+      "low": false
+    },
+    {
+      "$comment": "no codes",
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": []
+      },
+      "backupLeft": null,
+      "backupTotal": null,
+      "low": false
+    }
+  ],
+  "setUsed": [
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 2291"
+          },
+          {
+            "c": "3385-6102",
+            "used": "2026-12-01"
+          },
+          {
+            "c": "7741 9023"
+          }
+        ],
+        "added": "2026-12-02",
+        "source": "file"
+      },
+      "key": "10472291",
+      "day": "2026-12-18",
+      "out": {
+        "codes": [
+          {
+            "c": "1047 2291",
+            "used": "2026-12-18"
+          },
+          {
+            "c": "3385-6102",
+            "used": "2026-12-01"
+          },
+          {
+            "c": "7741 9023"
+          }
+        ],
+        "added": "2026-12-02",
+        "source": "file"
+      }
+    },
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 2291"
+          },
+          {
+            "c": "3385-6102",
+            "used": "2026-12-01"
+          },
+          {
+            "c": "7741 9023"
+          }
+        ],
+        "added": "2026-12-02",
+        "source": "file"
+      },
+      "key": "3385 6102",
+      "day": null,
+      "out": {
+        "codes": [
+          {
+            "c": "1047 2291"
+          },
+          {
+            "c": "3385-6102"
+          },
+          {
+            "c": "7741 9023"
+          }
+        ],
+        "added": "2026-12-02",
+        "source": "file"
+      }
+    },
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 2291"
+          },
+          {
+            "c": "3385-6102",
+            "used": "2026-12-01"
+          },
+          {
+            "c": "7741 9023"
+          }
+        ],
+        "added": "2026-12-02",
+        "source": "file"
+      },
+      "key": "7741-9023",
+      "day": "2026-12-17",
+      "out": {
+        "codes": [
+          {
+            "c": "1047 2291"
+          },
+          {
+            "c": "3385-6102",
+            "used": "2026-12-01"
+          },
+          {
+            "c": "7741 9023",
+            "used": "2026-12-17"
+          }
+        ],
+        "added": "2026-12-02",
+        "source": "file"
+      }
+    },
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 2291"
+          },
+          {
+            "c": "3385-6102",
+            "used": "2026-12-01"
+          },
+          {
+            "c": "7741 9023"
+          }
+        ],
+        "added": "2026-12-02",
+        "source": "file"
+      },
+      "key": "9999 0000",
+      "day": "2026-12-18",
+      "out": null
+    }
+  ],
+  "apply": [
+    {
+      "before": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385-6102",
+              "used": "2026-12-01"
+            },
+            {
+              "c": "7741 9023"
+            }
+          ],
+          "added": "2026-12-02",
+          "source": "file"
+        }
+      },
+      "codes": [
+        {
+          "c": "k7m2-qp9x"
+        },
+        {
+          "c": "t4wd-8nhe",
+          "used": true
+        },
+        {
+          "c": "k7m2 qp9x"
+        },
+        {
+          "c": "r2xa-5vbc",
+          "used": "2026-11-30"
+        }
+      ],
+      "today": "2026-12-18",
+      "source": "pdf",
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "k7m2-qp9x"
+            },
+            {
+              "c": "t4wd-8nhe",
+              "used": "2026-12-18"
+            },
+            {
+              "c": "r2xa-5vbc",
+              "used": "2026-11-30"
+            }
+          ],
+          "added": "2026-12-18",
+          "source": "pdf"
+        }
+      }
+    },
+    {
+      "before": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385-6102",
+              "used": "2026-12-01"
+            },
+            {
+              "c": "7741 9023"
+            }
+          ],
+          "added": "2026-12-02",
+          "source": "file"
+        }
+      },
+      "codes": [],
+      "today": "2026-12-18",
+      "source": "manual",
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": []
+      }
+    },
+    {
+      "before": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": []
+      },
+      "codes": [
+        {
+          "c": "R7K2M-9QXTB-4WZ8N-P3VEH-6JD5C"
+        }
+      ],
+      "today": "2026-12-18",
+      "source": "paste",
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "R7K2M-9QXTB-4WZ8N-P3VEH-6JD5C"
+            }
+          ],
+          "added": "2026-12-18",
+          "source": "paste"
+        }
+      }
+    },
+    {
+      "before": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": []
+      },
+      "codes": [
+        {
+          "c": "1047 2291"
+        }
+      ],
+      "today": "2026-12-18",
+      "source": "unknown-source",
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            }
+          ],
+          "added": "2026-12-18"
+        }
+      }
+    }
+  ],
+  "parse": [
+    {
+      "$comment": "numbered, 8 digits 4+4 in two columns, head with the account, foot with a date",
+      "text": "BEISPIEL-CLOUD BACKUP-CODES\ntestperson\n\n1. 1047 2291    6. 6219 0458\n2. 3385 6102    7. 8803 1462\n3. 7741 9023    8. 2950 7781\n4. 5520 7314    9. 4416 3307\n5. 9068 2475   10. 1173 8864\n\n* Jeder Code kann nur einmal verwendet werden.\n* Erstellt am 18.12.2026\n",
+      "fileName": "beispiel-cloud-backup-codes.txt",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "3385 6102",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "7741 9023",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "5520 7314",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "9068 2475",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "6219 0458",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "8803 1462",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "2950 7781",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "4416 3307",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "1173 8864",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "4+4 digit",
+      "expected": 10,
+      "service": "Beispiel-Cloud",
+      "serviceFrom": "head",
+      "account": "testperson",
+      "single": false,
+      "lines": [
+        "ignored",
+        "ignored",
+        "empty",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "empty",
+        "ignored",
+        "ignored",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "the same with CR LF and a tab between the columns",
+      "text": "BEISPIEL-CLOUD BACKUP-CODES\r\ntestperson\r\n\r\n1. 1047 2291\t6. 6219 0458\r\n2. 3385 6102    7. 8803 1462\r\n3. 7741 9023    8. 2950 7781\r\n4. 5520 7314    9. 4416 3307\r\n5. 9068 2475   10. 1173 8864\r\n\r\n* Jeder Code kann nur einmal verwendet werden.\r\n* Erstellt am 18.12.2026\r\n",
+      "fileName": "Beispiel-Cloud Backup-Codes (1).txt",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "3385 6102",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "7741 9023",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "5520 7314",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "9068 2475",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "6219 0458",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "8803 1462",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "2950 7781",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "4416 3307",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "1173 8864",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "4+4 digit",
+      "expected": 10,
+      "service": "Beispiel-Cloud",
+      "serviceFrom": "head",
+      "account": "testperson",
+      "single": false,
+      "lines": [
+        "ignored",
+        "ignored",
+        "empty",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "empty",
+        "ignored",
+        "ignored",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "one per line, 5-5 hex, no head: the service from the file name",
+      "text": "3f9a1-c07be\n82d4e-1a6f0\n5b0c9-e3d72\nc41aa-90b3e\n7d2e8-46fa1\n0be93-5c7d2\na6f10-d83b4\n19c5e-b2a07\ne5d21-7a0c9\n4b8f3-c16e2\n90aa7-f35d1\nd27c4-0e9b8\n6f1b0-a4d73\nb83e5-2c19f\n15d9a-e60c4\ncc04f-79b2a",
+      "fileName": "codeplattform-recovery-codes.txt",
+      "codes": [
+        {
+          "c": "3f9a1-c07be",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "82d4e-1a6f0",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "5b0c9-e3d72",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "c41aa-90b3e",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "7d2e8-46fa1",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "0be93-5c7d2",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "a6f10-d83b4",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "19c5e-b2a07",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "e5d21-7a0c9",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "4b8f3-c16e2",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "90aa7-f35d1",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "d27c4-0e9b8",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "6f1b0-a4d73",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "b83e5-2c19f",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "15d9a-e60c4",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "cc04f-79b2a",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "5-5 hex",
+      "expected": 16,
+      "service": "Codeplattform",
+      "serviceFrom": "file",
+      "account": "",
+      "single": false,
+      "lines": [
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code"
+      ]
+    },
+    {
+      "$comment": "a head sentence, bullets, 4-4 lower case / digits; one code with a \"?\" (unsure)",
+      "text": "These are your backup codes for\naccount testperson. Keep them safe!\n* k7m2-qp9x\n* t4wd-8nhe\n* r2xa-5vbc\n* m9ze-u3kf\n* p6yh-2jqs\n* a8nc-w4lt\n* e3vb-9xmr\n* h5qd-7kpz\n* w2fj-6syn\n* u8rt-4c?a\n",
+      "fileName": "chat-app-backup-codes.txt",
+      "codes": [
+        {
+          "c": "k7m2-qp9x",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "t4wd-8nhe",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "r2xa-5vbc",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "m9ze-u3kf",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "p6yh-2jqs",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "a8nc-w4lt",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "e3vb-9xmr",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "h5qd-7kpz",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "w2fj-6syn",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "u8rt-4c?a",
+          "used": false,
+          "sure": false
+        }
+      ],
+      "shape": "4-4 lower-alnum",
+      "expected": 10,
+      "service": "Chat-App",
+      "serviceFrom": "file",
+      "account": "testperson",
+      "single": false,
+      "lines": [
+        "ignored",
+        "ignored",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "unsure",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "upper case / digits, 10 without joins, \"name@server\" (no dot) gives the account",
+      "text": "Backup codes for testperson@cloud\nQX7R2M9KTA\nB4NW8ZP3VE\nKM2T7XQ9RB\nP8VE3NW4ZT\n9TQ2K7MXRA\nZB3P8VN4EW\nR7MK2Q9XTA\nEV4N3W8ZPB\nXK9QT2R7MA\nNW4E3BV8ZP\n",
+      "fileName": "beispiel-wolke-codes.txt",
+      "codes": [
+        {
+          "c": "QX7R2M9KTA",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "B4NW8ZP3VE",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "KM2T7XQ9RB",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "P8VE3NW4ZT",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "9TQ2K7MXRA",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "ZB3P8VN4EW",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "R7MK2Q9XTA",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "EV4N3W8ZPB",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "XK9QT2R7MA",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "NW4E3BV8ZP",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "10 upper-alnum",
+      "expected": 10,
+      "service": "Beispiel-Wolke",
+      "serviceFrom": "file",
+      "account": "testperson",
+      "single": false,
+      "lines": [
+        "ignored",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "one long recovery code",
+      "text": "Wiederherstellungscode:\nR7K2M-9QXTB-4WZ8N-P3VEH-6JD5C\n",
+      "fileName": "",
+      "codes": [
+        {
+          "c": "R7K2M-9QXTB-4WZ8N-P3VEH-6JD5C",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "5-5-5-5-5 upper-alnum",
+      "expected": 1,
+      "service": "",
+      "serviceFrom": null,
+      "account": "",
+      "single": true,
+      "lines": [
+        "ignored",
+        "code",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "an own note with ticks and a strike-through",
+      "text": "Beispiel-Cloud Codes\n[x] 1047 2291\n[ ] 3385 6102\n~~5520 7314~~\n7741 9023 (verbraucht)\n✓ 9068 2475\n",
+      "fileName": "",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": true,
+          "sure": true
+        },
+        {
+          "c": "3385 6102",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "5520 7314",
+          "used": true,
+          "sure": true
+        },
+        {
+          "c": "7741 9023",
+          "used": true,
+          "sure": true
+        },
+        {
+          "c": "9068 2475",
+          "used": true,
+          "sure": true
+        }
+      ],
+      "shape": "4+4 digit",
+      "expected": 10,
+      "service": "",
+      "serviceFrom": null,
+      "account": "",
+      "single": false,
+      "lines": [
+        "ignored",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "noise only: page, date, time, phone after \"Telefon\"",
+      "text": "Seite 1 von 1\n18.12.2026 14:03\nSupport: +49 151 00000000\nTelefon:\n0151 00000000\n2026-12-18\n",
+      "fileName": "",
+      "codes": [],
+      "shape": null,
+      "expected": null,
+      "service": "",
+      "serviceFrom": null,
+      "account": "",
+      "single": false,
+      "lines": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "two codes only: both unsure",
+      "text": "Backup codes\n1047 2291\n3385 6102\n",
+      "fileName": "",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": false,
+          "sure": false
+        },
+        {
+          "c": "3385 6102",
+          "used": false,
+          "sure": false
+        }
+      ],
+      "shape": null,
+      "expected": null,
+      "service": "",
+      "serviceFrom": null,
+      "account": "",
+      "single": false,
+      "lines": [
+        "ignored",
+        "unsure",
+        "unsure",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "comma separated in one line, German head with service",
+      "text": "Ihre Backup-Codes für Beispiel-Cloud: \n1047 2291, 3385 6102; 7741 9023, 5520 7314\nKonto: testperson@example.org\n",
+      "fileName": "Download.txt",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "3385 6102",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "7741 9023",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "5520 7314",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "4+4 digit",
+      "expected": 10,
+      "service": "Beispiel-Cloud",
+      "serviceFrom": "head",
+      "account": "testperson@example.org",
+      "single": false,
+      "lines": [
+        "ignored",
+        "code",
+        "ignored",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "codes of another shape among them are unsure; an e-mail address is the account",
+      "text": "Recovery codes for Beispiel-Bank\nUser: konto@example.org\n- 1047 2291\n- 3385 6102\n- 7741 9023\n- 5520 7314\n- 88031462\n- 4416 3307 9911\n",
+      "fileName": "Backup-Codes-2026-12-18.txt",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "3385 6102",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "7741 9023",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "5520 7314",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "88031462",
+          "used": false,
+          "sure": false
+        },
+        {
+          "c": "4416 3307 9911",
+          "used": false,
+          "sure": false
+        }
+      ],
+      "shape": "4+4 digit",
+      "expected": 10,
+      "service": "Beispiel-Bank",
+      "serviceFrom": "head",
+      "account": "konto@example.org",
+      "single": false,
+      "lines": [
+        "ignored",
+        "ignored",
+        "code",
+        "code",
+        "code",
+        "code",
+        "unsure",
+        "unsure",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "letters only, upper case, few vowels; a header word is no code",
+      "text": "BACKUP\nQXRMKTBN\nZPWNVKRT\nMHTQXBZD\n",
+      "fileName": "scan_2.txt",
+      "codes": [
+        {
+          "c": "QXRMKTBN",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "ZPWNVKRT",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "MHTQXBZD",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "8 upper-alnum",
+      "expected": null,
+      "service": "",
+      "serviceFrom": null,
+      "account": "",
+      "single": false,
+      "lines": [
+        "ignored",
+        "code",
+        "code",
+        "code",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "typographic dashes and no-break spaces",
+      "text": "1047 2291\n3385 6102\n7741–9023\n5520—7314\n",
+      "fileName": "codes.txt",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "3385 6102",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "7741-9023",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "5520-7314",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "4+4 digit",
+      "expected": 10,
+      "service": "",
+      "serviceFrom": null,
+      "account": "",
+      "single": false,
+      "lines": [
+        "code",
+        "code",
+        "code",
+        "code",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "numbers that are not list marks stay in the code; a fullwidth code (NFKC)",
+      "text": "１０４７ ２２９１\n3385 6102\n7741 9023\n",
+      "fileName": "Beispiel-Cloud.txt",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "3385 6102",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "7741 9023",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "4+4 digit",
+      "expected": 10,
+      "service": "Beispiel-Cloud",
+      "serviceFrom": "file",
+      "account": "",
+      "single": false,
+      "lines": [
+        "code",
+        "code",
+        "code",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "a number before each code, not sorted in the file: sorted by it",
+      "text": "3. 7741 9023\n1. 1047 2291\n2. 3385 6102\n",
+      "fileName": "",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "3385 6102",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "7741 9023",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "4+4 digit",
+      "expected": 10,
+      "service": "",
+      "serviceFrom": null,
+      "account": "",
+      "single": false,
+      "lines": [
+        "code",
+        "code",
+        "code",
+        "empty"
+      ]
+    },
+    {
+      "$comment": "more than 64 KB: refused",
+      "text": null,
+      "textRepeat": {
+        "line": "1047 2291\n",
+        "times": 6554
+      },
+      "fileName": "",
+      "error": "too_large"
+    }
+  ],
+  "decode": [
+    {
+      "$comment": "utf-8",
+      "hex": "5769656465726865727374656c6c756e6773636f6465732066c3bc722042c3a4636b657265690a313034372032323931",
+      "text": "Wiederherstellungscodes für Bäckerei\n1047 2291"
+    },
+    {
+      "$comment": "utf-8 with BOM",
+      "hex": "efbbbf4b6f6e746f3a204ac3b672670a",
+      "text": "Konto: Jörg\n"
+    },
+    {
+      "$comment": "utf-16 LE with BOM",
+      "hex": "fffe43006f0064006500730020006600fc0072002000d6000a00310030003400370020003200320039003100",
+      "text": "Codes für Ö\n1047 2291"
+    },
+    {
+      "$comment": "utf-16 BE with BOM",
+      "hex": "feff0043006f0064006500730020006600fc0072002000d6",
+      "text": "Codes für Ö"
+    },
+    {
+      "$comment": "windows-1252 (not valid UTF-8)",
+      "hex": "436f6465732066fc7220962080",
+      "text": "Codes für – €"
+    }
+  ],
+  "serviceFromFile": [
+    {
+      "in": "beispiel-cloud-backup-codes.txt",
+      "out": "Beispiel-Cloud"
+    },
+    {
+      "in": "codeplattform-recovery-codes.txt",
+      "out": "Codeplattform"
+    },
+    {
+      "in": "Backup-Codes-Beispiel.txt",
+      "out": "Beispiel"
+    },
+    {
+      "in": "chat_app_recovery_codes (2).txt",
+      "out": "Chat App"
+    },
+    {
+      "in": "Beispiel-Bank Wiederherstellungscodes 2026-12-18.pdf",
+      "out": "Beispiel-Bank"
+    },
+    {
+      "in": "CodeHub-recovery-codes.txt",
+      "out": "CodeHub"
+    },
+    {
+      "in": "codes.txt",
+      "out": ""
+    },
+    {
+      "in": "download.pdf",
+      "out": ""
+    },
+    {
+      "in": "x.txt",
+      "out": ""
+    },
+    {
+      "in": "C:\\Users\\Name\\Downloads\\beispiel-cloud-backup-codes.txt",
+      "out": "Beispiel-Cloud"
+    },
+    {
+      "in": "2fa-backup-codes-18.12.2026.txt",
+      "out": ""
+    }
+  ],
+  "pdfText": [
+    {
+      "$comment": "printed from a browser: two numbered columns side by side (Type0 fonts, ToUnicode)",
+      "fileName": "beispiel-cloud-backup-codes.pdf",
+      "items": [
+        {"str": "BEISPIEL-CLOUD BACKUP-CODES", "x": 57.75, "y": 722.25, "w": 228.01, "h": 13.5, "page": 1},
+        {"str": "testperson", "x": 57.75, "y": 698.25, "w": 49.03, "h": 10.5, "page": 1},
+        {"str": "1. ", "x": 68.84, "y": 673.5, "w": 18.9, "h": 10.5, "page": 1},
+        {"str": "1047 2291", "x": 87.75, "y": 673.5, "w": 56.71, "h": 10.5, "page": 1},
+        {"str": "2. ", "x": 68.84, "y": 655.5, "w": 18.9, "h": 10.5, "page": 1},
+        {"str": "3385 6102", "x": 87.75, "y": 655.5, "w": 56.71, "h": 10.5, "page": 1},
+        {"str": "3. ", "x": 68.84, "y": 637.5, "w": 18.9, "h": 10.5, "page": 1},
+        {"str": "7741 9023", "x": 87.75, "y": 637.5, "w": 56.71, "h": 10.5, "page": 1},
+        {"str": "4. ", "x": 68.84, "y": 619.5, "w": 18.9, "h": 10.5, "page": 1},
+        {"str": "5520 7314", "x": 87.75, "y": 619.5, "w": 56.71, "h": 10.5, "page": 1},
+        {"str": "5. ", "x": 68.84, "y": 601.5, "w": 18.9, "h": 10.5, "page": 1},
+        {"str": "9068 2475", "x": 87.75, "y": 601.5, "w": 56.71, "h": 10.5, "page": 1},
+        {"str": "6. ", "x": 245.55, "y": 673.5, "w": 18.9, "h": 10.5, "page": 1},
+        {"str": "6219 0458", "x": 264.47, "y": 673.5, "w": 56.71, "h": 10.5, "page": 1},
+        {"str": "7. ", "x": 245.55, "y": 655.5, "w": 18.9, "h": 10.5, "page": 1},
+        {"str": "8803 1462", "x": 264.47, "y": 655.5, "w": 56.71, "h": 10.5, "page": 1},
+        {"str": "8. ", "x": 245.55, "y": 637.5, "w": 18.9, "h": 10.5, "page": 1},
+        {"str": "2950 7781", "x": 264.47, "y": 637.5, "w": 56.71, "h": 10.5, "page": 1},
+        {"str": "9. ", "x": 245.55, "y": 619.5, "w": 18.9, "h": 10.5, "page": 1},
+        {"str": "4416 3307", "x": 264.47, "y": 619.5, "w": 56.71, "h": 10.5, "page": 1},
+        {"str": "10. ", "x": 239.26, "y": 601.5, "w": 25.2, "h": 10.5, "page": 1},
+        {"str": "1173 8864", "x": 264.47, "y": 601.5, "w": 56.71, "h": 10.5, "page": 1},
+        {"str": "* Jeder Code kann nur einmal verwendet werden.", "x": 57.75, "y": 575.25, "w": 230.55, "h": 10.5, "page": 1},
+        {"str": "* Erstellt am 18.12.2026", "x": 57.75, "y": 552.75, "w": 112.06, "h": 10.5, "page": 1}
+      ],
+      "text": "BEISPIEL-CLOUD BACKUP-CODES\ntestperson\n1. 1047 2291   6. 6219 0458\n2. 3385 6102   7. 8803 1462\n3. 7741 9023   8. 2950 7781\n4. 5520 7314   9. 4416 3307\n5. 9068 2475   10. 1173 8864\n* Jeder Code kann nur einmal verwendet werden.\n* Erstellt am 18.12.2026",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "3385 6102",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "7741 9023",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "5520 7314",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "9068 2475",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "6219 0458",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "8803 1462",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "2950 7781",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "4416 3307",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "1173 8864",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "4+4 digit",
+      "expected": 10,
+      "service": "Beispiel-Cloud",
+      "serviceFrom": "head",
+      "account": "testperson",
+      "single": false,
+      "lines": [
+        "ignored",
+        "ignored",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "ignored",
+        "ignored"
+      ]
+    },
+    {
+      "$comment": "an office suite's PDF of a text file: one column, bullets (TrueType, WinAnsi)",
+      "fileName": "chat-app-backup-codes.pdf",
+      "items": [
+        {"str": "These are your backup codes for", "x": 56.8, "y": 776.84, "w": 186, "h": 10, "page": 1},
+        {"str": "account testperson. Keep them safe!", "x": 56.8, "y": 765.49, "w": 210, "h": 10, "page": 1},
+        {"str": "* k7m2-qp9x", "x": 56.8, "y": 742.79, "w": 66, "h": 10, "page": 1},
+        {"str": "* t4wd-8nhe", "x": 56.8, "y": 731.44, "w": 66, "h": 10, "page": 1},
+        {"str": "* r2xa-5vbc", "x": 56.8, "y": 720.09, "w": 66, "h": 10, "page": 1},
+        {"str": "* m9ze-u3kf", "x": 56.8, "y": 708.74, "w": 66, "h": 10, "page": 1},
+        {"str": "* p6yh-2jqs", "x": 56.8, "y": 697.39, "w": 66, "h": 10, "page": 1},
+        {"str": "* a8nc-w4lt", "x": 56.8, "y": 686.04, "w": 66, "h": 10, "page": 1},
+        {"str": "* e3vb-9xmr", "x": 56.8, "y": 674.69, "w": 66, "h": 10, "page": 1},
+        {"str": "* h5qd-7kpz", "x": 56.8, "y": 663.34, "w": 66, "h": 10, "page": 1},
+        {"str": "* w2fj-6syn", "x": 56.8, "y": 651.99, "w": 66, "h": 10, "page": 1},
+        {"str": "* u8rt-4c3a", "x": 56.8, "y": 640.64, "w": 66, "h": 10, "page": 1}
+      ],
+      "text": "These are your backup codes for\naccount testperson. Keep them safe!\n* k7m2-qp9x\n* t4wd-8nhe\n* r2xa-5vbc\n* m9ze-u3kf\n* p6yh-2jqs\n* a8nc-w4lt\n* e3vb-9xmr\n* h5qd-7kpz\n* w2fj-6syn\n* u8rt-4c3a",
+      "codes": [
+        {
+          "c": "k7m2-qp9x",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "t4wd-8nhe",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "r2xa-5vbc",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "m9ze-u3kf",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "p6yh-2jqs",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "a8nc-w4lt",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "e3vb-9xmr",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "h5qd-7kpz",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "w2fj-6syn",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "u8rt-4c3a",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "4-4 lower-alnum",
+      "expected": 10,
+      "service": "Chat-App",
+      "serviceFrom": "file",
+      "account": "testperson",
+      "single": false,
+      "lines": [
+        "ignored",
+        "ignored",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code"
+      ]
+    },
+    {
+      "$comment": "two columns whose lines do not line up (another line height on the right)",
+      "fileName": "codeplattform-recovery-codes.pdf",
+      "items": [
+        {"str": "W", "x": 65.25, "y": 717.75, "w": 9.2, "h": 9.75, "page": 1},
+        {"str": "iederherstellungscodes für Codeplattform", "x": 74.06, "y": 717.75, "w": 161.91, "h": 9.75, "page": 1},
+        {"str": "3f9a1-c07be", "x": 65.25, "y": 692.25, "w": 48.73, "h": 9.75, "page": 1},
+        {"str": "82d4e-1a6f0", "x": 65.25, "y": 672.75, "w": 49.27, "h": 9.75, "page": 1},
+        {"str": "5b0c9-e3d72", "x": 65.25, "y": 653.25, "w": 50.9, "h": 9.75, "page": 1},
+        {"str": "c41aa-90b3e", "x": 65.25, "y": 633.75, "w": 49.81, "h": 9.75, "page": 1},
+        {"str": "7d2e8-46fa1", "x": 328.5, "y": 690, "w": 74.5, "h": 11.25, "page": 1},
+        {"str": "0be93-5c7d2", "x": 328.5, "y": 666.75, "w": 74.5, "h": 11.25, "page": 1},
+        {"str": "a6f10-d83b4", "x": 328.5, "y": 643.5, "w": 74.5, "h": 11.25, "page": 1},
+        {"str": "19c5e-b2a07", "x": 328.5, "y": 620.25, "w": 74.5, "h": 11.25, "page": 1},
+        {"str": "Seite 1 von 1", "x": 65.25, "y": 593.25, "w": 51.18, "h": 9.75, "page": 1}
+      ],
+      "text": "Wiederherstellungscodes für Codeplattform\n3f9a1-c07be   7d2e8-46fa1\n82d4e-1a6f0\n0be93-5c7d2\n5b0c9-e3d72\na6f10-d83b4\nc41aa-90b3e\n19c5e-b2a07\nSeite 1 von 1",
+      "codes": [
+        {
+          "c": "3f9a1-c07be",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "7d2e8-46fa1",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "82d4e-1a6f0",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "0be93-5c7d2",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "5b0c9-e3d72",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "a6f10-d83b4",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "c41aa-90b3e",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "19c5e-b2a07",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "5-5 hex",
+      "expected": 16,
+      "service": "Codeplattform",
+      "serviceFrom": "head",
+      "account": "",
+      "single": false,
+      "lines": [
+        "ignored",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "code",
+        "ignored"
+      ]
+    },
+    {
+      "$comment": "synthetic items: a slightly raised right column, a code in two items, a blank item, no width (estimated), two pages",
+      "fileName": "beispiel-cloud.pdf",
+      "items": [
+        {"str": "Backup codes for Beispiel-Cloud", "x": 72, "y": 760, "w": 200, "h": 14, "page": 1},
+        {"str": "1.", "x": 72, "y": 700, "w": 9, "h": 11, "page": 1},
+        {"str": "1047 2291", "x": 86, "y": 700, "w": 60, "h": 11, "page": 1},
+        {"str": "6.", "x": 320, "y": 700.6, "w": 9, "h": 11, "page": 1},
+        {"str": "6219 0458", "x": 334, "y": 700.6, "w": 60, "h": 11, "page": 1},
+        {"str": "2.", "x": 72, "y": 682, "w": 9, "h": 11, "page": 1},
+        {"str": "3385", "x": 86, "y": 682, "w": 26, "h": 11, "page": 1},
+        {"str": "6102", "x": 115, "y": 682, "w": 26, "h": 11, "page": 1},
+        {"str": "7.", "x": 320, "y": 682, "w": 9, "h": 11, "page": 1},
+        {"str": "8803 1462", "x": 334, "y": 682, "w": 60, "h": 11, "page": 1},
+        {"str": "  ", "x": 400, "y": 682, "w": 4, "h": 11, "page": 1},
+        {"str": "3.", "x": 72, "y": 664, "w": 9, "h": 11, "page": 1},
+        {"str": "7741 9023", "x": 86, "y": 664, "w": 60, "h": 11, "page": 1},
+        {"str": "8.", "x": 320, "y": 664, "w": 9, "h": 11, "page": 1},
+        {"str": "2950 7781", "x": 334, "y": 664, "w": 60, "h": 11, "page": 1},
+        {"str": "Seite 2", "x": 72, "y": 760, "w": 40, "h": 11, "page": 2},
+        {"str": "4.", "x": 72, "y": 700, "w": 9, "h": 11, "page": 2},
+        {"str": "5520 7314", "x": 86, "y": 700, "w": 0, "h": 11, "page": 2}
+      ],
+      "text": "Backup codes for Beispiel-Cloud\n1. 1047 2291   6. 6219 0458\n2. 3385 6102   7. 8803 1462\n3. 7741 9023   8. 2950 7781\n\nSeite 2\n4. 5520 7314",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "3385 6102",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "7741 9023",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "5520 7314",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "6219 0458",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "8803 1462",
+          "used": false,
+          "sure": true
+        },
+        {
+          "c": "2950 7781",
+          "used": false,
+          "sure": true
+        }
+      ],
+      "shape": "4+4 digit",
+      "expected": 10,
+      "service": "Beispiel-Cloud",
+      "serviceFrom": "head",
+      "account": "",
+      "single": false,
+      "lines": [
+        "ignored",
+        "code",
+        "code",
+        "code",
+        "empty",
+        "ignored",
+        "code"
+      ]
+    }
+  ],
+  "pdfFiles": [
+    {
+      "file": "beispiel-cloud-backup-codes.pdf",
+      "error": null,
+      "codes": [
+        "1047 2291",
+        "3385 6102",
+        "7741 9023",
+        "5520 7314",
+        "9068 2475",
+        "6219 0458",
+        "8803 1462",
+        "2950 7781",
+        "4416 3307",
+        "1173 8864"
+      ]
+    },
+    {
+      "file": "chat-app-backup-codes.pdf",
+      "error": null,
+      "codes": [
+        "k7m2-qp9x",
+        "t4wd-8nhe",
+        "r2xa-5vbc",
+        "m9ze-u3kf",
+        "p6yh-2jqs",
+        "a8nc-w4lt",
+        "e3vb-9xmr",
+        "h5qd-7kpz",
+        "w2fj-6syn",
+        "u8rt-4c3a"
+      ]
+    },
+    {
+      "file": "codeplattform-recovery-codes.pdf",
+      "error": null,
+      "codes": [
+        "3f9a1-c07be",
+        "7d2e8-46fa1",
+        "82d4e-1a6f0",
+        "0be93-5c7d2",
+        "5b0c9-e3d72",
+        "a6f10-d83b4",
+        "c41aa-90b3e",
+        "19c5e-b2a07"
+      ]
+    },
+    {
+      "file": "scan.pdf",
+      "error": "no_text",
+      "codes": []
+    },
+    {
+      "file": "protected.pdf",
+      "error": "encrypted",
+      "codes": []
+    }
+  ],
+  "note": [
+    {
+      "$comment": "a block under a heading",
+      "notes": "PIN fürs Tablet: 4711\n\nBackup-Codes:\n1047 2291\n3385 6102\n7741 9023\n\nSonst nichts.",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": false
+        },
+        {
+          "c": "3385 6102",
+          "used": false
+        },
+        {
+          "c": "7741 9023",
+          "used": false
+        }
+      ],
+      "lines": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "$comment": "codes after the colon of the heading",
+      "notes": "Recovery codes: 1047 2291, 3385 6102, 7741 9023, 5520 7314",
+      "codes": [
+        {
+          "c": "1047 2291",
+          "used": false
+        },
+        {
+          "c": "3385 6102",
+          "used": false
+        },
+        {
+          "c": "7741 9023",
+          "used": false
+        },
+        {
+          "c": "5520 7314",
+          "used": false
+        }
+      ],
+      "lines": [
+        0
+      ]
+    },
+    {
+      "$comment": "ticks in a note",
+      "notes": "Wiederherstellungscodes\n[x] k7m2-qp9x\n[ ] t4wd-8nhe\n[ ] r2xa-5vbc\n",
+      "codes": [
+        {
+          "c": "k7m2-qp9x",
+          "used": true
+        },
+        {
+          "c": "t4wd-8nhe",
+          "used": false
+        },
+        {
+          "c": "r2xa-5vbc",
+          "used": false
+        }
+      ],
+      "lines": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "$comment": "two codes only: no offer",
+      "notes": "Backup codes\n1047 2291\n3385 6102",
+      "codes": null,
+      "lines": null
+    },
+    {
+      "$comment": "no heading: no offer",
+      "notes": "1047 2291\n3385 6102\n7741 9023",
+      "codes": null,
+      "lines": null
+    },
+    {
+      "$comment": "the block ends at the first line that is no code",
+      "notes": "Backup codes\n1047 2291\n3385 6102\nPasswort-Hinweis: Hund\n7741 9023\n5520 7314",
+      "codes": null,
+      "lines": null
+    }
+  ],
+  "offer": [
+    {
+      "$comment": "note",
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "notes": "Backup-Codes:\n1047 2291\n3385 6102\n7741 9023"
+      },
+      "offer": {
+        "from": "note",
+        "codes": [
+          {
+            "c": "1047 2291",
+            "used": false
+          },
+          {
+            "c": "3385 6102",
+            "used": false
+          },
+          {
+            "c": "7741 9023",
+            "used": false
+          }
+        ],
+        "lines": [
+          0,
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "$comment": "custom field",
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [
+          {
+            "name": "Wiederherstellungscodes",
+            "value": "k7m2-qp9x\nt4wd-8nhe\nr2xa-5vbc",
+            "secret": true
+          }
+        ]
+      },
+      "offer": {
+        "from": "custom",
+        "codes": [
+          {
+            "c": "k7m2-qp9x",
+            "used": false
+          },
+          {
+            "c": "t4wd-8nhe",
+            "used": false
+          },
+          {
+            "c": "r2xa-5vbc",
+            "used": false
+          }
+        ],
+        "index": 0,
+        "name": "Wiederherstellungscodes"
+      }
+    },
+    {
+      "$comment": "a single recovery code in a field",
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [
+          {
+            "name": "Recovery Code",
+            "value": "R7K2M-9QXTB-4WZ8N-P3VEH-6JD5C",
+            "secret": true
+          }
+        ]
+      },
+      "offer": {
+        "from": "custom",
+        "codes": [
+          {
+            "c": "R7K2M-9QXTB-4WZ8N-P3VEH-6JD5C",
+            "used": false
+          }
+        ],
+        "index": 0,
+        "name": "Recovery Code"
+      }
+    },
+    {
+      "$comment": "already held: no offer",
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "notes": "Backup-Codes:\n1047 2291\n3385 6102\n7741 9023",
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741-9023"
+            }
+          ]
+        }
+      },
+      "offer": null
+    },
+    {
+      "$comment": "a note entry: never",
+      "entry": {
+        "v": 1,
+        "type": "note",
+        "title": "N",
+        "notes": "Backup-Codes:\n1047 2291\n3385 6102\n7741 9023"
+      },
+      "offer": null
+    }
+  ],
+  "takeOver": [
+    {
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "notes": "PIN 4711\nBackup-Codes:\n1047 2291\n3385 6102\n7741 9023"
+      },
+      "remove": true,
+      "today": "2026-12-18",
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "notes": "PIN 4711",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023"
+            }
+          ],
+          "added": "2026-12-18",
+          "source": "note"
+        }
+      }
+    },
+    {
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "notes": "Backup-Codes:\n1047 2291\n3385 6102\n7741 9023"
+      },
+      "remove": false,
+      "today": "2026-12-18",
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "notes": "Backup-Codes:\n1047 2291\n3385 6102\n7741 9023",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023"
+            }
+          ],
+          "added": "2026-12-18",
+          "source": "note"
+        }
+      }
+    },
+    {
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [
+          {
+            "name": "x",
+            "value": "y",
+            "secret": false
+          },
+          {
+            "name": "Backup Codes",
+            "value": "1047 2291\n3385 6102\n7741 9023",
+            "secret": true
+          }
+        ]
+      },
+      "remove": true,
+      "today": "2026-12-18",
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [
+          {
+            "name": "x",
+            "value": "y",
+            "secret": false
+          }
+        ],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023"
+            }
+          ],
+          "added": "2026-12-18",
+          "source": "note"
+        }
+      }
+    }
+  ],
+  "merge": [
+    {
+      "$comment": "two devices ticked different codes",
+      "mine": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291",
+              "used": "2026-12-17"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "theirs": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102",
+              "used": "2026-12-18"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291",
+              "used": "2026-12-17"
+            },
+            {
+              "c": "3385 6102",
+              "used": "2026-12-18"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "$comment": "both ticked the same code: the earlier day",
+      "mine": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291",
+              "used": "2026-12-18"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "theirs": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291",
+              "used": "2026-12-16"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291",
+              "used": "2026-12-16"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "$comment": "without base an untick is lost (used wins)",
+      "mine": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023"
+            }
+          ]
+        }
+      },
+      "theirs": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "$comment": "with base an untick on this device stays",
+      "mine": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023"
+            }
+          ]
+        }
+      },
+      "theirs": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291",
+              "used": "2026-12-18"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "base": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291",
+              "used": "2026-12-18"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "$comment": "with base: this device changed the title, the other ticked a code",
+      "mine": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud (privat)",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "theirs": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102",
+              "used": "2026-12-18"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "base": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud (privat)",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102",
+              "used": "2026-12-18"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "$comment": "with base: this device ticked, the other changed the password",
+      "mine": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291",
+              "used": "2026-12-18"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "theirs": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson",
+          "password": "neu"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "base": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "out": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "password": "neu",
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291",
+              "used": "2026-12-18"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "$comment": "both changed more than marks: a normal conflict",
+      "mine": {
+        "v": 1,
+        "type": "login",
+        "title": "A",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291",
+              "used": "2026-12-18"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "theirs": {
+        "v": 1,
+        "type": "login",
+        "title": "B",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "base": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "out": null
+    },
+    {
+      "$comment": "another field differs, no base: a normal conflict",
+      "mine": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291",
+              "used": "2026-12-18"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "theirs": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        },
+        "notes": "neu"
+      },
+      "out": null
+    },
+    {
+      "$comment": "the code sets differ: a normal conflict",
+      "mine": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "1047 2291"
+            },
+            {
+              "c": "3385 6102"
+            },
+            {
+              "c": "7741 9023",
+              "used": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "theirs": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel-Cloud",
+        "urls": [],
+        "apps": [],
+        "fields": {
+          "username": "testperson"
+        },
+        "custom": [],
+        "backup": {
+          "codes": [
+            {
+              "c": "k7m2-qp9x"
+            }
+          ]
+        }
+      },
+      "out": null
+    }
+  ],
+  "csvLine": [
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "1047 2291",
+            "used": "2026-12-02"
+          },
+          {
+            "c": "3385 6102"
+          }
+        ]
+      },
+      "line": "backup: 1047 2291 ✓, 3385 6102",
+      "back": [
+        {
+          "c": "1047 2291",
+          "used": "2026-12-18"
+        },
+        {
+          "c": "3385 6102",
+          "used": null
+        }
+      ]
+    },
+    {
+      "backup": {
+        "codes": [
+          {
+            "c": "R7K2M-9QXTB-4WZ8N-P3VEH-6JD5C"
+          }
+        ]
+      },
+      "line": "backup: R7K2M-9QXTB-4WZ8N-P3VEH-6JD5C",
+      "back": [
+        {
+          "c": "R7K2M-9QXTB-4WZ8N-P3VEH-6JD5C",
+          "used": null
+        }
+      ]
+    }
+  ],
+  "target": [
+    {
+      "$comment": "name and user: picked",
+      "query": {
+        "service": "Beispiel-Cloud",
+        "account": "testperson"
+      },
+      "best": "Aa1111111111111111111a",
+      "ranked": [
+        {
+          "id": "Aa1111111111111111111a",
+          "score": 6,
+          "why": [
+            "title",
+            "user"
+          ]
+        },
+        {
+          "id": "Gg7777777777777777777g",
+          "score": 4,
+          "why": [
+            "title",
+            "user"
+          ]
+        },
+        {
+          "id": "Bb2222222222222222222b",
+          "score": 2,
+          "why": [
+            "title"
+          ]
+        },
+        {
+          "id": "Cc3333333333333333333c",
+          "score": 2,
+          "why": [
+            "url"
+          ]
+        }
+      ]
+    },
+    {
+      "$comment": "name only: the one equal title (3) beats titles that contain it or an address (2)",
+      "query": {
+        "service": "Beispiel-Cloud",
+        "account": ""
+      },
+      "best": "Aa1111111111111111111a",
+      "ranked": [
+        {
+          "id": "Aa1111111111111111111a",
+          "score": 3,
+          "why": [
+            "title"
+          ]
+        },
+        {
+          "id": "Bb2222222222222222222b",
+          "score": 2,
+          "why": [
+            "title"
+          ]
+        },
+        {
+          "id": "Gg7777777777777777777g",
+          "score": 2,
+          "why": [
+            "title"
+          ]
+        },
+        {
+          "id": "Cc3333333333333333333c",
+          "score": 2,
+          "why": [
+            "url"
+          ]
+        }
+      ]
+    },
+    {
+      "$comment": "only partial names (2): below 3, none picked",
+      "query": {
+        "service": "Beispiel",
+        "account": ""
+      },
+      "best": null,
+      "ranked": [
+        {
+          "id": "Bb2222222222222222222b",
+          "score": 2,
+          "why": [
+            "title"
+          ]
+        },
+        {
+          "id": "Aa1111111111111111111a",
+          "score": 2,
+          "why": [
+            "title"
+          ]
+        },
+        {
+          "id": "Gg7777777777777777777g",
+          "score": 2,
+          "why": [
+            "title"
+          ]
+        },
+        {
+          "id": "Cc3333333333333333333c",
+          "score": 2,
+          "why": [
+            "url"
+          ]
+        }
+      ]
+    },
+    {
+      "$comment": "only writable vaults",
+      "query": {
+        "service": "Beispiel-Cloud",
+        "account": "testperson"
+      },
+      "writable": [
+        "Wt9bJm0n2QwErTyUiOpAsE"
+      ],
+      "best": "Gg7777777777777777777g",
+      "ranked": [
+        {
+          "id": "Gg7777777777777777777g",
+          "score": 4,
+          "why": [
+            "title",
+            "user"
+          ]
+        }
+      ]
+    },
+    {
+      "$comment": "a tie at the top (user name 3, part of the title + app package 3): none picked",
+      "query": {
+        "service": "Chat-App",
+        "account": "testperson"
+      },
+      "best": null,
+      "ranked": [
+        {
+          "id": "Aa1111111111111111111a",
+          "score": 3,
+          "why": [
+            "user"
+          ]
+        },
+        {
+          "id": "Dd4444444444444444444d",
+          "score": 3,
+          "why": [
+            "title",
+            "app"
+          ]
+        },
+        {
+          "id": "Gg7777777777777777777g",
+          "score": 2,
+          "why": [
+            "user"
+          ]
+        }
+      ]
+    },
+    {
+      "$comment": "the user name alone never picks for a named service",
+      "query": {
+        "service": "Unbekannt",
+        "account": "other"
+      },
+      "best": null,
+      "ranked": [
+        {
+          "id": "Bb2222222222222222222b",
+          "score": 3,
+          "why": [
+            "user"
+          ]
+        }
+      ]
+    },
+    {
+      "$comment": "no service known: the user name may pick",
+      "query": {
+        "service": "",
+        "account": "other"
+      },
+      "best": "Bb2222222222222222222b",
+      "ranked": [
+        {
+          "id": "Bb2222222222222222222b",
+          "score": 3,
+          "why": [
+            "user"
+          ]
+        }
+      ]
+    },
+    {
+      "$comment": "nothing fits",
+      "query": {
+        "service": "Unbekannt",
+        "account": ""
+      },
+      "best": null,
+      "ranked": []
+    }
+  ],
+  "targetSummaries": [
+    {
+      "id": "Aa1111111111111111111a",
+      "vaultId": "Vt9bJm0n2QwErTyUiOpAsD",
+      "type": "login",
+      "title": "Beispiel-Cloud",
+      "username": "testperson",
+      "urls": [],
+      "apps": [],
+      "trashed": false
+    },
+    {
+      "id": "Bb2222222222222222222b",
+      "vaultId": "Vt9bJm0n2QwErTyUiOpAsD",
+      "type": "login",
+      "title": "Beispiel Cloud (alt)",
+      "username": "other",
+      "urls": [],
+      "apps": [],
+      "trashed": false
+    },
+    {
+      "id": "Cc3333333333333333333c",
+      "vaultId": "Vt9bJm0n2QwErTyUiOpAsD",
+      "type": "login",
+      "title": "Mail",
+      "username": "",
+      "urls": [
+        "https://mail.beispiel-cloud.example"
+      ],
+      "apps": [],
+      "trashed": false
+    },
+    {
+      "id": "Dd4444444444444444444d",
+      "vaultId": "Vt9bJm0n2QwErTyUiOpAsD",
+      "type": "login",
+      "title": "Chat",
+      "username": "",
+      "urls": [],
+      "apps": [
+        "com.example.chatapp"
+      ],
+      "trashed": false
+    },
+    {
+      "id": "Ee5555555555555555555e",
+      "vaultId": "Vt9bJm0n2QwErTyUiOpAsD",
+      "type": "login",
+      "title": "Beispiel-Cloud",
+      "username": "",
+      "urls": [],
+      "apps": [],
+      "trashed": true
+    },
+    {
+      "id": "Ff6666666666666666666f",
+      "vaultId": "Vt9bJm0n2QwErTyUiOpAsD",
+      "type": "note",
+      "title": "Beispiel-Cloud",
+      "username": "",
+      "urls": [],
+      "apps": [],
+      "trashed": false
+    },
+    {
+      "id": "Gg7777777777777777777g",
+      "vaultId": "Wt9bJm0n2QwErTyUiOpAsE",
+      "type": "login",
+      "title": "Beispiel-Cloud Team",
+      "username": "testperson@example.org",
+      "urls": [],
+      "apps": [],
+      "trashed": false
+    }
+  ],
+  "importRedirect": [
+    {
+      "text": "BEISPIEL-CLOUD BACKUP-CODES\ntestperson\n\n1. 1047 2291    6. 6219 0458\n2. 3385 6102    7. 8803 1462\n3. 7741 9023    8. 2950 7781\n4. 5520 7314    9. 4416 3307\n5. 9068 2475   10. 1173 8864\n\n* Jeder Code kann nur einmal verwendet werden.\n* Erstellt am 18.12.2026\n",
+      "code": "backup_codes"
+    },
+    {
+      "text": "3f9a1-c07be\n82d4e-1a6f0\n5b0c9-e3d72\n",
+      "code": "backup_codes"
+    },
+    {
+      "text": "Wiederherstellungscode:\nR7K2M-9QXTB-4WZ8N-P3VEH-6JD5C\n",
+      "code": "backup_codes"
+    },
+    {
+      "text": "just some text\nwithout codes\n",
+      "code": "unknown"
+    }
+  ]
+}

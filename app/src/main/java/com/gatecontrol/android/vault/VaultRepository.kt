@@ -493,12 +493,18 @@ class VaultRepository @Inject constructor(
                     }
                 }
                 res.code == "conflict" && res.current != null -> {
-                    // both versions stay: the server's as the entry, ours as a copy
+                    val before = items[sent.id]
                     items[sent.id] = res.current
                     outbox = outbox.filter { it.id != sent.id }
-                    conflictCopy(s.vault(sent.vaultId), queued ?: sent)?.let { copy ->
-                        outbox = outbox + copy
-                        notice(context.getString(R.string.vault_notice_conflict))
+                    when (val m = backupMerged(s.vault(sent.vaultId), queued ?: sent, res.current, before)) {
+                        // plugin 1.8.0: only backup codes ticked on both sides — merged, saved on top of the newer version
+                        is BackupMerge.Save -> outbox = outbox + m.save
+                        BackupMerge.Same -> Unit
+                        // both versions stay: the server's as the entry, ours as a copy
+                        null -> conflictCopy(s.vault(sent.vaultId), queued ?: sent)?.let { copy ->
+                            outbox = outbox + copy
+                            notice(context.getString(R.string.vault_notice_conflict))
+                        }
                     }
                 }
                 res.code == "stale_key" -> {
@@ -532,6 +538,28 @@ class VaultRepository @Inject constructor(
 
     private fun plainOf(vault: VVault?, save: VaultJson.SaveItem): EntryData? =
         vault?.let { decryptBlob(it, save.id, save.baseRev + 1, save.keyRev, save.blob) }
+
+    private sealed class BackupMerge {
+        data class Save(val save: VaultJson.SaveItem) : BackupMerge()
+        /** The newer version already holds every mark: nothing to send. */
+        data object Same : BackupMerge()
+    }
+
+    /**
+     * A conflict that differs only in which backup codes are used (two people ticked codes at once): [save] and the
+     * server's newer [current] merged ([VaultBackupCodes.merge], three-way with [before] when the save was made from
+     * it), encrypted on top of the newer revision; null: a normal conflict (a copy).
+     */
+    private fun backupMerged(vault: VVault?, save: VaultJson.SaveItem, current: VItem, before: VItem?): BackupMerge? {
+        val v = vault ?: return null
+        val mine = plainOf(v, save) ?: return null
+        val theirs = current.blob?.let { decryptBlob(v, current.id, current.rev, current.keyRev, it) } ?: return null
+        val base = before?.takeIf { it.rev == save.baseRev && it.blob != null }?.let { decryptBlob(v, it.id, it.rev, it.keyRev, it.blob!!) }
+        val merged = VaultBackupCodes.merge(mine, theirs, base) ?: return null
+        if (merged.toJson() == theirs.toJson()) return BackupMerge.Same
+        val again = runCatching { encryptSave(v, save.id, current.rev, merged) }.getOrNull() ?: return null
+        return BackupMerge.Save(again)
+    }
 
     private fun conflictCopy(vault: VVault?, save: VaultJson.SaveItem): VaultJson.SaveItem? {
         val v = vault ?: return null
