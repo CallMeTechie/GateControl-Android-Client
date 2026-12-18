@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.181.0] - 2026-12-18
+
+### Features
+- ungelesene Mails in der Liste deutlicher markieren (#352)
+
+---
+
 ## [1.180.0] - 2026-12-18
 
 ### Features
