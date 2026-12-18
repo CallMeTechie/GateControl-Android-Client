@@ -1,16 +1,16 @@
 [versions]
 agp = "9.5.3"
-kotlin = "2.4.21"
-ksp = "2.3.14"
+kotlin = "2.5.0"
+ksp = "2.3.15"
 core-ktx = "1.19.1"
 activity-compose = "1.9.3"
 # Door tab: device unlock (biometrics or PIN) before unlocking/opening a door.
-biometric = "1.1.0"
+biometric = "1.4.0"
 # BiometricPrompt needs a FragmentActivity; pinned so it is not the 1.2 that biometric pulls.
 fragment = "1.9.1"
 lifecycle = "2.8.7"
 navigation-compose = "2.10.2"
-compose-bom = "2026.11.01"
+compose-bom = "2026.12.00"
 # GateControl TV (:tv): Compose for TV (focus, scale and border of D-pad cards, TV typography).
 tv-material = "1.1.0"
 # Window size classes and fold postures (not covered by the Compose BOM).
@@ -30,7 +30,7 @@ play-services-location = "21.4.0"
 osmdroid = "6.1.20"
 # Start and Familie tabs: arranging tiles, widgets and cards by dragging.
 reorderable = "3.1.0"
-hilt = "2.60.1"
+hilt = "2.61"
 hilt-navigation-compose = "1.4.0"
 retrofit = "3.0.0"
 okhttp = "5.5.1"
@@ -52,7 +52,7 @@ timber = "5.0.1"
 annotation = "1.11.0"
 coroutines = "1.11.0"
 junit5 = "6.1.3"
-mockk = "1.14.12"
+mockk = "1.14.13"
 turbine = "1.2.1"
 robolectric = "4.18.1"
 org-json = "20260814"
