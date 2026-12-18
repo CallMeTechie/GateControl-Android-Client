@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.180.0] - 2026-12-18
+
+### Features
+- Backup-Codes für 2FA – Import aus Text, PDF und Teilen, Abhaken, Warnung (#351)
+
+---
+
 ## [1.179.2] - 2026-12-16
 
 ### Fixes
