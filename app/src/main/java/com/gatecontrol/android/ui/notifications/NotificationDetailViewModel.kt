@@ -14,6 +14,7 @@ import com.gatecontrol.android.push.NotificationQuickActions
 import com.gatecontrol.android.push.PortalLinkResolver
 import com.gatecontrol.android.quickactions.QuickActionRepository
 import com.gatecontrol.android.push.PushNavTarget
+import com.gatecontrol.android.push.PushOwnTarget
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +35,11 @@ data class NotificationDetailUiState(
     /** Label of a plugin topic from the server. */
     val topicLabel: String? = null,
     val busyAction: String? = null,
+    /**
+     * „Öffnen“: the screen the message's plugin opens for it (a new mail, a Drive file, the Vault, a task) — null when
+     * it has none or one of its own buttons leads there already.
+     */
+    val open: PushNavTarget? = null,
 )
 
 /** One-shot effects of an action (navigation, browser, toast). */
@@ -86,6 +92,7 @@ class NotificationDetailViewModel @Inject constructor(
             host = host,
             topicLabel = m?.let { msg -> topics.firstOrNull { it.id == msg.topic }?.label },
             busyAction = busyAction,
+            open = m?.let { openTarget(it) },
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, NotificationDetailUiState())
 
@@ -96,6 +103,12 @@ class NotificationDetailViewModel @Inject constructor(
             // Opening the message marks it read here, on the server and on the person's other devices.
             markReadIfUnread(id)
         }
+    }
+
+    /** „Öffnen“: the message's own screen ([NotificationDetailUiState.open]). */
+    fun open() {
+        val target = uiState.value.open ?: return
+        viewModelScope.launch { effects.send(DetailEffect.Navigate(target)) }
     }
 
     /** Shows another message (detail pane); opening it marks it read. */
@@ -122,7 +135,9 @@ class NotificationDetailViewModel @Inject constructor(
                         val doorDest = message?.let { DoorPush.destination(it)?.key }
                         // „Liste öffnen“ of a reminder (Notizen & Aufgaben 1.4.0): the shopping list the task carries
                         val list = message?.let { m -> com.gatecontrol.android.notizen.NotizenPush.listButton(com.gatecontrol.android.notizen.NotizenPush.listDestination(m), action.id) }
-                        val target = list?.let { PushNavTarget.Notizen(it, id) } ?: PushNavTarget.forRoute(action.target, id, doorDest)
+                        // a route without a screen (the plugin's own `plg-…`): the message's own screen, e.g. the mail
+                        val target = list?.let { PushNavTarget.Notizen(it, id) }
+                            ?: PushOwnTarget.forAction(action.target, id, doorDest, message?.let { PushOwnTarget.of(it) })
                         if (target != PushNavTarget.Detail(id)) effects.send(DetailEffect.Navigate(target))
                     }
                     PushActionType.OPEN_PORTAL -> {
@@ -169,5 +184,19 @@ class NotificationDetailViewModel @Inject constructor(
     /** "1 Stunde stumm schalten" for messages without their own mute action. */
     fun muteTopic() {
         runAction(PushAction(PushActionType.MUTE_1H, PushActionType.MUTE_1H, PushActionType.MUTE_1H))
+    }
+
+    /** The message's own screen, unless one of its `open_app_route` buttons leads there already. */
+    private fun openTarget(message: PushMessage): PushNavTarget? {
+        val own = PushOwnTarget.of(message) ?: return null
+        val doorDest = DoorPush.destination(message)?.key
+        // („Liste öffnen“ of a reminder leads to its shopping list, not to the task)
+        val listDest = com.gatecontrol.android.notizen.NotizenPush.listDestination(message)
+        val byButton = message.actions.any { action ->
+            action.type == PushActionType.OPEN_APP_ROUTE &&
+                com.gatecontrol.android.notizen.NotizenPush.listButton(listDest, action.id) == null &&
+                PushOwnTarget.forAction(action.target, message.id, doorDest, own) == own
+        }
+        return own.takeUnless { byButton }
     }
 }

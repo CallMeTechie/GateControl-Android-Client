@@ -147,6 +147,13 @@ class PluginDirectory @Inject constructor(
     private val _state = MutableStateFlow(readCache())
     val state: StateFlow<PluginAvailability> = _state.asStateFlow()
 
+    /**
+     * The server was asked at least once since the app started (whatever it answered, also none in time): a push
+     * tapped on a cold start waits for this before it falls back to the message ([com.gatecontrol.android.push.PushPluginGate]).
+     */
+    private val _settled = MutableStateFlow(false)
+    val settled: StateFlow<Boolean> = _settled.asStateFlow()
+
     init {
         // Another server or token: forget what the old one offered.
         scope.launch {
@@ -175,7 +182,13 @@ class PluginDirectory @Inject constructor(
     }
 
     /** Asks the server; keeps the cached answer when it cannot be reached. */
-    suspend fun refresh(): Boolean = mutex.withLock {
+    suspend fun refresh(): Boolean = try {
+        refreshLocked()
+    } finally {
+        _settled.value = true
+    }
+
+    private suspend fun refreshLocked(): Boolean = mutex.withLock {
         lastAttemptMs = System.currentTimeMillis()
         val url = setupRepository.getServerUrl()
         if (url.isBlank() || !setupRepository.isConfigured()) {

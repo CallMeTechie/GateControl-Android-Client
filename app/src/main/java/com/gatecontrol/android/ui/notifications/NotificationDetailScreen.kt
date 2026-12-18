@@ -253,7 +253,7 @@ private fun DetailContent(message: PushMessage, ui: NotificationDetailUiState, v
             WlanAlarmActions(wlan, message, ui, onAction, onMute = viewModel::muteTopic)
         } else {
             if (facts.isNotEmpty()) FactsCard(facts)
-            MessageActions(message, ui, onAction, onMute = viewModel::muteTopic)
+            MessageActions(message, ui, onAction, onMute = viewModel::muteTopic, onOpen = if (ui.open != null) viewModel::open else null)
         }
 
         val footer = buildList {
@@ -271,14 +271,26 @@ private fun DetailContent(message: PushMessage, ui: NotificationDetailUiState, v
     }
 }
 
-/** The server's buttons (the first one prominent) and „1 Stunde stumm schalten“ when the message has no mute. */
+/**
+ * „Öffnen“ (the plugin's own screen: the mail, the file, …) prominent when there is one, else the server's first
+ * button; then the server's buttons and „1 Stunde stumm schalten“ when the message has no mute.
+ */
 @Composable
-private fun MessageActions(message: PushMessage, ui: NotificationDetailUiState, onAction: (PushAction) -> Unit, onMute: () -> Unit) {
+private fun MessageActions(
+    message: PushMessage,
+    ui: NotificationDetailUiState,
+    onAction: (PushAction) -> Unit,
+    onMute: () -> Unit,
+    onOpen: (() -> Unit)? = null,
+) {
     val actions = message.actions
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (onOpen != null) {
+            GcPrimaryButton(text = stringResource(R.string.push_detail_open), onClick = onOpen)
+        }
         actions.forEachIndexed { i, action ->
             val busy = ui.busyAction == action.id
-            if (i == 0) {
+            if (i == 0 && onOpen == null) {
                 GcPrimaryButton(text = action.label, onClick = { onAction(action) }, loading = busy)
             } else {
                 GcOutlineButton(text = action.label, onClick = { onAction(action) }, loading = busy)

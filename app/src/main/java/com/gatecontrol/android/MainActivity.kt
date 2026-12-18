@@ -115,6 +115,7 @@ class MainActivity : FragmentActivity() {
                     .collectAsStateWithLifecycle()
                 // Cached on the device: the Familie tab is there from the first frame.
                 val plugins by pluginDirectory.state.collectAsStateWithLifecycle()
+                val pluginsSettled by pluginDirectory.settled.collectAsStateWithLifecycle()
 
                 AppNavigation(
                     navController = navController,
@@ -123,6 +124,7 @@ class MainActivity : FragmentActivity() {
                     hasServicesPermission = permissions.services,
                     hasDnsProtect = permissions.vpnDns != null,
                     plugins = plugins,
+                    pluginsSettled = pluginsSettled,
                     pendingSetupLink = pendingSetupLink,
                     onSetupLinkConsumed = { pendingSetupLink = null },
                     pendingTvPairLink = pendingTvPairLink,
