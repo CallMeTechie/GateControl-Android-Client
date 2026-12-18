@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -55,6 +56,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
@@ -249,9 +251,9 @@ internal fun FileBadge(name: String, mime: String, size: Int = 40) {
 
 /** The round avatar with the sender's initials in the account's color. */
 @Composable
-internal fun SenderAvatar(name: String?, email: String, color: Color, size: Dp = 40.dp) {
+internal fun SenderAvatar(name: String?, email: String, color: Color, size: Dp = 40.dp, textColor: Color = Color(0xFF0D1015)) {
     Box(Modifier.size(size).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
-        Text(MailLogic.initials(name, email), color = Color(0xFF0D1015), fontWeight = FontWeight.Bold, fontSize = (size.value * 0.35f).sp)
+        Text(MailLogic.initials(name, email), color = textColor, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.35f).sp)
     }
 }
 
@@ -368,9 +370,14 @@ internal fun SwipeRow(
 }
 
 /**
- * One mail in a list (mockup "Posteingang"): avatar, dot, sender, time, subject, snippet. While [selecting] (Mail 1.13
- * "Mehrfachauswahl") a ticked mail shows a check in place of its avatar and the accent behind it, the others a small
+ * One mail in a list (mockup "Posteingang"): unread dot, avatar, sender, time, subject, snippet. While [selecting] (Mail
+ * 1.13 "Mehrfachauswahl") a ticked mail shows a check in place of its avatar and the accent behind it, the others a small
  * ring on the avatar; a tap on the avatar ([onAvatar]) ticks it (also before the selection started).
+ *
+ * Unread (mockup "Ungelesen deutlicher"): a dot in the accent in front (its place kept on read mail, so nothing moves;
+ * TalkBack says "Ungelesen"), the row tinted [GateControlExtraColors.accentBg], sender bold, subject semibold, the time
+ * in the accent. Read: sender and subject normal in muted, the time faint. The account's color is the small dot on the
+ * avatar. A ticked row keeps the upper hand (the accent twice behind it and the check).
  */
 @Composable
 internal fun MailRow(
@@ -385,18 +392,25 @@ internal fun MailRow(
 ) {
     val extra = GateControlTheme.extraColors
     val color = accountColor(account)
-    val weight = if (item.unread) FontWeight.Bold else FontWeight.Medium
+    val text = MaterialTheme.colorScheme.onBackground
     val longLabel = stringResource(if (selecting) R.string.mail_sel_select else R.string.mail_actions)
     val state = if (selecting) stringResource(if (selected) R.string.drive_sel_selected else R.string.drive_sel_not_selected) else null
     Row(
         modifier
             .fillMaxWidth()
+            .background(if (selected || item.unread) extra.accentBg else Color.Transparent)
             .background(if (selected) extra.accentBg else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = longLabel)
             .semantics { if (state != null) stateDescription = state }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val unreadLabel = stringResource(R.string.mail_unread)
+        Box(Modifier.height(40.dp).width(8.dp), contentAlignment = Alignment.Center) {
+            if (item.unread) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).semantics { contentDescription = unreadLabel })
+            }
+        }
         val pick = stringResource(R.string.mail_sel_select)
         Box(
             if (onAvatar != null) Modifier.clip(CircleShape).clickable(role = Role.Checkbox, onClickLabel = pick, onClick = onAvatar) else Modifier,
@@ -406,7 +420,13 @@ internal fun MailRow(
                     Icon(GcIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp))
                 }
                 else -> {
-                    SenderAvatar(item.from.name, item.from.email, color)
+                    SenderAvatar(item.from.name, item.from.email, extra.border, textColor = extra.muted)
+                    if (!selecting) {
+                        Box(
+                            Modifier.align(Alignment.BottomEnd).offset(x = 1.dp, y = 1.dp).size(13.dp).clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape).background(color),
+                        )
+                    }
                     if (selecting) {
                         Box(
                             Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp).size(16.dp).clip(CircleShape)
@@ -418,23 +438,29 @@ internal fun MailRow(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MailDot(color)
                 Text(
                     item.from.label.ifEmpty { stringResource(R.string.mail_unknown_sender) },
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = weight,
+                    fontWeight = if (item.unread) FontWeight.Bold else FontWeight.Normal,
+                    color = if (item.unread) text else extra.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (item.threadCount > 1) Text(item.threadCount.toString(), style = MaterialTheme.typography.labelSmall, color = extra.muted)
                 if (item.flagged) Icon(GcIcons.Flag, contentDescription = stringResource(R.string.mail_flagged), tint = extra.warn, modifier = Modifier.size(14.dp))
-                Text(mailTime(item.date), style = MaterialTheme.typography.bodySmall, color = if (item.unread) extra.accentText else extra.muted)
+                Text(
+                    mailTime(item.date),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (item.unread) extra.accentText else extra.faint,
+                    fontWeight = if (item.unread) FontWeight.SemiBold else null,
+                )
             }
             Text(
                 item.subject.ifEmpty { stringResource(R.string.mail_no_subject) },
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = weight,
+                fontWeight = if (item.unread) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (item.unread) text else extra.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
