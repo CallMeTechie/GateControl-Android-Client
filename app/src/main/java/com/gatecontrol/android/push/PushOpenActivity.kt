@@ -168,14 +168,13 @@ class PushOpenActivity : ComponentActivity() {
         val mailDest = intent.getStringExtra(EXTRA_MAIL_DEST)
         val notizenDest = intent.getStringExtra(EXTRA_NOTIZEN_DEST)
         val chatDest = intent.getStringExtra(EXTRA_CHAT_DEST)
+        // Vault, Drive, Mail, Notizen & Aufgaben: the push's own screen (also for a button with the plugin's own route)
+        val own = PushOwnTarget.of(id, vaultDest, driveDest, mailDest, notizenDest)
         val navTarget = when {
-            actionType == PushActionType.OPEN_APP_ROUTE -> PushNavTarget.forRoute(target, id, doorDest)
+            actionType == PushActionType.OPEN_APP_ROUTE -> PushOwnTarget.forAction(target, id, doorDest, own)
             familieDest != null && actionType == null -> PushNavTarget.Familie(familieDest, id)
             doorDest != null && actionType == null -> PushNavTarget.Door(doorDest, id)
-            vaultDest != null && actionType == null -> PushNavTarget.Vault(vaultDest, id)
-            driveDest != null && actionType == null -> PushNavTarget.Drive(driveDest, id)
-            mailDest != null && actionType == null -> PushNavTarget.Mail(mailDest, id)
-            notizenDest != null && actionType == null -> PushNavTarget.Notizen(notizenDest, id)
+            own != null && actionType == null -> own
             chatDest == com.gatecontrol.android.chat.ChatBridgePush.DEEP_LINK && actionType == null -> PushNavTarget.ChatLinked(id)
             else -> PushNavTarget.Detail(id)
         }

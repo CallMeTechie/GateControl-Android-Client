@@ -101,6 +101,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gatecontrol.android.push.PushNavTarget
 import com.gatecontrol.android.push.PushNavigation
+import com.gatecontrol.android.push.PushPluginGate
 import com.gatecontrol.android.ui.notifications.InboxScreen
 import com.gatecontrol.android.ui.notifications.InboxViewModel
 import com.gatecontrol.android.ui.notifications.NotificationDetailScreen
@@ -141,6 +142,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -176,6 +178,8 @@ fun AppNavigation(
     onlineRdpHostCount: Int = 0,
     /** What the server's plugins offer (Familie tab), cached on the device. */
     plugins: PluginAvailability = PluginAvailability.NONE,
+    /** The server's plugin list was asked once since the start: a tapped push no longer waits for it. */
+    pluginsSettled: Boolean = true,
     /** gatecontrol://enroll link the app was opened with; consumed once shown. */
     pendingSetupLink: String? = null,
     onSetupLinkConsumed: () -> Unit = {},
@@ -254,10 +258,7 @@ fun AppNavigation(
         if (page != null) {
             showStart(StartPageRequest(page, route))
         } else {
-            navController.navigate(route) {
-                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-            }
+            navController.openTabFresh(route)
         }
     }
     /** A pinned tab's route was opened anyway (an older path): its page instead. */
@@ -1262,7 +1263,7 @@ fun AppNavigation(
                                     onBack = { selected = null },
                                     onNavigate = { target ->
                                         if (target is PushNavTarget.Detail) selected = target.id
-                                        else if (target != PushNavTarget.Inbox) openPushTarget(navController, target, navigateToTab, openTab, layout, plugins.familieTab, plugins.door, plugins.messengerTab, plugins.vault, plugins.drive, plugins.mail)
+                                        else if (target != PushNavTarget.Inbox) openPushTarget(navController, target, navigateToTab, openTab, layout, plugins.familieTab, plugins.door, plugins.messengerTab, plugins.vault, plugins.drive, plugins.mail, plugins.notizen)
                                     },
                                     viewModel = detailViewModel,
                                 )
@@ -1289,7 +1290,7 @@ fun AppNavigation(
                         onBack = {
                             if (!navController.popBackStack()) navController.navigate(Screen.Inbox.create())
                         },
-                        onNavigate = { target -> openPushTarget(navController, target, navigateToTab, openTab, layout, plugins.familieTab, plugins.door, plugins.messengerTab, plugins.vault, plugins.drive, plugins.mail) },
+                        onNavigate = { target -> openPushTarget(navController, target, navigateToTab, openTab, layout, plugins.familieTab, plugins.door, plugins.messengerTab, plugins.vault, plugins.drive, plugins.mail, plugins.notizen) },
                     )
                 }
             }
@@ -1428,13 +1429,17 @@ fun AppNavigation(
             }
         }
 
-        // A tapped push message (PushOpenActivity) — only once the app is set up.
+        // A tapped push message (PushOpenActivity) — only once the app is set up. On a cold start without a cached
+        // plugin list it waits (briefly) for the list: else a mail push would open only the message.
         val pushTarget by PushNavigation.pending.collectAsStateWithLifecycle()
+        val pluginsNow by rememberUpdatedState(plugins)
+        val pluginsSettledNow by rememberUpdatedState(pluginsSettled)
         LaunchedEffect(pushTarget, isSetupComplete) {
             val target = pushTarget ?: return@LaunchedEffect
             if (!isSetupComplete) return@LaunchedEffect
+            val known = PushPluginGate.await(target, snapshotFlow { pluginsNow to pluginsSettledNow })
             PushNavigation.consume(target)
-            openPushTarget(navController, target, navigateToTab, openTab, layout, plugins.familieTab, plugins.door, plugins.messengerTab, plugins.vault, plugins.drive, plugins.mail, plugins.notizen)
+            openPushTarget(navController, target, navigateToTab, openTab, layout, known.familieTab, known.door, known.messengerTab, known.vault, known.drive, known.mail, known.notizen)
         }
 
         // After NavHost so the graph is set before navigating.
@@ -1480,6 +1485,9 @@ private fun openPushTarget(
     /** Notizen & Aufgaben is listed (installed, licensed, allowed): its pushes open the task, list, notebook or Tresor. */
     notizen: Boolean = false,
 ) {
+    // A push's screen on top of its tab, always new (openOnTab): a mail (file, chat, …) left open there must not
+    // take the push's place.
+    val openOnTab: (String, String) -> Unit = { tab, route -> openOnTab(navController, openTab, tab, route) }
     when (target) {
         // the tab first (Back leads there; it says itself when the plugin is missing or not licensed), then the page
         is PushNavTarget.Notizen -> {
@@ -1487,14 +1495,14 @@ private fun openPushTarget(
             // the Drive tab the task, which names the file
             val file = com.gatecontrol.android.notizen.NotizenPush.driveFile(target.dest)
             if (drive && file != null) {
-                navigateToTab(Screen.Drive.route)
-                navController.navigate(Screen.DriveFile.create(file)) { launchSingleTop = true }
+                openOnTab(Screen.Drive.route, Screen.DriveFile.create(file))
             } else {
                 com.gatecontrol.android.notizen.NotizenDeepLink.request(com.gatecontrol.android.notizen.NotizenPush.decode(target.dest))
                 com.gatecontrol.android.notizen.NotizenPush.steps(target.dest, notizen).forEach { step ->
                     when (step) {
-                        com.gatecontrol.android.notizen.NotizenPush.Tab -> navigateToTab(NotizenRoutes.TAB)
-                        is com.gatecontrol.android.notizen.NotizenPush.Route -> navController.navigate(step.route) { launchSingleTop = true }
+                        // the tab without its saved stack: a task left open there must not hide the push's page
+                        com.gatecontrol.android.notizen.NotizenPush.Tab -> openTab(NotizenRoutes.TAB)
+                        is com.gatecontrol.android.notizen.NotizenPush.Route -> navController.navigate(step.route)
                     }
                 }
             }
@@ -1503,31 +1511,25 @@ private fun openPushTarget(
             val message = com.gatecontrol.android.mail.MailPush.messageOf(target.dest)
             when {
                 mail && message != null -> {
-                    navigateToTab(Screen.Mail.route)
-                    navController.navigate(Screen.MailMessage.create(message)) { launchSingleTop = true }
+                    openOnTab(Screen.Mail.route, Screen.MailMessage.create(message))
                 }
                 mail && com.gatecontrol.android.mail.MailPush.isOutbox(target.dest) -> {
-                    navigateToTab(Screen.Mail.route)
-                    navController.navigate(Screen.MailOutbox.route) { launchSingleTop = true }
+                    openOnTab(Screen.Mail.route, Screen.MailOutbox.route)
                 }
                 mail && com.gatecontrol.android.mail.MailPush.eventOf(target.dest) != null -> {
                     val (event, occurrence) = com.gatecontrol.android.mail.MailPush.eventOf(target.dest)!!
-                    navigateToTab(Screen.Mail.route)
-                    navController.navigate(Screen.MailEvent.create(event, occurrence)) { launchSingleTop = true }
+                    openOnTab(Screen.Mail.route, Screen.MailEvent.create(event, occurrence))
                 }
                 mail && com.gatecontrol.android.mail.MailPush.invitationOf(target.dest) != null -> {
-                    navigateToTab(Screen.Mail.route)
-                    navController.navigate(Screen.MailInvitation.create(com.gatecontrol.android.mail.MailPush.invitationOf(target.dest)!!)) { launchSingleTop = true }
+                    openOnTab(Screen.Mail.route, Screen.MailInvitation.create(com.gatecontrol.android.mail.MailPush.invitationOf(target.dest)!!))
                 }
                 // Mail 1.9.0: a booking request (the requests at its card), the own bookings, „Mit mir geteilt“
                 mail && com.gatecontrol.android.mail.MailPush.bookingsOf(target.dest) != null -> {
                     val (tab, focus) = com.gatecontrol.android.mail.MailPush.bookingsOf(target.dest)!!
-                    navigateToTab(Screen.Mail.route)
-                    navController.navigate(Screen.MailBookings.create(tab, focus)) { launchSingleTop = true }
+                    openOnTab(Screen.Mail.route, Screen.MailBookings.create(tab, focus))
                 }
                 mail && com.gatecontrol.android.mail.MailPush.isShared(target.dest) -> {
-                    navigateToTab(Screen.Mail.route)
-                    navController.navigate(Screen.MailShareCalendar.create()) { launchSingleTop = true }
+                    openOnTab(Screen.Mail.route, Screen.MailShareCalendar.create())
                 }
                 target.messageId != null -> navController.navigate(Screen.NotificationDetail.create(target.messageId))
                 else -> navigateToTab(Screen.Vpn.route)
@@ -1538,12 +1540,10 @@ private fun openPushTarget(
             val vaultDest = com.gatecontrol.android.drive.DrivePush.vaultOf(target.dest)
             when {
                 drive && file != null -> {
-                    navigateToTab(Screen.Drive.route)
-                    navController.navigate(Screen.DriveFile.create(file)) { launchSingleTop = true }
+                    openOnTab(Screen.Drive.route, Screen.DriveFile.create(file))
                 }
                 drive && vaultDest != null -> {
-                    navigateToTab(Screen.Drive.route)
-                    navController.navigate(Screen.DriveVault.create(vaultDest.first, vaultDest.second, requests = true)) { launchSingleTop = true }
+                    openOnTab(Screen.Drive.route, Screen.DriveVault.create(vaultDest.first, vaultDest.second, requests = true))
                 }
                 target.messageId != null -> navController.navigate(Screen.NotificationDetail.create(target.messageId))
                 else -> navigateToTab(Screen.Vpn.route)
@@ -1552,8 +1552,7 @@ private fun openPushTarget(
         is PushNavTarget.Vault -> when {
             !vault -> if (target.messageId != null) navController.navigate(Screen.NotificationDetail.create(target.messageId)) else navigateToTab(Screen.Vpn.route)
             target.dest == "emergency" -> {
-                navigateToTab(Screen.Vault.route)
-                navController.navigate(Screen.VaultEmergency.route) { launchSingleTop = true }
+                openOnTab(Screen.Vault.route, Screen.VaultEmergency.route)
             }
             else -> navigateToTab(Screen.Vault.route)
         }
@@ -1569,8 +1568,7 @@ private fun openPushTarget(
             target.conversationId == null -> navigateToTab(Screen.Chats.create())
             layout.twoPane -> openTab(Screen.Chats.create(conv = target.conversationId))
             else -> {
-                navigateToTab(Screen.Chats.create())
-                navController.navigate(Screen.ChatConversation.create(target.conversationId)) { launchSingleTop = true }
+                openOnTab(Screen.Chats.create(), Screen.ChatConversation.create(target.conversationId))
             }
                 }
             }
@@ -1578,8 +1576,7 @@ private fun openPushTarget(
         // Messenger 1.17: the phone warning — the tab, then „Verknüpfte Dienste“ (Back leads to the chats)
         is PushNavTarget.ChatLinked -> when {
             chats -> {
-                navigateToTab(Screen.Chats.create())
-                navController.navigate(Screen.ChatSettings.create(ChatSettingsPage.LINKED)) { launchSingleTop = true }
+                openOnTab(Screen.Chats.create(), Screen.ChatSettings.create(ChatSettingsPage.LINKED))
             }
             target.messageId != null -> navController.navigate(Screen.NotificationDetail.create(target.messageId))
             else -> navigateToTab(Screen.Vpn.route)
@@ -1588,8 +1585,7 @@ private fun openPushTarget(
             !chats -> ChatShareHandover.clear()
             target.conversationId == null || layout.twoPane -> openTab(Screen.Chats.create(conv = target.conversationId, share = true))
             else -> {
-                navigateToTab(Screen.Chats.create())
-                navController.navigate(Screen.ChatConversation.create(target.conversationId, share = true)) { launchSingleTop = true }
+                openOnTab(Screen.Chats.create(), Screen.ChatConversation.create(target.conversationId, share = true))
             }
         }
         // GateControl TV „Am Handy weiterschreiben“: the chat with the text in its composer, or the mail draft
@@ -1599,13 +1595,11 @@ private fun openPushTarget(
                 if (layout.twoPane) {
                     openTab(Screen.Chats.create(conv = t.conversationId, share = true))
                 } else {
-                    navigateToTab(Screen.Chats.create())
-                    navController.navigate(Screen.ChatConversation.create(t.conversationId, share = true)) { launchSingleTop = true }
+                    openOnTab(Screen.Chats.create(), Screen.ChatConversation.create(t.conversationId, share = true))
                 }
             }
             is com.gatecontrol.android.common.ContinueLink.MailDraft -> if (mail) {
-                navigateToTab(Screen.Mail.route)
-                navController.navigate(Screen.MailCompose.create(draft = t.draftId, reply = target.text)) { launchSingleTop = true }
+                openOnTab(Screen.Mail.route, Screen.MailCompose.create(draft = t.draftId, reply = target.text))
             }
         }
         PushNavTarget.Inbox -> navController.navigate(Screen.Inbox.create()) { launchSingleTop = true }

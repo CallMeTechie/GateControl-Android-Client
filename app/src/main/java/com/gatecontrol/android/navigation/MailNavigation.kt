@@ -1,6 +1,7 @@
 package com.gatecontrol.android.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -111,6 +112,8 @@ internal fun NavGraphBuilder.mailRoutes(
                     event = { nav.nav.event(it, null) },
                     relogin = nav.nav.relogin,
                 ),
+                // one ViewModel per mail: an entry that takes another mail's id (a push, launchSingleTop) shows that mail
+                viewModel = hiltViewModel(key = "mail-read-$id"),
             )
         }
     }
