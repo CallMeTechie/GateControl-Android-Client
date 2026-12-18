@@ -58,6 +58,7 @@ import com.gatecontrol.android.ui.components.GcFilterChip
 import com.gatecontrol.android.ui.components.GcIcons
 import com.gatecontrol.android.ui.components.GcListRow
 import com.gatecontrol.android.ui.components.GcOutlineButton
+import com.gatecontrol.android.ui.components.GcSwitchRow
 import com.gatecontrol.android.ui.components.GcPrimaryButton
 import com.gatecontrol.android.ui.components.GcRowDivider
 import com.gatecontrol.android.ui.components.GcSecondaryButton
@@ -239,6 +240,7 @@ private fun EmergencyStatus(status: String) = when (status) {
 @Composable
 fun VaultEmergencyViewScreen(id: String, onBack: () -> Unit, onForgot: () -> Unit, viewModel: VaultViewModel = hiltViewModel()) {
     val x = GateControlTheme.extraColors
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val view by viewModel.emergencyView.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf<String?>(null) }
     var toast by remember { mutableStateOf<String?>(null) }
@@ -270,7 +272,14 @@ fun VaultEmergencyViewScreen(id: String, onBack: () -> Unit, onForgot: () -> Uni
                                         VaultEntryRow(e, shared = false, showCode = false, onClick = { open = if (open == e.id) null else e.id }, hideTagKey = tagFilter.chosenKey())
                                         if (open == e.id) {
                                             Box(Modifier.padding(12.dp)) {
-                                                VaultEntryFields(e.data, viewModel.clipboardSeconds, onTag = { t -> tagFilter = VaultTags.Filter(tag = t) }) { toast = it }
+                                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                    VaultEntryFields(e.data, viewModel.clipboardSeconds, onTag = { t -> tagFilter = VaultTags.Filter(tag = t) }) { toast = it }
+                                                    // emergency access: the backup codes are shown, never ticked
+                                                    VaultBackupSection(
+                                                        e.data, canTick = false, clipboardSeconds = viewModel.clipboardSeconds, readOnlyHint = false,
+                                                        onTick = { _, _ -> }, onImport = { }, onCopied = { c -> toast = resources.getString(R.string.vault_bk_copied, c.c) },
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -304,6 +313,10 @@ fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, viewModel: Vault
     var keepTags by remember { mutableStateOf(true) }
     var withRecycled by remember { mutableStateOf(false) }
     var extraTag by remember { mutableStateOf("") }
+    // plugin 1.8.0: codes in notes / fields of the import become backup codes (on); a file of backup codes goes to their import
+    var takeBackup by remember { mutableStateOf(true) }
+    var backupText by remember { mutableStateOf<VaultBackupInput?>(null) }
+    var backupSheet by remember { mutableStateOf<VaultBackupInput?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -331,7 +344,9 @@ fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, viewModel: Vault
             keepTags = true
             withRecycled = false
             extraTag = ""
+            takeBackup = true
             outcome = text?.let { withContext(Dispatchers.Default) { viewModel.parseImport(it) } } ?: VaultImport.Outcome.Unknown
+            backupText = if (outcome == VaultImport.Outcome.BackupCodes && text != null) VaultBackupInput(text, "file", name, uri) else null
             busy = false
         }
     }
@@ -367,9 +382,18 @@ fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, viewModel: Vault
                 when (val o = outcome) {
                     VaultImport.Outcome.Encrypted -> GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) { Text(stringResource(R.string.vault_import_encrypted), color = MaterialTheme.colorScheme.onSurface) }
                     VaultImport.Outcome.Unknown -> GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) { Text(stringResource(R.string.vault_import_unknown), color = MaterialTheme.colorScheme.onSurface) }
+                    VaultImport.Outcome.BackupCodes -> GcBanner(tone = GcTone.Info, icon = GcIcons.Key) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(stringResource(R.string.vault_bk_redirect), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+                            GcOutlineButton(stringResource(R.string.vault_bk_redirect_button), onClick = { backupSheet = backupText }, icon = GcIcons.Key, fillWidth = false)
+                        }
+                    }
                     is VaultImport.Outcome.Ok -> {
                         val source = remember(o, withRecycled) { o.result.chosen(withRecycled) }
-                        val list = remember(source, keepTags, extraTag) { VaultTags.importWithTags(source, keepTags, extraTag) }
+                        val backupCount = remember(source) { com.gatecontrol.android.vault.VaultBackupCodes.importCount(source) }
+                        val list = remember(source, keepTags, extraTag, takeBackup) {
+                            com.gatecontrol.android.vault.VaultBackupCodes.importWithBackup(VaultTags.importWithTags(source, keepTags, extraTag), takeBackup && backupCount > 0)
+                        }
                         val (fresh, dupes) = remember(list, entries.size) { VaultImport.withoutDuplicates(list, entries.map { it.data }) }
                         VaultRowsCard {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -413,6 +437,14 @@ fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, viewModel: Vault
                             recycled = o.result.recycledCount, withRecycled = withRecycled, onRecycled = { withRecycled = it },
                             extra = extraTag, onExtra = { extraTag = it },
                         )
+                        if (backupCount > 0) {
+                            VaultRowsCard {
+                                GcSwitchRow(
+                                    label = pluralStringResource(R.plurals.vault_bk_import_take, backupCount, backupCount),
+                                    description = stringResource(R.string.vault_bk_import_take_hint), checked = takeBackup, onCheckedChange = { takeBackup = it },
+                                )
+                            }
+                        }
                         GcBanner(tone = GcTone.Info, icon = GcIcons.Shield) { Text(stringResource(R.string.vault_import_info), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
                         if (done != null) {
                             GcBanner(tone = GcTone.Ok, icon = GcIcons.Check) { Text(pluralStringResource(R.plurals.vault_import_done, done!!, done!!), color = MaterialTheme.colorScheme.onSurface) }
@@ -427,6 +459,7 @@ fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, viewModel: Vault
                 }
             }
         }
+        backupSheet?.let { b -> VaultBackupImportSheet(viewModel, start = b, fixedEntry = null, onClose = { backupSheet = null; if (it != null) onBack() }) }
     }
 }
 

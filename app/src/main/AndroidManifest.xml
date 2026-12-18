@@ -566,6 +566,31 @@
             </intent-filter>
         </activity>
 
+        <!-- Share target "Vault · Backup-Codes" (a text, a .txt or a PDF with the backup codes of a service: the
+             backup code import of Vault, after unlocking). Exported for the system's share sheet, but disabled until
+             the server offers Vault (VaultBackupShareActivity.setEnabled). Reads only content:// URIs of other apps
+             (ChatShareRules), into memory: no copy in the cache. -->
+        <activity
+            android:name=".ui.vault.VaultBackupShareActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/vault_bk_share_label"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.GateControl.TileAction">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
+
         <!-- Share target "Mit GateControl drucken" (PDF files, pictures, text and office files, the print plugin's
              media types): the print sheet over the sharing app. Exported for the system's share
              sheet, but disabled until the server offers the print plugin to the apps

@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Vault-Backup-Codes (Plugin gatecontrol-vault 1.8.0): der Bereich am Login-/2FA-Eintrag, der Import, das Teilen-Ziel, die Liste -->
+    <string name="vault_bk_title">Backup-Codes</string>
+    <string name="vault_bk_left">%1$d von %2$d übrig</string>
+    <string name="vault_bk_single">Wiederherstellungscode</string>
+    <string name="vault_bk_single_used">Wiederherstellungscode verbraucht</string>
+    <string name="vault_bk_show">Anzeigen</string>
+    <string name="vault_bk_hide">Verdecken</string>
+    <string name="vault_bk_copy_next">Nächsten kopieren</string>
+    <string name="vault_bk_import">Importieren</string>
+    <string name="vault_bk_import_codes">Backup-Codes importieren</string>
+    <string name="vault_bk_copied">„%1$s“ kopiert</string>
+    <string name="vault_bk_mark_used">Als verbraucht</string>
+    <string name="vault_bk_tick_desc">%1$s als verbraucht markieren</string>
+    <string name="vault_bk_untick_desc">%1$s wieder als offen markieren</string>
+    <string name="vault_bk_copy_desc">%1$s kopieren</string>
+    <string name="vault_bk_hidden_desc">Verdeckter Code</string>
+    <string name="vault_bk_empty">Keine Backup-Codes mehr übrig. Erzeuge beim Dienst neue und importiere sie hier.</string>
+    <string name="vault_bk_read_only">Abhaken nur mit Schreibrecht</string>
+    <string name="vault_bk_later">Diese Backup-Codes stammen aus einer neueren Vault-Version: Sie werden angezeigt, aber nicht geändert.</string>
+    <string name="vault_bk_footer_added">Importiert am %1$s</string>
+    <string name="vault_bk_footer_added_src">Importiert am %1$s %2$s</string>
+    <string name="vault_bk_footer_used">zuletzt verbraucht am %1$s</string>
+    <string name="vault_bk_src_file">aus einer Textdatei</string>
+    <string name="vault_bk_src_pdf">aus einer PDF</string>
+    <string name="vault_bk_src_paste">aus der Zwischenablage</string>
+    <string name="vault_bk_src_manual">von Hand eingegeben</string>
+    <string name="vault_bk_src_note">aus der Notiz</string>
+    <string name="vault_bk_src_import">aus einem Import</string>
+    <string name="vault_bk_offer_take">Übernehmen</string>
+    <string name="vault_bk_offer_title">Backup-Codes übernehmen</string>
+    <string name="vault_bk_offer_remove_note">Zeilen aus der Notiz entfernen</string>
+    <string name="vault_bk_offer_remove_field">Feld entfernen</string>
+    <string name="vault_bk_pick_file">Datei wählen</string>
+    <string name="vault_bk_paste">Aus Zwischenablage einfügen</string>
+    <string name="vault_bk_text_label">Oder Text hier einfügen</string>
+    <string name="vault_bk_read_button">Codes lesen</string>
+    <string name="vault_bk_source_info">.txt, .csv, .md oder PDF · bis 64 KB Text · wird nur auf diesem Gerät gelesen, ohne Kopie</string>
+    <string name="vault_bk_service_found">Dienst erkannt: „%1$s“</string>
+    <string name="vault_bk_single_hint">Ein einzelner Wiederherstellungscode: Er gilt meist für das ganze Konto.</string>
+    <string name="vault_bk_expected">Üblich sind %1$d Codes, gefunden %2$d.</string>
+    <string name="vault_bk_none">In diesem Text wurden keine Backup-Codes gefunden. Trage sie von Hand ein oder wähle eine andere Datei.</string>
+    <string name="vault_bk_edit">Bearbeiten</string>
+    <string name="vault_bk_edit_label">Ein Code pro Zeile</string>
+    <string name="vault_bk_edit_done">Fertig</string>
+    <string name="vault_bk_save_in">Speichern in</string>
+    <string name="vault_bk_fits">passt: %1$s</string>
+    <string name="vault_bk_why_title">Name</string>
+    <string name="vault_bk_why_user">Benutzer</string>
+    <string name="vault_bk_why_url">Adresse</string>
+    <string name="vault_bk_why_app">App</string>
+    <string name="vault_bk_new_entry">Neuer Eintrag „%1$s“</string>
+    <string name="vault_bk_new_entry_plain">Neuer Eintrag</string>
+    <string name="vault_bk_new_hint">Login ohne Passwort, nur mit Codes</string>
+    <string name="vault_bk_new_title">Name des neuen Eintrags</string>
+    <string name="vault_bk_search">Anderen Eintrag suchen …</string>
+    <string name="vault_bk_search_label">Eintrag</string>
+    <string name="vault_bk_replace">Der Eintrag hat schon %1$d Backup-Codes (%2$d verbraucht). Ein neuer Satz macht die alten beim Dienst meist ungültig, deshalb ersetzt der Import sie. Die alten bleiben im Verlauf des Eintrags.</string>
+    <string name="vault_bk_saved">Backup-Codes gespeichert</string>
+    <string name="vault_bk_no_target">Wähle, wo die Codes gespeichert werden</string>
+    <string name="vault_bk_err_too_large">Der Text ist größer als 64 KB: Das ist keine Datei mit Backup-Codes.</string>
+    <string name="vault_bk_err_pdf_large">Die Datei ist größer als 5 MB.</string>
+    <string name="vault_bk_err_encrypted">Die PDF ist mit einem Passwort geschützt. Öffne sie, kopiere die Codes und füge sie hier ein.</string>
+    <string name="vault_bk_err_no_text">Diese PDF enthält keinen Text, wohl ein Scan. Eine Texterkennung gibt es nicht: Tippe die Codes ab oder füge sie als Text ein.</string>
+    <string name="vault_bk_err_unreadable">Die Datei ließ sich nicht lesen.</string>
+    <string name="vault_bk_err_too_many">Mehr als 50 Codes: Nur die ersten 50 werden übernommen.</string>
+    <string name="vault_bk_err_clipboard_empty">Die Zwischenablage enthält keinen Text.</string>
+    <string name="vault_bk_delete_title">Originaldatei löschen?</string>
+    <string name="vault_bk_delete_text">Die Codes stehen jetzt im Vault. Die Datei „%1$s“ liegt noch unverschlüsselt auf dem Gerät.</string>
+    <string name="vault_bk_delete">Löschen</string>
+    <string name="vault_bk_keep">Behalten</string>
+    <string name="vault_bk_deleted">Originaldatei gelöscht</string>
+    <string name="vault_bk_delete_failed">Die Datei ließ sich nicht löschen. Lösche sie in der App, aus der sie kam.</string>
+    <string name="vault_bk_delete_elsewhere">Lösche die Originaldatei in der App, aus der sie kam: Dort liegt sie noch unverschlüsselt.</string>
+    <string name="vault_bk_clear_clip_title">Zwischenablage leeren?</string>
+    <string name="vault_bk_clear_clip_text">Die eingefügten Codes stehen noch in der Zwischenablage.</string>
+    <string name="vault_bk_clear">Leeren</string>
+    <string name="vault_bk_clip_cleared">Zwischenablage geleert</string>
+    <string name="vault_bk_share_label">Vault · Backup-Codes</string>
+    <string name="vault_bk_share_unavailable">Vault ist auf diesem Server nicht verfügbar.</string>
+    <string name="vault_bk_share_not_set_up">Richte Vault zuerst in der App ein.</string>
+    <string name="vault_bk_share_nothing">Es wurde nichts zum Importieren geteilt.</string>
+    <string name="vault_bk_filter">Wenige Backup-Codes</string>
+    <string name="vault_bk_section_low">Wenige Backup-Codes · wenigste zuerst</string>
+    <string name="vault_bk_badge_desc">%1$d von %2$d Backup-Codes übrig</string>
+    <string name="vault_bk_redirect">Diese Datei enthält Backup-Codes, keinen Export eines Passwortmanagers.</string>
+    <string name="vault_bk_redirect_button">Als Backup-Codes importieren</string>
+    <string name="vault_bk_import_take_hint">Codes in Notizen oder in Feldern wie „Backup Codes“ werden zu den Backup-Codes des Eintrags.</string>
+    <string name="vault_bk_edit_field">Backup-Codes</string>
+    <string name="vault_bk_edit_hint">Ein Code pro Zeile, verbrauchte mit ✓ am Ende</string>
+    <plurals name="vault_bk_low">
+        <item quantity="one">Nur noch %d Backup-Code übrig. Erzeuge beim Dienst neue und importiere sie hier.</item>
+        <item quantity="other">Nur noch %d Backup-Codes übrig. Erzeuge beim Dienst neue und importiere sie hier.</item>
+    </plurals>
+    <plurals name="vault_bk_offer_note">
+        <item quantity="one">In der Notiz steht %d Backup-Code. Übernehmen?</item>
+        <item quantity="other">In der Notiz stehen %d Backup-Codes. Übernehmen?</item>
+    </plurals>
+    <plurals name="vault_bk_offer_custom">
+        <item quantity="one">Im Feld „%2$s“ steht %1$d Backup-Code. Übernehmen?</item>
+        <item quantity="other">Im Feld „%2$s“ stehen %1$d Backup-Codes. Übernehmen?</item>
+    </plurals>
+    <plurals name="vault_bk_found">
+        <item quantity="one">%d Backup-Code gefunden</item>
+        <item quantity="other">%d Backup-Codes gefunden</item>
+    </plurals>
+    <plurals name="vault_bk_odd">
+        <item quantity="one">%d Code sieht anders aus als die übrigen. Bitte prüfen.</item>
+        <item quantity="other">%d Codes sehen anders aus als die übrigen. Bitte prüfen.</item>
+    </plurals>
+    <plurals name="vault_bk_save_button">
+        <item quantity="one">%d Code speichern</item>
+        <item quantity="other">%d Codes speichern</item>
+    </plurals>
+    <plurals name="vault_bk_banner">
+        <item quantity="one">Bei %d Dienst fast keine Backup-Codes mehr</item>
+        <item quantity="other">Bei %d Diensten fast keine Backup-Codes mehr</item>
+    </plurals>
+    <plurals name="vault_bk_import_take">
+        <item quantity="one">Backup-Codes übernehmen (%d Eintrag)</item>
+        <item quantity="other">Backup-Codes übernehmen (%d Einträge)</item>
+    </plurals>
+</resources>

@@ -321,6 +321,8 @@ fun VaultEntryRow(entry: Entry, shared: Boolean, showCode: Boolean, onClick: () 
         }
         // an API key's expiry, „App aktualisieren“ for an unknown type
         VaultEntryTag(entry.data, remember { java.time.LocalDate.now() })
+        // plugin 1.8.0: the backup codes left („7/10“; yellow at 2 or fewer, red at none)
+        VaultBackupBadge(entry.data)
         if (shared) Icon(GcIcons.Users, contentDescription = stringResource(R.string.vault_shared), tint = x.blue, modifier = Modifier.size(18.dp))
     }
 }
@@ -350,6 +352,8 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
     var menu by remember { mutableStateOf(false) }
     var typePicker by remember { mutableStateOf(false) }
     var templatePicker by remember { mutableStateOf(false) }
+    // plugin 1.8.0: „Neu ▸ Backup-Codes importieren“
+    var backupImport by remember { mutableStateOf(false) }
     // „Läuft bald ab“ (API keys whose reminder is due) or the notes that look like they hold keys
     var special by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -359,12 +363,17 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
     val live = entries.filter { !it.trashed }
     val due = remember(live, today) { com.gatecontrol.android.vault.VaultApiKey.dueEntries(live, today) }
     val keyNotes = remember(live) { live.filter { com.gatecontrol.android.vault.VaultApiKey.noteHasKeys(it.data) } }
+    // „Wenige Backup-Codes“ (plugin 1.8.0): 2 or fewer left, counted here after the unlock only
+    val lowCodes = remember(live) { com.gatecontrol.android.vault.VaultBackupCodes.lowEntries(live) }
     // a filter that has nothing left falls back to all entries
-    val active = special?.takeIf { it == SPECIAL_EXPIRING && due.isNotEmpty() || it == SPECIAL_KEYNOTES && keyNotes.isNotEmpty() }
+    val active = special?.takeIf {
+        it == SPECIAL_EXPIRING && due.isNotEmpty() || it == SPECIAL_KEYNOTES && keyNotes.isNotEmpty() || it == SPECIAL_BACKUP && lowCodes.isNotEmpty()
+    }
     val sharedIds = vaults.filter { !it.vault.personal }.map { it.id }.toSet()
     val base = when (active) {
         SPECIAL_EXPIRING -> due
         SPECIAL_KEYNOTES -> keyNotes
+        SPECIAL_BACKUP -> lowCodes
         else -> live
     }
     // what the vault, „Läuft bald ab“ and the search leave (the tag chips count in it), then the tag (always AND)
@@ -381,6 +390,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
     val scopeName = when {
         active == SPECIAL_EXPIRING -> stringResource(R.string.vault_filter_expiring)
         active == SPECIAL_KEYNOTES -> stringResource(R.string.vault_ak_section_keynotes)
+        active == SPECIAL_BACKUP -> stringResource(R.string.vault_bk_filter)
         filter != null -> vaultName(vaults.firstOrNull { it.id == filter })
         else -> null
     }
@@ -424,7 +434,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(),
                     )
-                    if (vaults.size > 1 || due.isNotEmpty() || active != null) {
+                    if (vaults.size > 1 || due.isNotEmpty() || lowCodes.isNotEmpty() || active != null) {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GcFilterChip("${stringResource(R.string.vault_filter_all)} ${live.size}", filter == null && active == null, onClick = { filter = null; special = null })
                             if (vaults.size > 1) {
@@ -437,6 +447,13 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                                     "${stringResource(R.string.vault_filter_expiring)} ${due.size}", active == SPECIAL_EXPIRING,
                                     onClick = { special = if (active == SPECIAL_EXPIRING) null else SPECIAL_EXPIRING },
                                     leading = { Icon(GcIcons.Clock, null, tint = x.warn, modifier = Modifier.size(16.dp)) },
+                                )
+                            }
+                            if (lowCodes.isNotEmpty()) {
+                                GcFilterChip(
+                                    "${stringResource(R.string.vault_bk_filter)} ${lowCodes.size}", active == SPECIAL_BACKUP,
+                                    onClick = { special = if (active == SPECIAL_BACKUP) null else SPECIAL_BACKUP },
+                                    leading = { Icon(GcIcons.Key, null, tint = x.warn, modifier = Modifier.size(16.dp)) },
                                 )
                             }
                         }
@@ -459,6 +476,20 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                             Text(
                                 stringResource(R.string.vault_ak_banner_show), color = x.accentText, style = MaterialTheme.typography.titleSmall,
                                 modifier = Modifier.clickable(role = Role.Button) { special = SPECIAL_EXPIRING }.padding(horizontal = 6.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                    // „Bei 2 Diensten fast keine Backup-Codes mehr“: only here, after unlocking (the server knows no count)
+                    if (lowCodes.isNotEmpty() && active == null) {
+                        val empty = lowCodes.any { com.gatecontrol.android.vault.VaultBackupCodes.summary(it.data)?.left == 0 }
+                        GcBanner(tone = if (empty) GcTone.Error else GcTone.Warn, icon = GcIcons.Key) {
+                            Text(
+                                pluralStringResource(R.plurals.vault_bk_banner, lowCodes.size, lowCodes.size),
+                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                stringResource(R.string.vault_ak_banner_show), color = x.accentText, style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.clickable(role = Role.Button) { special = SPECIAL_BACKUP }.padding(horizontal = 6.dp, vertical = 8.dp),
                             )
                         }
                     }
@@ -519,7 +550,13 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                 // „Läuft bald ab · nach Datum“ (soonest first) or the notes with keys: one card, in that order
                 item {
                     GcSectionLabel(
-                        stringResource(if (active == SPECIAL_EXPIRING) R.string.vault_ak_section_expiring else R.string.vault_ak_section_keynotes),
+                        stringResource(
+                            when (active) {
+                                SPECIAL_EXPIRING -> R.string.vault_ak_section_expiring
+                                SPECIAL_BACKUP -> R.string.vault_bk_section_low
+                                else -> R.string.vault_ak_section_keynotes
+                            },
+                        ),
                         Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp),
                     )
                 }
@@ -575,8 +612,21 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                         }
                     }
                 }
+                // plugin 1.8.0: codes from a file, a PDF or the clipboard — to an entry that fits or a new login
+                VaultRowsCard(Modifier.padding(top = 8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) { typePicker = false; backupImport = true }.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Icon(GcIcons.Download, contentDescription = null, tint = x.accentText, modifier = Modifier.size(22.dp))
+                        Text(stringResource(R.string.vault_bk_import_codes), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
             }
         }
+    }
+    if (backupImport) {
+        VaultBackupImportSheet(viewModel, start = null, fixedEntry = null, onClose = { id -> backupImport = false; if (id != null) nav.entry(id) })
     }
     if (templatePicker) {
         VaultApiKeyTemplateSheet(
@@ -589,6 +639,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
 
 private const val SPECIAL_EXPIRING = "expiring"
 private const val SPECIAL_KEYNOTES = "keynotes"
+private const val SPECIAL_BACKUP = "backup"
 
 /** Gate for Vault pages: while locked (auto-lock in the background) the unlock screen shows in their place. */
 @Composable

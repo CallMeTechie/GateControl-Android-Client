@@ -148,6 +148,9 @@ data class VItemsPage(val seq: Long, val items: List<VItem>, val more: Boolean, 
  * Optional `tags` (plugin 1.7.0, [VaultTags]): an array of strings, normalised on reading and writing, missing when
  * there are none (never `[]`). A `tags` of another shape (a later version's) stays in [extra] exactly as it is: its
  * strings are shown ([shownTags]), it is not edited ([tagsEditable] false).
+ * Optional `backup` (plugin 1.8.0, [VaultBackupCodes]): the backup codes of a login / 2FA entry, `{ codes: [{ c, used? }],
+ * added?, source? }`, normalised when written, missing without codes (never `{ codes: [] }`); other keys inside it are
+ * kept. Another shape (a later version's) is kept exactly as it is ([backupEditable] false: shown read-only).
  */
 data class EntryData(
     val type: String,
@@ -164,6 +167,8 @@ data class EntryData(
     val tags: List<String> = emptyList(),
     /** Keys this version does not know, carried over unchanged. */
     val extra: JsonObject = JsonObject(),
+    /** `backup` as read (null: no key) — normalised when written ([VaultBackupCodes.normalize]), another shape kept as it is. */
+    val backup: JsonElement? = null,
 ) {
     data class CustomField(val name: String, val value: String, val secret: Boolean)
 
@@ -180,6 +185,9 @@ data class EntryData(
     /** The tags to show: [tags], or the strings of a later version's `tags`. */
     val shownTags: List<String>
         get() = if (tagsEditable) tags else (extra.get(TAGS) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.asString?.takeIf { s -> s.isNotEmpty() } }.orEmpty()
+
+    /** Can this version change the backup codes? Not when `backup` has a later version's shape. */
+    val backupEditable get() = backup == null || VaultBackupCodes.isShape(backup)
 
     fun toJson(): String {
         val o = extra.deepCopy()
@@ -206,6 +214,11 @@ data class EntryData(
             val t = VaultTags.normalize(tags)
             if (t.isNotEmpty()) o.add(TAGS, JsonArray().also { a -> t.forEach { a.add(it) } })
         }
+        // after `tags`; none left: no key; another shape exactly as it was read
+        o.remove(BACKUP)
+        if (backup != null) {
+            if (VaultBackupCodes.isShape(backup)) VaultBackupCodes.normalize(backup)?.let { o.add(BACKUP, it) } else o.add(BACKUP, backup.deepCopy())
+        }
         return o.toString()
     }
 
@@ -214,7 +227,8 @@ data class EntryData(
         const val MATCH_EXACT = "exact"
         const val MATCH_DOMAIN = "domain"
         private const val TAGS = "tags"
-        private val KNOWN = setOf("v", "type", "title", "fav", "notes", "urls", "apps", "fields", "custom")
+        private const val BACKUP = "backup"
+        private val KNOWN = setOf("v", "type", "title", "fav", "notes", "urls", "apps", "fields", "custom", BACKUP)
 
         fun fromJson(json: String): EntryData? {
             val o = runCatching { com.google.gson.JsonParser.parseString(json).asJsonObject }.getOrNull() ?: return null
@@ -250,6 +264,8 @@ data class EntryData(
                 match = matchRaw?.takeIf { it != MATCH_DOMAIN },
                 tags = tagList?.let { VaultTags.normalize(it) }.orEmpty(),
                 extra = extra,
+                // a JSON null stays a value (kept as it is), a missing key is none
+                backup = if (o.has(BACKUP)) o.get(BACKUP).deepCopy() else null,
             )
         }
     }

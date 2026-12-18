@@ -1224,6 +1224,24 @@ Abgleich über die normale Server-Adresse, auch ohne aktiven Tunnel.
   auf Wunsch), 1Password-Tags, LastPass `grouping`, Zeile `tags:` des eigenen
   CSV; Vorschau mit Schalter und Zusatz-Tag. Notfallansicht filtert
   schreibgeschützt. Autofill unverändert.
+- **Backup-Codes (Plugin 1.8.0):** Login- und 2FA-Einträge haben den Bereich
+  „Backup-Codes“ (`backup` im verschlüsselten JSON; Regeln, Parser und
+  Testvektoren wie Portal und client-core: `VaultBackupCodes`,
+  `backup-code-vectors.json`). Zähler „7 von 10 übrig“, Häkchen je Code (nur
+  mit Schreibrecht; Leserecht und Notfallzugriff sehen sie nur), Codes verdeckt
+  bis „Anzeigen“ (60 s, FLAG_SECURE), Tippen kopiert (vertraulich, nach der
+  eingestellten Zeit geleert) und bietet „Als verbraucht“ an, „Nächsten
+  kopieren“. Warnung bei ≤ 2 übrigen (gelb) bzw. 0 (rot), Abzeichen „7/10“ in
+  der Liste, Filter „Wenige Backup-Codes“ unter „Fällig“. Import aus Datei
+  (.txt/.csv/.md oder PDF mit Textebene, eigener Leser `VaultPdfText` ohne
+  Bibliothek; Scans: ehrlicher Hinweis, keine Texterkennung), Zwischenablage,
+  Eingabe oder dem Teilen-Ziel „Vault · Backup-Codes“ (Text, .txt, PDF; erst
+  entsperren): Vorschau mit Korrektur, Ziel nach Name/Adresse/Benutzer oder
+  „Neuer Eintrag“; ein neuer Satz ersetzt den alten (bleibt im Verlauf).
+  Danach „Originaldatei löschen?“ (wo die Quelle es erlaubt) bzw.
+  „Zwischenablage leeren?“. Codes in Notiz oder Zusatzfeld: „Übernehmen?“;
+  der Import anderer Manager bietet dasselbe an. Konflikte, die sich nur in
+  Häkchen unterscheiden, werden zusammengeführt statt kopiert.
 - **Autofill:** GateControl als Android-Autofill-Dienst (Einstellungen →
   Passwörter & Autofill). Passende Einträge nach App oder Webseite,
   „Entsperren“ solange gesperrt, „In Vault suchen …“ (wahlweise für diese

@@ -79,6 +79,12 @@ class GateDropStartup @Inject constructor(
                 com.gatecontrol.android.ui.notizen.NotizenShareActivity.setEnabled(context, on)
             }
         }
+        // "Vault · Backup-Codes" in the share sheet: on while the server offers Vault.
+        scope.launch {
+            pluginDirectory.state.map { it.vault }.distinctUntilChanged().collect { on ->
+                com.gatecontrol.android.ui.vault.VaultBackupShareActivity.setEnabled(context, on)
+            }
+        }
         // "Mit GateControl drucken" in the share sheet: on while the server offers the print plugin to the apps.
         scope.launch {
             pluginDirectory.state.map { it.print }.distinctUntilChanged().collect { on ->

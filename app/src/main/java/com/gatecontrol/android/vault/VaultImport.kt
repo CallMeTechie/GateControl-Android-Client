@@ -47,12 +47,15 @@ object VaultImport {
         /** A password-protected export: export again without a password. */
         data object Encrypted : Outcome()
         data object Unknown : Outcome()
+        /** Plugin 1.8.0: no export, but a file of backup codes (the backup code import takes it). */
+        data object BackupCodes : Outcome()
     }
 
     fun parse(text: String): Outcome {
         val t = text.trimStart('\uFEFF').trim()
-        if (t.startsWith("{")) return bitwardenJson(t)
-        return csv(t)
+        val r = if (t.startsWith("{")) bitwardenJson(t) else csv(t)
+        if (r == Outcome.Unknown && t.length <= VaultBackupCodes.MAX_TEXT && VaultBackupCodes.isCodeText(t)) return Outcome.BackupCodes
+        return r
     }
 
     // ─── Bitwarden JSON ──────────────────────────────────────────────
@@ -303,6 +306,7 @@ object VaultImport {
             val custom = mutableListOf<EntryData.CustomField>()
             val pairs = mutableListOf<Pair<String, String>>()
             val tags = mutableListOf<String>()
+            val backup = mutableListOf<VaultBackupCodes.NewCode>()
             for (line in at("fields").split(Regex("\r?\n"))) {
                 val m = NAME_VALUE.matchEntire(line)
                 if (m != null) {
@@ -319,6 +323,8 @@ object VaultImport {
                     k == "app" -> apps += v
                     // "tags: Bank, Finanzen" (no column of its own: older versions read it as the custom field "tags")
                     k == "tags" -> tags += v.split(',')
+                    // 1.8.0: "backup: 1047 2291 ✓, 3385 6102" (older versions: the custom field "backup")
+                    k == "backup" -> backup += VaultBackupCodes.fromCsv(v)
                     known != null && k in known -> fields[k] = v
                     else -> custom += EntryData.CustomField(k, v, false)
                 }
@@ -351,7 +357,8 @@ object VaultImport {
                     tags = VaultTags.normalize(tags),
                 )
             }
-            e.takeIf { it.title.isNotBlank() || it.fields.isNotEmpty() || it.notes.isNotEmpty() }
+            val withCodes = if (backup.isNotEmpty() && known != null) VaultBackupCodes.apply(e, backup, "import") else e
+            withCodes.takeIf { it.title.isNotBlank() || it.fields.isNotEmpty() || it.notes.isNotEmpty() }
         }
         return Outcome.Ok(Result(out, "Vault"))
     }
