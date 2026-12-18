@@ -24,6 +24,7 @@
     <string name="mail_unknown_sender">Unknown sender</string>
     <string name="mail_no_subject">(no subject)</string>
     <string name="mail_flagged">Flagged</string>
+    <string name="mail_unread">Unread</string>
     <string name="mail_has_attachments">Has attachments</string>
     <string name="mail_saved_to_drive">In Drive</string>
     <string name="mail_actions">Actions</string>
