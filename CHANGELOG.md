@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.181.1] - 2026-12-18
+
+### Fixes
+- Mail-Benachrichtigung öffnet die neue Mail (#353)
+
+---
+
 ## [1.181.0] - 2026-12-18
 
 ### Features
