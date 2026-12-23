@@ -2038,7 +2038,11 @@ private fun NavGraphBuilder.vaultRoutes(navController: NavHostController, naviga
     }
     composable(Screen.VaultImport.route) {
         SecureScreenEffect()
-        GcContentWidth { com.gatecontrol.android.ui.vault.VaultImportScreen(onBack = back, onForgot = recover) }
+        GcContentWidth { com.gatecontrol.android.ui.vault.VaultImportScreen(onBack = back, onForgot = recover, onSigningKeys = { go(Screen.VaultSigningKeys.route) }) }
+    }
+    composable(Screen.VaultSigningKeys.route) {
+        SecureScreenEffect()
+        GcContentWidth { com.gatecontrol.android.ui.vault.VaultSigningKeysScreen(onBack = back, onForgot = recover) }
     }
     composable(Screen.VaultSettings.route) {
         SecureScreenEffect()
@@ -2070,6 +2074,7 @@ private fun VaultHome(navController: NavHostController) {
                 trash = { go(Screen.VaultTrash.route) },
                 settings = { go(Screen.VaultSettings.route) },
                 tags = { go(Screen.VaultTags.route) },
+                signingKeys = { go(Screen.VaultSigningKeys.route) },
             ),
         )
     }

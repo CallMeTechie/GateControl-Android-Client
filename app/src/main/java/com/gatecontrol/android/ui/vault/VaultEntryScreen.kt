@@ -130,6 +130,20 @@ fun VaultEntryFields(data: EntryData, clipboardSeconds: Int, onTag: ((String) ->
     @Composable
     fun secret(key: String, label: Int) = secretL(key, stringResource(label))
 
+    @Composable
+    fun customRow(c: EntryData.CustomField) {
+        val visible = "custom:${c.name}" in shown
+        VaultFieldRow(c.name.ifBlank { "…" }, if (c.secret && !visible) "•".repeat(minOf(c.value.length, 12)) else c.value, mono = c.secret) {
+            if (c.secret) {
+                GcIconButton(
+                    if (visible) GcIcons.EyeOff else GcIcons.Eye, stringResource(R.string.vault_show_password),
+                    onClick = { shown = if (visible) shown - "custom:${c.name}" else shown + "custom:${c.name}" }, size = 44.dp, iconSize = 20.dp,
+                )
+            }
+            GcIconButton(GcIcons.Copy, stringResource(R.string.vault_copy_x, c.name), onClick = { copy(c.name, c.value, c.secret) }, size = 44.dp, iconSize = 20.dp)
+        }
+    }
+
     val rows = mutableListOf<@Composable () -> Unit>()
     when (data.type) {
         "login" -> {
@@ -158,40 +172,64 @@ fun VaultEntryFields(data: EntryData, clipboardSeconds: Int, onTag: ((String) ->
         }
         VaultApiKey.TYPE -> {
             val preset = VaultApiKey.preset(data)
+            val keystore = preset == VaultApiKey.PRESET_KEYSTORE
             rows += { plain("service", R.string.vault_ak_service_short) }
             rows += {
                 val env = data.field("environment")
                 if (env.isNotBlank()) plainL("environment", stringResource(R.string.vault_ak_environment), value = apiKeyEnvironmentLabel(env), copyable = false)
             }
-            rows += { plainL("keyId", apiKeyIdLabel(preset), mono = true) }
-            rows += { secretL("secret", apiKeySecretLabel(preset)) }
-            rows += { plainL("envName", apiKeyEnvNameLabel(preset), mono = true) }
-            rows += { plainL("scopes", stringResource(R.string.vault_ak_scopes_short), copyable = false) }
-            rows += {
-                val today = remember { java.time.LocalDate.now() }
-                val e = VaultApiKey.expiry(data, today)
-                if (e != null) {
-                    val date = apiKeyDate(e.date.toString())
-                    val days = kotlin.math.abs(e.days).toInt()
-                    plainL(
-                        "expires", stringResource(R.string.vault_ak_expires_short), copyable = false,
-                        value = when {
-                            e.expired -> stringResource(R.string.vault_ak_row_expired, date)
-                            e.days == 0L -> stringResource(R.string.vault_ak_row_today, date)
-                            else -> androidx.compose.ui.res.pluralStringResource(R.plurals.vault_ak_row_in, days, date, days)
-                        },
-                        color = when {
-                            e.expired -> MaterialTheme.colorScheme.error
-                            e.soon -> x.warn
-                            else -> null
-                        },
-                    )
+            if (keystore) {
+                // a keystore (mockup A4): its file instead of the Base64, alias, passwords, fingerprint, validity, owner
+                val stored = remember(data) { com.gatecontrol.android.vault.VaultSigningKeys.stored(data) }
+                if (stored != null) {
+                    rows += {
+                        VaultFieldRow(
+                            stringResource(R.string.vault_sk_file),
+                            stringResource(R.string.vault_sk_file_value, stored.name, android.text.format.Formatter.formatShortFileSize(context, stored.bytes.size.toLong())),
+                        )
+                    }
                 } else {
-                    plainL("expires", stringResource(R.string.vault_ak_expires_short), copyable = false)
+                    rows += { secretL("secret", apiKeySecretLabel(preset)) }
                 }
+                if (data.field("keyId").isNotEmpty()) rows += { plainL("keyId", apiKeyIdLabel(preset), mono = true) }
+                data.custom.forEach { c -> rows += { customRow(c) } }
+                if (data.field("envName").isNotEmpty()) rows += { plainL("envName", apiKeyEnvNameLabel(preset), mono = true) }
+                val cert = remember(data) { runCatching { com.gatecontrol.android.vault.VaultSigningKeys.storedCert(data) }.getOrNull() }
+                val from = data.field("created").ifBlank { cert?.notBefore?.toString().orEmpty() }
+                val until = data.field("expires").ifBlank { cert?.notAfter?.toString().orEmpty() }
+                if (from.isNotBlank() || until.isNotBlank()) rows += { VaultKeystoreValidRow(data, from, until) }
+                if (cert != null) rows += { VaultFieldRow(stringResource(R.string.vault_sk_owner), cert.subject) }
+            } else {
+                rows += { plainL("keyId", apiKeyIdLabel(preset), mono = true) }
+                rows += { secretL("secret", apiKeySecretLabel(preset)) }
+                rows += { plainL("envName", apiKeyEnvNameLabel(preset), mono = true) }
+                rows += { plainL("scopes", stringResource(R.string.vault_ak_scopes_short), copyable = false) }
+                rows += {
+                    val today = remember { java.time.LocalDate.now() }
+                    val e = VaultApiKey.expiry(data, today)
+                    if (e != null) {
+                        val date = apiKeyDate(e.date.toString())
+                        val days = kotlin.math.abs(e.days).toInt()
+                        plainL(
+                            "expires", stringResource(R.string.vault_ak_expires_short), copyable = false,
+                            value = when {
+                                e.expired -> stringResource(R.string.vault_ak_row_expired, date)
+                                e.days == 0L -> stringResource(R.string.vault_ak_row_today, date)
+                                else -> androidx.compose.ui.res.pluralStringResource(R.plurals.vault_ak_row_in, days, date, days)
+                            },
+                            color = when {
+                                e.expired -> MaterialTheme.colorScheme.error
+                                e.soon -> x.warn
+                                else -> null
+                            },
+                        )
+                    } else {
+                        plainL("expires", stringResource(R.string.vault_ak_expires_short), copyable = false)
+                    }
+                }
+                rows += { plainL("created", stringResource(R.string.vault_ak_created_short), value = data.field("created").takeIf { it.isNotBlank() }?.let(::apiKeyDate).orEmpty(), copyable = false) }
+                rows += { plainL("rotated", stringResource(R.string.vault_ak_rotated), value = data.field("rotated").takeIf { it.isNotBlank() }?.let(::apiKeyDate).orEmpty(), copyable = false) }
             }
-            rows += { plainL("created", stringResource(R.string.vault_ak_created_short), value = data.field("created").takeIf { it.isNotBlank() }?.let(::apiKeyDate).orEmpty(), copyable = false) }
-            rows += { plainL("rotated", stringResource(R.string.vault_ak_rotated), value = data.field("rotated").takeIf { it.isNotBlank() }?.let(::apiKeyDate).orEmpty(), copyable = false) }
         }
         // a type this version does not know: every field, hidden (the read-only fallback view)
         else -> if (!data.known) {
@@ -225,19 +263,9 @@ fun VaultEntryFields(data: EntryData, clipboardSeconds: Int, onTag: ((String) ->
             }
         }
     }
-    data.custom.forEach { c ->
-        rows += {
-            val visible = "custom:${c.name}" in shown
-            VaultFieldRow(c.name.ifBlank { "…" }, if (c.secret && !visible) "•".repeat(minOf(c.value.length, 12)) else c.value, mono = c.secret) {
-                if (c.secret) {
-                    GcIconButton(
-                        if (visible) GcIcons.EyeOff else GcIcons.Eye, stringResource(R.string.vault_show_password),
-                        onClick = { shown = if (visible) shown - "custom:${c.name}" else shown + "custom:${c.name}" }, size = 44.dp, iconSize = 20.dp,
-                    )
-                }
-                GcIconButton(GcIcons.Copy, stringResource(R.string.vault_copy_x, c.name), onClick = { copy(c.name, c.value, c.secret) }, size = 44.dp, iconSize = 20.dp)
-            }
-        }
+    // a keystore's extra fields stand with its file (above)
+    if (!(data.type == VaultApiKey.TYPE && VaultApiKey.preset(data) == VaultApiKey.PRESET_KEYSTORE)) data.custom.forEach { c ->
+        rows += { customRow(c) }
     }
     val tags = data.shownTags
     if (tags.isNotEmpty()) rows += { VaultTagsFieldRow(tags, onTag) }
@@ -271,8 +299,9 @@ fun VaultEntryHead(data: EntryData, vaultLabel: String, personal: Boolean) {
             Text(data.title.ifBlank { "–" }, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             // the kind of an API key or an unknown type under the title (mockup: „API-Key / Secret · …“)
             if (data.type == VaultApiKey.TYPE || !data.known) {
+                val kind = signingKindLabel(data)
                 Text(
-                    if (data.known) vaultTypeLabel(data.type) else stringResource(R.string.vault_type_unknown_named, data.type),
+                    if (data.known) listOfNotNull(vaultTypeLabel(data.type), kind).joinToString(" · ") else stringResource(R.string.vault_type_unknown_named, data.type),
                     style = MaterialTheme.typography.bodySmall, color = x.muted,
                 )
             }
@@ -346,6 +375,8 @@ fun VaultEntryScreen(
                             onRemindOff = { viewModel.save(entry.id, entry.vaultId, entry.data.copy(fields = entry.data.fields + ("remind" to "0"))) { } },
                         )
                     }
+                    // a signing key whose file was changed outside the app (fileSha256)
+                    VaultSigningKeyIntegrityNotice(entry.data)
                     if (keysInNote > 0 && canWrite && !entry.trashed) VaultNoteKeysNotice(keysInNote, onConvert = { convert = true })
                     // codes kept in the note or a custom field: „Übernehmen?“
                     if (editable && !entry.trashed) VaultBackupOfferNotice(entry.data) { d -> viewModel.save(entry.id, entry.vaultId, d) { r -> error = saveError(viewModel, r) } }
@@ -360,7 +391,10 @@ fun VaultEntryScreen(
                         onImport = { backupImport = true },
                         onCopied = { c -> toast = null; copiedCode = c },
                     )
-                    if (entry.data.type == VaultApiKey.TYPE) VaultApiKeyActions(entry.data, viewModel.clipboardSeconds) { toast = it }
+                    if (entry.data.type == VaultApiKey.TYPE) {
+                        VaultSigningKeyActions(entry.data, viewModel.clipboardSeconds) { toast = it }
+                        VaultApiKeyActions(entry.data, viewModel.clipboardSeconds) { toast = it }
+                    }
                     if (entry.data.type == "wifi") {
                         // 1.4.0: the Wi-Fi QR code, large; the shares on the wall tablet / portal (not before the server has the entry)
                         VaultWifiQrCard(entry.data)

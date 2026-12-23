@@ -94,6 +94,8 @@ class VaultNav(
     val settings: () -> Unit,
     /** „Tags verwalten“ (plugin 1.7.0). */
     val tags: () -> Unit,
+    /** Signing keys from files („Aus Datei importieren“ at a new API key). */
+    val signingKeys: () -> Unit = {},
 )
 
 /** The tab "Vault": intro → setup, unlock (A3), the entries (A4). */
@@ -633,6 +635,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
             onDismiss = { templatePicker = false },
             onBack = { templatePicker = false; typePicker = true },
             onPick = { p -> templatePicker = false; nav.newEntry("${com.gatecontrol.android.vault.VaultApiKey.TYPE}:$p", filter) },
+            onImportFile = { templatePicker = false; nav.signingKeys() },
         )
     }
 }

@@ -297,7 +297,7 @@ fun VaultEmergencyViewScreen(id: String, onBack: () -> Unit, onForgot: () -> Uni
 
 /** Import (mockup A10): pick an export, see what is in it, import into a vault — read on the device only. */
 @Composable
-fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, viewModel: VaultViewModel = hiltViewModel()) {
+fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, onSigningKeys: () -> Unit = {}, viewModel: VaultViewModel = hiltViewModel()) {
     val x = GateControlTheme.extraColors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -378,6 +378,8 @@ fun VaultImportScreen(onBack: () -> Unit, onForgot: () -> Unit, viewModel: Vault
                         }
                     }
                 }
+                // signing keys from files (.jks, .p12, .key, .pub, .pem, .ppk): their own review
+                VaultSigningKeysTile(onClick = onSigningKeys)
                 if (busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                 when (val o = outcome) {
                     VaultImport.Outcome.Encrypted -> GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) { Text(stringResource(R.string.vault_import_encrypted), color = MaterialTheme.colorScheme.onSurface) }

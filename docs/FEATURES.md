@@ -1242,6 +1242,28 @@ Abgleich über die normale Server-Adresse, auch ohne aktiven Tunnel.
   „Zwischenablage leeren?“. Codes in Notiz oder Zusatzfeld: „Übernehmen?“;
   der Import anderer Manager bietet dasselbe an. Konflikte, die sich nur in
   Häkchen unterscheiden, werden zusammengeführt statt kopiert.
+- **Signing-Keys aus Dateien:** Kachel „Signing-Keys“ im Import und „Aus Datei
+  importieren“ beim neuen API-Key. Mehrfachauswahl ohne Typfilter, erkannt am
+  Inhalt: `.jks`/`.keystore` (eigener JKS-Leser `VaultJks`, Passwort über den
+  Integritäts-Hash, Key-Passwort über den Key-Protector), `.p12`/`.pfx` (auch
+  mit Endung `.jks`, `KeyStore("PKCS12")`), `.key`/`.pem` (OpenSSH mit
+  bcrypt-pbkdf, PEM mit `DEK-Info`, PKCS#8 auch verschlüsselt), `.pub` und
+  PuTTY `.ppk` v2/v3 (Argon2) – Krypto von BouncyCastle (`VaultPrivateKeys`,
+  `VaultPpk`). JCEKS: „nicht unterstützt“. Prüfliste mit einer Karte je
+  Eintrag: Keystore-Passwort, Alias-Wahl, Key-Passwort „wie
+  Keystore-Passwort“ oder eigenes Feld, Passphrase mit Fehler am Feld; Paare
+  privat + öffentlich über den öffentlichen Schlüssel (gesperrt: gleicher
+  Dateiname); `.pub` allein wird Eintrag nur mit öffentlichem Schlüssel;
+  beschädigt, kein Schlüssel, > 20 KB, Duplikat (gleicher Fingerprint)
+  bleiben sichtbar und werden übersprungen. Gespeichert als API-Key: Vorlage
+  `ssh` (Schlüssel wie in der Datei, OpenSSH-Einzeiler, „Fingerprint“,
+  „Passphrase“) bzw. neue Vorlage `keystore` (Datei als Base64 bzw. PEM-Text,
+  Alias, Gültigkeit als `created`/`expires` mit Erinnerung 30 Tage,
+  `KEYSTORE_BASE64`, „Keystore-Passwort“, „Key-Passwort“, „Fingerprint“);
+  dazu `fileName` und `fileSha256`. Detailansicht: „Keystore-Datei“ statt
+  Base64, Gültig, Inhaber, „.jks speichern“ und „Als Base64“; SSH: „Privaten
+  Schlüssel speichern“ und „.pub speichern“ (LF). Weicht die Datei von
+  `fileSha256` ab, warnt der Eintrag. Logik: `VaultSigningKeys`.
 - **Autofill:** GateControl als Android-Autofill-Dienst (Einstellungen →
   Passwörter & Autofill). Passende Einträge nach App oder Webseite,
   „Entsperren“ solange gesperrt, „In Vault suchen …“ (wahlweise für diese

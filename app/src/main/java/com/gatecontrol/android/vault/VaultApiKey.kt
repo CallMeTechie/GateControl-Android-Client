@@ -11,7 +11,7 @@ import java.time.temporal.ChronoUnit
  * Fields (JSON v1 `fields`, all strings): `service`, `secret` (hidden, may be several lines), `keyId`, `environment`
  * (production | staging | test | development), `scopes`, `envName`, `expires` (ISO day), `remind` (days before, "0" off,
  * missing = [DEFAULT_REMIND]), `created`, `rotated` (ISO days), `preset` (generic | github-token | github-actions | aws |
- * oauth | ssh). No `username` / `password`: autofill never offers such an entry.
+ * oauth | ssh | keystore), `fileName`, `fileSha256` (signing keys from files, [VaultSigningKeys]). No `username` / `password`: autofill never offers such an entry.
  */
 object VaultApiKey {
     const val TYPE = "apikey"
@@ -21,7 +21,11 @@ object VaultApiKey {
     const val PRESET_AWS = "aws"
     const val PRESET_OAUTH = "oauth"
     const val PRESET_SSH = "ssh"
-    val PRESETS = listOf(PRESET_GENERIC, PRESET_GITHUB, PRESET_ACTIONS, PRESET_AWS, PRESET_OAUTH, PRESET_SSH)
+    /** A keystore file (`.jks`, `.p12`, `.pem` with certificate) as Base64 — only from the file import ([VaultSigningKeys]). */
+    const val PRESET_KEYSTORE = "keystore"
+    val PRESETS = listOf(PRESET_GENERIC, PRESET_GITHUB, PRESET_ACTIONS, PRESET_AWS, PRESET_OAUTH, PRESET_SSH, PRESET_KEYSTORE)
+    /** The templates one can pick for a new key (a keystore only comes from its file). */
+    val PICKABLE = PRESETS - PRESET_KEYSTORE
     val ENVIRONMENTS = listOf("production", "staging", "test", "development")
     /** „Nicht erinnern“, 7, 14, 30 days before. */
     val REMIND_CHOICES = listOf(0, 7, 14, 30)
