@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Vault: Signing-Keys aus Dateien (.jks, .keystore, .p12, .pfx, .key, .pub, .pem, .ppk) -->
+    <string name="vault_sk_tile">Signing-Keys</string>
+    <string name="vault_sk_tile_fmt">.jks, .p12, .key, .pub, .pem, .ppk – mehrere auf einmal</string>
+    <string name="vault_sk_from_file">Aus Datei importieren</string>
+    <string name="vault_sk_from_file_hint">Signing-Keys aus .jks, .p12, .key, .pub, .pem oder .ppk</string>
+    <string name="vault_sk_title">Signing-Keys prüfen</string>
+    <plurals name="vault_sk_files">
+        <item quantity="one">%d Datei</item>
+        <item quantity="other">%d Dateien</item>
+    </plurals>
+    <plurals name="vault_sk_found">
+        <item quantity="one">%d Eintrag erkannt</item>
+        <item quantity="other">%d Einträge erkannt</item>
+    </plurals>
+    <string name="vault_sk_pick">Dateien wählen</string>
+    <string name="vault_sk_pick_other">Andere Dateien</string>
+    <string name="vault_sk_empty">Wähle eine oder mehrere Dateien: Java-Keystores, PKCS#12, private und öffentliche Schlüssel (OpenSSH, PEM, PuTTY). Passende Schlüsselpaare werden zu einem Eintrag.</string>
+    <string name="vault_sk_reading">Dateien werden gelesen …</string>
+
+    <!-- Arten -->
+    <string name="vault_sk_kind_jks">Java-Keystore</string>
+    <string name="vault_sk_kind_p12">PKCS#12-Keystore</string>
+    <string name="vault_sk_kind_pem">Zertifikat (PEM)</string>
+    <string name="vault_sk_kind_key">Privater Schlüssel</string>
+    <string name="vault_sk_kind_pub">Öffentlicher Schlüssel</string>
+    <string name="vault_sk_need_password">Passwort nötig</string>
+    <string name="vault_sk_need_passphrase">mit Passphrase</string>
+    <string name="vault_sk_pair">Paar erkannt</string>
+    <string name="vault_sk_passphrase_ok">Passphrase geprüft</string>
+    <string name="vault_sk_no_private">kein privater Schlüssel dazu</string>
+    <plurals name="vault_sk_keys">
+        <item quantity="one">%d Schlüssel</item>
+        <item quantity="other">%d Schlüssel</item>
+    </plurals>
+
+    <!-- Status -->
+    <string name="vault_sk_st_locked">Gesperrt</string>
+    <string name="vault_sk_st_ready">Bereit</string>
+    <string name="vault_sk_st_pair">Paar</string>
+    <string name="vault_sk_st_public">Nur öffentlich</string>
+    <string name="vault_sk_st_skipped">Übersprungen</string>
+    <string name="vault_sk_st_big">Zu groß</string>
+    <string name="vault_sk_st_unsupported">Nicht unterstützt</string>
+    <string name="vault_sk_st_dup">Duplikat</string>
+    <string name="vault_sk_st_off">Abgewählt</string>
+    <string name="vault_sk_st_check">Prüfen</string>
+
+    <!-- Gründe -->
+    <string name="vault_sk_skip_corrupt">Datei beschädigt oder kein Keystore</string>
+    <string name="vault_sk_skip_none">Kein Schlüssel erkannt</string>
+    <string name="vault_sk_skip_big">%1$s – größer als 20 kB pro Eintrag</string>
+    <string name="vault_sk_skip_unsupported">Format nicht unterstützt (z. B. JCEKS oder eine unbekannte Verschlüsselung)</string>
+    <string name="vault_sk_dup">Gleicher Fingerprint schon im Tresor – wird übersprungen.</string>
+
+    <!-- Felder -->
+    <string name="vault_sk_store_pw">Keystore-Passwort</string>
+    <string name="vault_sk_unlock">Entsperren</string>
+    <string name="vault_sk_store_wrong">Passwort stimmt nicht. Bitte erneut eingeben.</string>
+    <string name="vault_sk_alias">Alias</string>
+    <string name="vault_sk_key_pw">Key-Passwort</string>
+    <string name="vault_sk_key_same">wie Keystore-Passwort</string>
+    <string name="vault_sk_key_wrong">Key-Passwort stimmt nicht.</string>
+    <string name="vault_sk_passphrase">Passphrase des Schlüssels</string>
+    <string name="vault_sk_check">Prüfen</string>
+    <string name="vault_sk_passphrase_wrong">Passphrase stimmt nicht. Bitte erneut eingeben.</string>
+    <string name="vault_sk_passphrase_hint">Wird geprüft und im Eintrag als Zusatzfeld „Passphrase“ gespeichert. Der Schlüssel bleibt verschlüsselt wie in der Datei.</string>
+    <string name="vault_sk_cert">SHA-256 %1$s · gültig bis %2$s</string>
+    <string name="vault_sk_pub_only_title">%1$s ohne Paar</string>
+    <string name="vault_sk_pub_only">Wird als Eintrag nur mit öffentlichem Schlüssel angelegt. Die passende .key kann später im Eintrag ergänzt werden.</string>
+    <string name="vault_sk_exclude">Nicht importieren</string>
+    <string name="vault_sk_include">Doch importieren</string>
+    <string name="vault_sk_info">Die Dateien werden nur auf diesem Gerät gelesen und verschlüsselt gespeichert.</string>
+
+    <!-- Eintrag -->
+    <string name="vault_ak_preset_keystore">Keystore</string>
+    <string name="vault_ak_preset_keystore_hint">Datei als Base64, Passwörter, Zertifikat</string>
+    <string name="vault_sk_file">Keystore-Datei</string>
+    <string name="vault_sk_file_value">%1$s · %2$s</string>
+    <string name="vault_sk_valid">Gültig</string>
+    <string name="vault_sk_valid_value">%1$s – %2$s</string>
+    <string name="vault_sk_owner">Inhaber</string>
+    <string name="vault_sk_save">.%1$s speichern</string>
+    <string name="vault_sk_copy_b64">Als Base64</string>
+    <string name="vault_sk_b64_label">Keystore (Base64)</string>
+    <string name="vault_sk_save_private">Privaten Schlüssel speichern</string>
+    <string name="vault_sk_save_pub">.pub speichern</string>
+    <string name="vault_sk_saved">Gespeichert</string>
+    <string name="vault_sk_save_failed">Speichern hat nicht geklappt.</string>
+    <string name="vault_sk_changed">Die Datei im Eintrag stimmt nicht mehr mit der Prüfsumme vom Import überein – sie wurde vermutlich außerhalb der App geändert. Frühere Fassungen stehen im Verlauf.</string>
+</resources>

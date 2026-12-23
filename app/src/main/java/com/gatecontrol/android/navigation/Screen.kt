@@ -127,6 +127,8 @@ sealed class Screen(val route: String) {
         fun create(id: String) = "vault/emergency/$id"
     }
     data object VaultImport : Screen("vault/import")
+    /** Signing keys from files (.jks, .p12, .key, .pub, .pem, .ppk): pick, check, import. */
+    data object VaultSigningKeys : Screen("vault/import/keys")
     data object VaultSettings : Screen("vault/settings")
     /** „Tags verwalten“ (plugin 1.7.0). */
     data object VaultTags : Screen("vault/tags")

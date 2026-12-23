@@ -83,6 +83,7 @@ fun apiKeyPresetLabel(p: String): String = stringResource(
         VaultApiKey.PRESET_AWS -> R.string.vault_ak_preset_aws
         VaultApiKey.PRESET_OAUTH -> R.string.vault_ak_preset_oauth
         VaultApiKey.PRESET_SSH -> R.string.vault_ak_preset_ssh
+        VaultApiKey.PRESET_KEYSTORE -> R.string.vault_ak_preset_keystore
         else -> R.string.vault_ak_preset_generic
     },
 )
@@ -95,6 +96,7 @@ private fun apiKeyPresetHint(p: String): String = stringResource(
         VaultApiKey.PRESET_AWS -> R.string.vault_ak_preset_aws_hint
         VaultApiKey.PRESET_OAUTH -> R.string.vault_ak_preset_oauth_hint
         VaultApiKey.PRESET_SSH -> R.string.vault_ak_preset_ssh_hint
+        VaultApiKey.PRESET_KEYSTORE -> R.string.vault_ak_preset_keystore_hint
         else -> R.string.vault_ak_preset_generic_hint
     },
 )
@@ -108,6 +110,7 @@ fun apiKeySecretLabel(p: String): String = stringResource(
         VaultApiKey.PRESET_AWS -> R.string.vault_ak_aws_secret
         VaultApiKey.PRESET_OAUTH -> R.string.vault_ak_client_secret
         VaultApiKey.PRESET_SSH -> R.string.vault_ak_private_key
+        VaultApiKey.PRESET_KEYSTORE -> R.string.vault_sk_file
         else -> R.string.vault_ak_secret
     },
 )
@@ -118,6 +121,7 @@ fun apiKeyIdLabel(p: String, short: Boolean = false): String = stringResource(
         VaultApiKey.PRESET_AWS -> R.string.vault_ak_aws_key_id
         VaultApiKey.PRESET_OAUTH -> R.string.vault_ak_client_id
         VaultApiKey.PRESET_SSH -> R.string.vault_ak_public_key
+        VaultApiKey.PRESET_KEYSTORE -> R.string.vault_sk_alias
         else -> if (short) R.string.vault_ak_key_id_short else R.string.vault_ak_key_id
     },
 )
@@ -205,13 +209,13 @@ fun withApiKeyPreset(d: EntryData, preset: String, context: Context): EntryData 
 /** „Welche Art von Schlüssel?“ — after „API-Key / Secret“ in the type picker. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VaultApiKeyTemplateSheet(onDismiss: () -> Unit, onBack: () -> Unit, onPick: (String) -> Unit) {
+fun VaultApiKeyTemplateSheet(onDismiss: () -> Unit, onBack: () -> Unit, onPick: (String) -> Unit, onImportFile: (() -> Unit)? = null) {
     val x = GateControlTheme.extraColors
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.vault_ak_template_title), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
             VaultRowsCard {
-                VaultApiKey.PRESETS.forEachIndexed { i, p ->
+                VaultApiKey.PICKABLE.forEachIndexed { i, p ->
                     if (i > 0) GcRowDivider()
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button) { onPick(p) }.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -221,6 +225,23 @@ fun VaultApiKeyTemplateSheet(onDismiss: () -> Unit, onBack: () -> Unit, onPick: 
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(apiKeyPresetLabel(p), style = MaterialTheme.typography.titleMedium)
                             Text(apiKeyPresetHint(p), style = MaterialTheme.typography.bodySmall, color = x.muted)
+                        }
+                    }
+                }
+            }
+            // signing keys from files (.jks, .p12, .key, .pub, .pem, .ppk): to the review of the import
+            if (onImportFile != null) {
+                VaultRowsCard {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button, onClick = onImportFile).padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(x.accentBg), contentAlignment = Alignment.Center) {
+                            Icon(GcIcons.File, contentDescription = null, tint = x.accentText, modifier = Modifier.size(20.dp))
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(stringResource(R.string.vault_sk_from_file), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.vault_sk_from_file_hint), style = MaterialTheme.typography.bodySmall, color = x.muted)
                         }
                     }
                 }
@@ -296,7 +317,8 @@ fun VaultApiKeyPresetPicker(draft: EntryData, onChange: (EntryData) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(stringResource(R.string.vault_ak_template), style = MaterialTheme.typography.titleSmall, color = x.muted)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            VaultApiKey.PRESETS.forEach { p ->
+            // a keystore only comes from its file: its chip shows only on such an entry
+            (if (current == VaultApiKey.PRESET_KEYSTORE) VaultApiKey.PRESETS else VaultApiKey.PICKABLE).forEach { p ->
                 GcFilterChip(apiKeyPresetLabel(p), p == current, onClick = { if (p != current) onChange(withApiKeyPreset(draft, p, context)) })
             }
         }
@@ -535,7 +557,8 @@ fun VaultApiKeyActions(d: EntryData, clipboardSeconds: Int, onCopied: (String) -
     val env = remember(d) { VaultApiKey.envVars(d) }
     if (secret.isEmpty() && keyId.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (secret.isNotEmpty()) GcPrimaryButton(stringResource(R.string.vault_copy_x, secretLabel), onClick = { copy(secretLabel, secret, true) }, icon = GcIcons.Copy, minHeight = 52.dp)
+        // a keystore's secret is its file: „Als Base64“ above ([VaultSigningKeyActions])
+        if (secret.isNotEmpty() && preset != VaultApiKey.PRESET_KEYSTORE) GcPrimaryButton(stringResource(R.string.vault_copy_x, secretLabel), onClick = { copy(secretLabel, secret, true) }, icon = GcIcons.Copy, minHeight = 52.dp)
         if (keyId.isNotEmpty()) GcOutlineButton(stringResource(R.string.vault_copy_x, idLabel), onClick = { copy(idLabel, keyId, false) }, icon = GcIcons.Copy)
         if (env != null) GcOutlineButton(stringResource(R.string.vault_ak_copy_env), onClick = { copy(envLabel, env, true) }, icon = GcIcons.Terminal)
         if (secret.isNotEmpty() && clipboardSeconds > 0) {
