@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.182.0] - 2026-12-23
+
+### Features
+- Signing-Keys aus .jks, .p12, .key, .pub, .pem und .ppk importieren (#356)
+
+---
+
 ## [1.181.1] - 2026-12-18
 
 ### Fixes
