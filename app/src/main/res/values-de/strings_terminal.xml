@@ -67,6 +67,9 @@
     <string name="term_exit_tmux">Die tmux-Sitzung wurde auf dem Gerät beendet (exit). Neu verbinden startet eine neue.</string>
     <string name="term_exit_shell">Die Shell wurde auf dem Gerät beendet (exit).</string>
     <string name="term_exit_admin">Ein Administrator hat die Sitzung beendet.</string>
+    <string name="term_exit_access">Dein Zugang wurde geändert, darum ist diese Sitzung beendet.</string>
+    <string name="term_exit_blocked">Das Gerät wurde in GateControl gesperrt oder entfernt, darum ist diese Sitzung beendet.</string>
+    <string name="term_exit_signed_out">Du hast dich in GateControl abgemeldet, darum ist diese Sitzung beendet.</string>
     <string name="term_exit_lost">Die Verbindung zwischen GateControl und dem Gerät ist abgerissen.</string>
     <string name="term_reconnect">Neu verbinden</string>
     <string name="term_close">Schließen</string>

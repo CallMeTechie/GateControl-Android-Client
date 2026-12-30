@@ -51,8 +51,8 @@ class TermProtocolTest {
         assertEquals(TermProtocol.Verdict.LIMIT, TermProtocol.verdict("limit_reached"))
         assertEquals(TermProtocol.Verdict.EXPIRED, TermProtocol.verdict("not_found"))
         assertEquals(listOf(1, 2, 4, 8, 15), TermProtocol.BACKOFF_SECONDS)
-        assertTrue(TermProtocol.endedByAdmin("ended_by_plugin"))
-        assertFalse(TermProtocol.endedByAdmin("closed"))
+        listOf("ended_by_plugin", "access_revoked", "device_blocked", "signed_out").forEach { assertTrue(TermProtocol.endedByAdmin(it), it) }
+        listOf("closed", "connection_lost", "plugin_stopped").forEach { assertFalse(TermProtocol.endedByAdmin(it), it) }
     }
 
     @Test
