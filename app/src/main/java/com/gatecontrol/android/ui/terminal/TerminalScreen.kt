@@ -333,6 +333,9 @@ private fun StateOverlay(ui: TermUi, actions: TerminalScreenActions) {
                 title = stringResource(R.string.term_exit_title),
                 text = stringResource(
                     when {
+                        p.reason == TermProtocol.ACCESS_REVOKED -> R.string.term_exit_access
+                        p.reason == TermProtocol.DEVICE_BLOCKED -> R.string.term_exit_blocked
+                        p.reason == TermProtocol.SIGNED_OUT -> R.string.term_exit_signed_out
                         admin -> R.string.term_exit_admin
                         p.reason == "connection_lost" -> R.string.term_exit_lost
                         tmux != null -> R.string.term_exit_tmux

@@ -118,8 +118,17 @@ object TermProtocol {
         else -> Verdict.RETRY
     }
 
-    /** `exit` reasons: an administrator ended it (no „Neu verbinden“), the shell closed, the device was lost. */
-    fun endedByAdmin(reason: String): Boolean = reason == "ended_by_plugin"
+    /** The access was withdrawn: the person, the app or the login; a device that was blocked or removed. */
+    const val ACCESS_REVOKED = "access_revoked"
+    const val DEVICE_BLOCKED = "device_blocked"
+    const val SIGNED_OUT = "signed_out"
+    private val ENDED_FOR_GOOD = setOf("ended_by_plugin", ACCESS_REVOKED, DEVICE_BLOCKED, SIGNED_OUT)
+
+    /**
+     * `exit` reasons after which the server has dropped the ticket: an administrator ended it or the access is gone —
+     * no „Neu verbinden“. Not so when the shell closed or the device was lost.
+     */
+    fun endedByAdmin(reason: String): Boolean = reason in ENDED_FOR_GOOD
 
     /** A name for „Neue Sitzung“: `tmux`, taken → `tmux-2`, `tmux-3` … (design: „belegt tmux-2“). */
     fun suggestName(taken: Collection<String>, base: String = "tmux"): String {

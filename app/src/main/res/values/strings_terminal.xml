@@ -72,6 +72,9 @@
     <string name="term_exit_tmux">The tmux session was ended on the device (exit). Reconnect starts a new one.</string>
     <string name="term_exit_shell">The shell was ended on the device (exit).</string>
     <string name="term_exit_admin">An administrator ended the session.</string>
+    <string name="term_exit_access">Your access was changed, so this session has ended.</string>
+    <string name="term_exit_blocked">The device was blocked or removed in GateControl, so this session has ended.</string>
+    <string name="term_exit_signed_out">You signed out of GateControl, so this session has ended.</string>
     <string name="term_exit_lost">The connection between GateControl and the device was lost.</string>
     <string name="term_reconnect">Reconnect</string>
     <string name="term_close">Close</string>

@@ -265,6 +265,14 @@ class TerminalUiTest {
         phase = TermPhase.Exited("ended_by_plugin", null)
         rule.onNodeWithText("Ein Administrator hat die Sitzung beendet.").assertIsDisplayed()
         rule.onNodeWithText("Neu verbinden").assertDoesNotExist()
+        for ((reason, text) in listOf(
+            "access_revoked" to "Dein Zugang wurde geändert, darum ist diese Sitzung beendet.",
+            "device_blocked" to "Das Gerät wurde in GateControl gesperrt oder entfernt, darum ist diese Sitzung beendet.",
+        )) {
+            phase = TermPhase.Exited(reason, null)
+            rule.onNodeWithText(text).assertIsDisplayed()
+            rule.onNodeWithText("Neu verbinden").assertDoesNotExist()
+        }
         phase = TermPhase.HostKey(TermProtocol.HostKey("ssh-ed25519", "q7Xv2mL0cR9sT4bN8kW1zE5yH3gJ6uA0pD2fK9iO7lM"), System.currentTimeMillis() + 60_000)
         rule.onNodeWithText("q7Xv 2mL0 cR9s T4bN 8kW1 zE5y H3gJ 6uA0 pD2f K9iO 7lM").assertIsDisplayed()
         rule.onNodeWithTag("hk_trust").performClick()
