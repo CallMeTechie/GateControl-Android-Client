@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.182.1] - 2026-12-30
+
+### Fixes
+- sagt, warum GateControl die Sitzung beendet hat (#359)
+
+---
+
 ## [1.182.0] - 2026-12-23
 
 ### Features
