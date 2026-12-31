@@ -56,6 +56,8 @@ class FilesAreaTest {
     private class Store : FilesStore {
         val all = CopyOnWriteArrayList<Saved>()
         var full = false
+        var room = Long.MAX_VALUE
+        override fun room() = room
         override fun create(name: String): FilesStore.Pending {
             val s = object : FilesStore.Pending by Saved(name).also({ all += it }) {}
             if (!full) return s
@@ -297,7 +299,65 @@ class FilesAreaTest {
         until("taken away") { server.seen.count { it == "upload_cancel" } == 2 }
     }
 
+    @Test
+    fun `a source that never answers - stopped, it is closed and the others go on`() = runBlocking {
+        val s = opened()
+        val closed = java.util.concurrent.CountDownLatch(1)
+        val hangs = object : FilesSource {
+            override val name = "haengt.bin"
+            override fun size() = 10L
+            override fun open() = object : java.io.InputStream() {
+                // an app that hears nothing, also no interrupt
+                override fun read(): Int {
+                    while (true) try { Thread.sleep(60_000) } catch (_: InterruptedException) { }
+                }
+                override fun close() = closed.countDown()
+            }
+        }
+        s.send(hangs, Bytes("b.txt", "hallo".toByteArray()))
+        until("hangs") { server.seen.any { it == "upload" } }
+        delay(300)
+        on { s.transfers.stop(s.state.value.transfers.first { it.name == "haengt.bin" }.id) }
+        until("the other") { server.files["/home/demo/b.txt"] != null }
+        assertTrue(closed.await(5, TimeUnit.SECONDS))
+        s.idle()
+        assertEquals(TransferUi.State.STOPPED, s.state.value.transfers.single { it.name == "haengt.bin" }.state)
+    }
+
     // ─── Downloads ───
+
+    @Test
+    fun `no room - said before the first byte, an endless file ends at what fits`() = runBlocking {
+        server.files["/home/demo/a.bin"] = ByteArray(300_000)
+        store.room = 200_000
+        val s = opened()
+        on { s.transfers.download(FEntry(id("a.bin"), "a.bin", "file", 300_000)) }
+        s.idle()
+        assertEquals(R.string.files_err_phone_space, s.row().note!!.id())
+        assertFalse("download" in server.seen)
+        assertTrue(store.all.isEmpty())
+
+        // nobody says how much it is
+        on { s.transfers.clear() }
+        server.length = false
+        on { s.transfers.download(FEntry(id("a.bin"), "a.bin", "link", link = FLink("/proc/x", "file"))) }
+        s.idle()
+        assertEquals(R.string.files_err_phone_space, s.row().note!!.id())
+        assertEquals("gone", store.all.single().state)
+        assertTrue(store.all.single().out.size() <= 200_000)
+    }
+
+    @Test
+    fun `an answer that is far too large is refused, the app lives on`() = runBlocking {
+        for (chunked in listOf(false, true)) {
+            val huge = "{\"ok\":true,\"x\":\"" + "a".repeat(FilesLink.MAX_JSON) + "\"}"
+            server.before = { op, _, _ -> if (op == "list") MockResponse().apply { if (chunked) setChunkedBody(huge, 60_000) else setBody(huge) } else null }
+            val s = session()
+            on { s.begin() }
+            until("said") { s.state.value.fault != null }
+            assertEquals("payload_too_large", s.state.value.fault!!.code)
+        }
+    }
 
     @Test
     fun `a download is there when every byte came`() = runBlocking {

@@ -15,6 +15,7 @@ import com.gatecontrol.android.terminal.TmuxWindow
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import retrofit2.Response
@@ -25,6 +26,13 @@ import javax.inject.Singleton
 
 /** The answer of ending tmux sessions or windows: the new list of the device, when the server sent one. */
 data class TmuxKillAnswer(val list: TmuxList?)
+
+/** Which server and which sign-in of this app something belongs to. Compared only; the token is in no text of it. */
+class RemoteAccess(val url: String, private val token: String) {
+    override fun equals(other: Any?) = other is RemoteAccess && other.url == url && other.token == token
+    override fun hashCode() = url.hashCode()
+    override fun toString() = "RemoteAccess"
+}
 
 /** Outcome of a call of the screen sharing (plugin „Fernzugriff“ and the core's token). */
 sealed interface RemoteResult<out T> {
@@ -192,6 +200,19 @@ class RemoteApi @Inject constructor(
     /** A single-use token (60 s) of GateControl for [ref] — one for every (re)connection. */
     suspend fun termToken(ref: String): RemoteResult<TermToken> =
         call({ remoteTermToken(JsonObject().apply { addProperty("ref", ref) }) }, TermJson::token)
+
+    /** Changes with every new, changed or deleted sign-in ([access] says whether it is another one). */
+    val accessRevision: StateFlow<Long> get() = setupRepository.revision
+
+    /** The sign-in of this app now; null: signed out. */
+    fun access(): RemoteAccess? = if (setupRepository.isConfigured()) RemoteAccess(setupRepository.getServerUrl(), setupRepository.getApiToken()) else null
+
+    /** Is [a] still the sign-in of this app? One that Android cannot read for a moment has not changed. */
+    fun still(a: RemoteAccess): Boolean {
+        val now = access() ?: return (setupRepository.getServerUrl().isNotEmpty() || setupRepository.hasStoredServerUrl()) &&
+            setupRepository.getApiToken().isEmpty() && setupRepository.hasStoredApiToken()
+        return now == a
+    }
 
     /** The server's base address and an OkHttp client with its DNS and headers (for the WebSocket of the relay). */
     fun relayClient(): Pair<String, OkHttpClient>? {

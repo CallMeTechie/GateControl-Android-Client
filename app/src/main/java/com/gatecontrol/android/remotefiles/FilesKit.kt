@@ -274,6 +274,48 @@ object FilesKit {
         0x1fc00..0x1fffd,
     )
 
+    // ─── Names ───
+
+    /** Take up room and show nothing, though Unicode counts them as letters or signs. */
+    private fun blank(c: Int): Boolean = c == 0x2800 || c == 0x3164 || c == 0xffa0 || c == 0x115f || c == 0x1160 || c == 0x1d159 ||
+        c == 0x180e || Character.isWhitespace(c) || Character.isSpaceChar(c)
+
+    /** A name keeps these: Persian, Hindi and emoji need them. After a plain ASCII character they only hide something. */
+    private fun joins(c: Int, before: Int) = (c == 0x200c || c == 0x200d || c in 0xfe00..0xfe0f || c in 0xe0100..0xe01ef) && before > 0x7f
+
+    /**
+     * A foreign name as one to save under or to show in this app's own words. The set of characters is that of the Windows
+     * app (`utils/foreign-file.js` of the core) and more: what looks empty counts as a blank, and blanks in a row are one, so that nothing
+     * can push the real ending out of sight. [mark]: put in place of what nobody sees.
+     */
+    fun plainName(name: String, mark: String = ""): String {
+        val out = StringBuilder(name.length)
+        var before = 0
+        var i = 0
+        while (i < name.length) {
+            val c = name.codePointAt(i)
+            i += Character.charCount(c)
+            when {
+                blank(c) -> {
+                    if (before != ' '.code) out.append(' ')
+                    before = ' '.code
+                }
+                joins(c, before) -> out.appendCodePoint(c)
+                // the flags of England, Scotland and Wales are a black flag and tags: the flag alone is enough
+                before == 0x1f3f4 && c in 0xe0020..0xe007f -> Unit
+                hidden(c) || c in 0xfff9..0xfffb || Character.getType(c) == Character.FORMAT.toInt() || Character.getType(c) == Character.SURROGATE.toInt() -> out.append(mark)
+                else -> {
+                    out.appendCodePoint(c)
+                    before = c
+                }
+            }
+        }
+        return out.toString()
+    }
+
+    /** A name of the device on the screen: each hidden character as „�“, as the web page shows it. */
+    fun shown(name: String): String = plainName(name, "\uFFFD")
+
     // ─── Pictures ───
 
     /** What kind of picture these bytes are, by their beginning, never by the name; null: none. */

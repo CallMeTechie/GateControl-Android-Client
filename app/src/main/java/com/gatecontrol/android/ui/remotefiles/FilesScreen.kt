@@ -255,7 +255,7 @@ private fun Head(session: FilesSession, s: FilesState, onBack: () -> Unit, onTra
                 s.bin != null -> stringResource(R.string.files_bin)
                 s.dir == null || s.over -> stringResource(R.string.files_title)
                 s.folderName == "/" -> stringResource(R.string.files_server_root)
-                else -> s.folderName
+                else -> FilesKit.shown(s.folderName)
             }
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = on, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() }.testTag("files_title"))
             val sub = when {
@@ -321,7 +321,7 @@ internal fun Crumbs(crumbs: List<Crumb>, onOpen: (String) -> Unit) {
             val last = i == crumbs.size - 1
             if (i > 0) Icon(GcIcons.ChevronRight, contentDescription = null, tint = x.faint, modifier = Modifier.size(14.dp))
             Text(
-                if (i == 0 && c.name == "/") stringResource(R.string.files_server_root) else c.name,
+                if (i == 0 && c.name == "/") stringResource(R.string.files_server_root) else FilesKit.shown(c.name),
                 style = MaterialTheme.typography.bodyMedium, color = if (last) MaterialTheme.colorScheme.onSurface else x.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).then(if (last) Modifier else Modifier.clickable(role = Role.Button) { onOpen(c.dir) }).widthIn(max = 220.dp).padding(horizontal = 8.dp, vertical = 12.dp),
             )
@@ -399,7 +399,7 @@ private fun EntryList(session: FilesSession, s: FilesState, shown: List<FEntry>,
 @Composable
 internal fun entryLine(e: FEntry, root: Boolean): String {
     val loc = locale()
-    if (e.link != null) return "→ " + (e.link.target ?: "?")
+    if (e.link != null) return "→ " + FilesKit.shown(e.link.target ?: "?")
     return listOf(if (root) e.owner.orEmpty() else if (e.type == "file") FilesKit.size(e.size, loc) else "", FilesKit.time(e.mtime, loc)).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
@@ -430,7 +430,7 @@ private fun EntryRow(
             if (selecting) GcSelectCheck(selected)
             GcIconSquare(size = 44.dp, background = look.bg) { Icon(look.icon, contentDescription = null, tint = look.fg, modifier = Modifier.size(22.dp)) }
             Column(Modifier.weight(1f)) {
-                Text(e.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(FilesKit.shown(e.name), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (!selecting) GcIconButton(GcIcons.MoreVertical, stringResource(R.string.files_more_of, e.name), onMore, size = 44.dp, iconSize = 20.dp)
@@ -515,7 +515,7 @@ private fun BinList(session: FilesSession, s: FilesState, items: List<BinItem>) 
                     val look = look(b.entry.kind)
                     GcIconSquare(size = 44.dp, background = look.bg) { Icon(look.icon, contentDescription = null, tint = look.fg, modifier = Modifier.size(22.dp)) }
                     Column(Modifier.weight(1f)) {
-                        Text(b.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(FilesKit.shown(b.name), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         b.at?.let { Text(stringResource(R.string.files_bin_at, FilesKit.time(it / 1000, loc)), style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1) }
                         // a line of its own: a path broken after a slash is hard to read
                         b.from?.let { Text(stringResource(R.string.files_bin_from, it), style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1, softWrap = false, overflow = TextOverflow.MiddleEllipsis) }

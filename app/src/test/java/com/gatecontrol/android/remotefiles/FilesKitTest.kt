@@ -122,7 +122,23 @@ class FilesKitTest {
         assertEquals("bashrc", DownloadsStore.safeName(".bashrc"))
         assertEquals("datei", DownloadsStore.safeName("..."))
         assertEquals("rechnung.pdf .apk", DownloadsStore.safeName("rechnung.pdf" + "\u00a0 \u3000".repeat(30) + ".apk"))
-        assertEquals("a.pdf.apk", DownloadsStore.safeName("a.pdf\u3164\u200b.apk"))
+        assertEquals("a.pdf .apk", DownloadsStore.safeName("a.pdf\u3164\u200b.apk"))
+        // what looks empty is a blank, and there is never more than one
+        for (c in listOf("\u2800", "\u3164", "\uffa0", "\u115f", "\u1160", "\uD834\uDD59", "\u2003", "\u180e")) {
+            assertEquals("rechnung.pdf .apk", DownloadsStore.safeName("rechnung.pdf" + c.repeat(60) + ".apk"), c)
+            assertEquals("rechnung.pdf .apk", PhoneFiles.remoteName("rechnung.pdf" + c.repeat(60) + ".apk", "Datei"), c)
+            assertEquals("rechnung.pdf .apk", FilesKit.shown("rechnung.pdf" + c.repeat(60) + ".apk"), c)
+        }
+        // the set of the Windows app (utils/foreign-file.js): nothing of it is left
+        val hidden = listOf(0x80..0x84, 0x86..0x9f, 0xad..0xad, 0x34f..0x34f, 0x61c..0x61c, 0x17b4..0x17b5, 0x200b..0x200b, 0x200e..0x200f, 0x202a..0x202e, 0x2060..0x206f, 0xfeff..0xfeff, 0xfff9..0xfffb, 0xe0000..0xe007f, 0xd800..0xdfff)
+        hidden.flatten().forEach { c ->
+            val s = "a" + (if (c in 0xd800..0xdfff) c.toChar().toString() else String(Character.toChars(c))) + "b"
+            assertEquals("ab", FilesKit.plainName(s), c.toString(16))
+            assertEquals("a\ufffdb", FilesKit.shown(s), c.toString(16))
+        }
+        // Persian, Hindi and emoji need their joiners
+        for (s in listOf("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.txt", "\uD83D\uDC68\u200d\uD83D\uDC69\u200d\uD83D\uDC67.png", "\u2764\ufe0f.png")) assertEquals(s, FilesKit.plainName(s))
+        assertEquals("a.apk", FilesKit.plainName("a.a\u200dpk"))
         assertEquals("x.sh", PhoneFiles.remoteName("../../.ssh/x.sh", "Datei"))
         assertEquals("Datei", PhoneFiles.remoteName("..", "Datei"))
         assertEquals("Datei", PhoneFiles.remoteName(null, "Datei"))

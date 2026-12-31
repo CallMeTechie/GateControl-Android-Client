@@ -623,6 +623,31 @@ class FilesSession(
         return true
     }
 
+    /**
+     * The app was away for too long: the role ends without a question, with everything that was begun in it. The page says
+     * why. No reception: the role is over here at once, the server is told as soon as it can be reached.
+     */
+    fun loseRoot(): Job = core.go {
+        if (!s.root) return@go
+        transfers.endRoot("root_away")
+        core.forget()
+        val dir = s.dir
+        core.setRoot(false)
+        core.set { copy(bin = null, picture = picture?.takeIf { !it.w.root }) }
+        core.scope.launch { core.tell(t(R.string.files_root_over_title), t(R.string.files_err_root_away)) }
+        var tries = 0
+        while (!s.over && !s.root) {
+            try {
+                core.area("root_off")
+                break
+            } catch (e: FilesFault) {
+                if (!FilesKit.again(e.code)) break
+                delay(FilesKit.backoff(tries++) ?: break)
+            }
+        }
+        if (dir != null && !s.over && !s.root && s.text == null) open(dir)
+    }
+
     fun endRoot() {
         core.go {
             if (leaveRoot() && !s.over) (s.fault?.dir ?: s.dir)?.let { open(it) }

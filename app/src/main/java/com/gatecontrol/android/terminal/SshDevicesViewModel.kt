@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -96,6 +97,19 @@ class SshDevicesViewModel @Inject constructor(
             sessions.ui.collect { u ->
                 val p = u?.phase
                 if (p is TermPhase.Failed && p.verdict == TermProtocol.Verdict.LOCKED) lock(u.deviceId)
+            }
+        }
+        // another server or account: nothing of the devices before stays on the page
+        viewModelScope.launch {
+            var access = api.access()
+            api.accessRevision.drop(1).collect {
+                if (access?.let(api::still) == true) return@collect
+                access = api.access()
+                dismiss()
+                _devices.value = emptyList()
+                _locked.value = emptySet()
+                files.offered(false)
+                load()
             }
         }
         viewModelScope.launch {

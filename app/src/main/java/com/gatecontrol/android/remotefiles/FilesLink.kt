@@ -48,6 +48,8 @@ class FilesLink(
     private val ref: String,
     /** It belongs to a terminal beside which the files were opened. */
     val ofTerminal: Boolean = false,
+    /** Is the app still signed in as when the ticket was made? If not, the ref goes nowhere any more. */
+    private val still: () -> Boolean = { true },
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val base: HttpUrl = requireNotNull(baseUrl.toHttpUrlOrNull()) { "server address" }
@@ -154,18 +156,21 @@ class FilesLink(
 
     private fun read(r: Response): JsonObject? = try {
         r.body.byteStream().use { input ->
+            if (r.body.contentLength() > MAX_JSON) throw FilesFault("payload_too_large")
             val out = java.io.ByteArrayOutputStream()
             val buf = ByteArray(16 * 1024)
             while (true) {
                 val n = input.read(buf)
                 if (n < 0) break
-                if (out.size() + n > MAX_JSON) return null
+                if (out.size() + n > MAX_JSON) throw FilesFault("payload_too_large")
                 out.write(buf, 0, n)
             }
             JsonParser.parseString(out.toString("UTF-8")).takeIf { it.isJsonObject }?.asJsonObject
         }
     } catch (e: IOException) {
         throw FilesFault("offline")
+    } catch (e: OutOfMemoryError) {
+        throw FilesFault("payload_too_large") // what was read is let go; the app lives on
     } catch (e: RuntimeException) {
         null // no JSON: a proxy, or not our server
     } catch (e: StackOverflowError) {
@@ -174,6 +179,7 @@ class FilesLink(
 
     /** Runs [call] and reads its answer away from the main thread; cancelled, the connection goes at once. */
     private suspend fun <T> answer(call: Call, use: (Response) -> T): T {
+        if (!still()) throw FilesFault("ended")
         val r = suspendCancellableCoroutine { c ->
             c.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
@@ -229,7 +235,8 @@ class FilesLink(
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private val BYTES = "application/octet-stream".toMediaType()
         private const val HEX = "0123456789abcdef"
-        private const val MAX_JSON = 24 * 1024 * 1024
+        /** The largest answers: a text of 1 MB (up to 6 bytes a character in JSON) and a very full folder. */
+        internal const val MAX_JSON = 12 * 1024 * 1024
 
         /** Asked twice they do no harm. */
         private val READS = setOf("list", "rights", "has_bin", "bin", "text", "find_go")

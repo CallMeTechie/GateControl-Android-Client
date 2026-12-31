@@ -3,6 +3,8 @@ package com.gatecontrol.android.remotefiles
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
+import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
@@ -29,6 +31,9 @@ class UpItem(val file: FilesSource?, val folders: List<String> = emptyList())
 
 /** Where downloads go. */
 interface FilesStore {
+    /** How many bytes a download may bring; what the phone needs for itself is not counted. */
+    fun room(): Long
+
     /** null: the phone gives no place. */
     fun create(name: String): Pending?
 
@@ -45,6 +50,8 @@ interface FilesStore {
 /** Downloads/GateControl through MediaStore, like GateDrop: no storage permission, two files of one name get a number. */
 @Singleton
 class DownloadsStore @Inject constructor(private val saver: GateDropSaver, @ApplicationContext private val context: Context) : FilesStore {
+    override fun room(): Long = (StatFs(Environment.getExternalStorageDirectory().path).availableBytes - RESERVE).coerceAtLeast(0)
+
     override fun create(name: String): FilesStore.Pending? {
         val safe = safeName(name)
         val p = saver.create(safe, mime(safe)) ?: return null
@@ -63,12 +70,15 @@ class DownloadsStore @Inject constructor(private val saver: GateDropSaver, @Appl
     }.getOrNull()
 
     companion object {
+        /** Below this Android itself gets into trouble. */
+        const val RESERVE = 500L * 1024 * 1024
+
         /**
          * A name of the device as one the phone takes: no path, nothing invisible or turning, no leading dot, and no row of
          * blanks that could push the real ending out of sight („rechnung.pdf          .apk“).
          */
         fun safeName(name: String): String {
-            val plain = visible(name).replace(Regex("[\\s\\p{Z}]+"), " ")
+            val plain = FilesKit.plainName(name)
             return GateDropJson.safeName(plain, "datei").trimEnd('.', ' ').ifBlank { "datei" }
         }
 
@@ -79,11 +89,6 @@ class DownloadsStore @Inject constructor(private val saver: GateDropSaver, @Appl
         fun mime(name: String): String =
             name.substringAfterLast('.', "").lowercase().takeIf { it.isNotEmpty() }?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) } ?: "application/octet-stream"
     }
-}
-
-/** Without what nobody sees; a line break is a blank. */
-private fun visible(s: String): String = buildString {
-    s.codePoints().forEach { c -> if (c == 10 || c == 13 || c == 9) append(' ') else if (!FilesKit.hidden(c) && Character.getType(c) != Character.FORMAT.toInt()) appendCodePoint(c) }
 }
 
 /** A `content://` address the person chose in a dialog of Android or another app shared. */
@@ -164,7 +169,8 @@ class PhoneFiles(private val context: Context) {
         } catch (_: Exception) {
             null
         } ?: throw FilesFault("phone_folder")
-        c.use {
+        try {
+          c.use {
             while (it.moveToNext()) {
                 val child = it.getString(0) ?: continue
                 val name = remoteName(it.getString(1), "datei")
@@ -175,8 +181,11 @@ class PhoneFiles(private val context: Context) {
                     val size = if (it.isNull(3)) null else it.getLong(3)
                     out += UpItem(UriSource(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, child), name, size), folders)
                 }
-                if (out.size > MAX_FILES) throw FilesFault("phone_many")
+                if (out.size + inside.size > MAX_FILES || Thread.interrupted()) throw FilesFault("phone_many")
             }
+          }
+        } catch (_: RuntimeException) {
+            throw FilesFault("phone_folder") // the other app broke off in the middle of its list
         }
         if (n == 0) out += UpItem(null, folders)
         inside.forEach { (child, name) -> walk(tree, child, folders + name, out, seen) }
@@ -187,7 +196,7 @@ class PhoneFiles(private val context: Context) {
 
         /** The name another app gives, as one that may stand on the device: only its last part, nothing invisible. */
         fun remoteName(v: String?, unnamed: String): String {
-            val s = visible(v.orEmpty().substringAfterLast('/')).trim()
+            val s = FilesKit.plainName(v.orEmpty().substringAfterLast('/')).trim()
             return if (s.isEmpty() || s == "." || s == "..") unnamed else s
         }
     }

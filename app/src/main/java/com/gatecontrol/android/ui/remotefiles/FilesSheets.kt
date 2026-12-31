@@ -92,7 +92,7 @@ internal fun ColumnScope.MoreContent(s: FilesState, list: List<FEntry>, session:
         onClose()
         run()
     }
-    if (one != null) SheetTitle(one.name, entryLine(one, s.root)) else SheetTitle(pluralStringResource(R.plurals.files_picked, list.size, FilesKit.count(list.size, locale())))
+    if (one != null) SheetTitle(FilesKit.shown(one.name), entryLine(one, s.root)) else SheetTitle(pluralStringResource(R.plurals.files_picked, list.size, FilesKit.count(list.size, locale())))
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
         if (one != null) {
             if (one.isFolder) GcMoreRow(GcIcons.Folder, stringResource(R.string.files_open), onClick = then { session.enter(one) })
@@ -143,7 +143,7 @@ internal fun ColumnScope.TransferContent(s: FilesState, session: FilesSession, h
 @Composable
 private fun TransferRow(t: TransferUi, pasting: Words?, onStop: () -> Unit, onShare: (TransferUi) -> Unit) {
     val x = GateControlTheme.extraColors
-    val name = pasting?.let { words(it) } ?: t.name
+    val name = pasting?.let { words(it) } ?: FilesKit.shown(t.name)
     val share = when {
         t.state == TransferUi.State.DONE -> 1f
         (t.size ?: 0) > 0 -> (t.done.toFloat() / t.size!!).coerceIn(0f, 1f)

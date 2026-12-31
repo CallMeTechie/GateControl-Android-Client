@@ -46,6 +46,8 @@ class TermSessionsTest {
     private val received = CopyOnWriteArrayList<String>()
     private val serverSocket = AtomicReference<WebSocket?>()
     private val ref = "R".repeat(43)
+    private val revision = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    @Volatile private var access = com.gatecontrol.android.remote.RemoteAccess("https://eins.beispiel/", "eins")
     private var tokens = 0
     /** What the test server answers to `hello`. */
     @Volatile private var onHello: (WebSocket) -> Unit = { it.send("""{"t":"ready","tmux":{"available":true,"session":"tmux"},"recording":true,"mode":"control"}""") }
@@ -92,6 +94,9 @@ class TermSessionsTest {
             tokens++
             RemoteResult.Ok(TermToken("T$tokens".padEnd(43, 'x'), "/api/v1/remote/ssh-tunnel"))
         }
+        every { api.accessRevision } returns revision
+        every { api.access() } answers { access }
+        every { api.still(any()) } answers { firstArg<com.gatecontrol.android.remote.RemoteAccess>() == access }
         every { api.relayClient() } returns (server.url("/").toString() to OkHttpClient())
     }
 
@@ -206,5 +211,28 @@ class TermSessionsTest {
             Thread.sleep(20)
         }
         assertTrue(received.none { it.startsWith("bin:") })
+    }
+
+    @Test
+    fun `another account or server ends the session, its ref goes nowhere`() {
+        val s = sessions()
+        s.start(TermTicket(ref, Long.MAX_VALUE, false, "tmux", 2, "appserver"), "appserver")
+        s.terminal(client)!!.updateSize(80, 24, 10, 20)
+        waitFor("ready") { s.ui.value?.phase is TermPhase.Ready }
+        assertEquals(1, tokens)
+        access = com.gatecontrol.android.remote.RemoteAccess("https://zwei.beispiel/", "zwei")
+        revision.value++
+        waitFor("ended") { s.ui.value == null }
+        s.reconnectNow()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        assertEquals(1, tokens)
+
+        // changed between two attempts, before anybody said so
+        s.start(TermTicket(ref, Long.MAX_VALUE, false, "tmux", 2, "appserver"), "appserver")
+        access = com.gatecontrol.android.remote.RemoteAccess("https://drei.beispiel/", "drei")
+        s.terminal(client)?.updateSize(80, 24, 10, 20)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        assertEquals(1, tokens)
+        assertEquals(null, s.ui.value)
     }
 }

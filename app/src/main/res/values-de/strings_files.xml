@@ -90,6 +90,7 @@
     <string name="files_err_phone_space">Auf dem Handy ist nicht genug Platz.</string>
     <string name="files_err_phone_write">Die Datei ließ sich auf dem Handy nicht speichern.</string>
     <string name="files_err_read_only">Du darfst hier nur ansehen und herunterladen.</string>
+    <string name="files_err_root_away">Die App war länger als 2 Minuten nicht im Vordergrund. Deshalb wurde „Als Administrator“ beendet, auch Übertragungen, die so begonnen haben.</string>
     <string name="files_err_root_over">Die Verbindung war unterbrochen oder der Administrator wurde beendet. Gib das Passwort noch einmal ein, um weiterzumachen.</string>
     <string name="files_err_same_place">Das liegt schon in diesem Ordner.</string>
     <string name="files_err_second_factor">Das Gerät verlangt mehr als das Passwort, zum Beispiel einen Code. Das geht nur im Terminal.</string>

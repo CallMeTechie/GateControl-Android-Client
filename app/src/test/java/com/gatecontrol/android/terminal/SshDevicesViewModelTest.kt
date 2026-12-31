@@ -51,6 +51,8 @@ class SshDevicesViewModelTest {
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         every { sessions.ui } returns MutableStateFlow(null)
+        every { api.access() } returns null
+        every { api.accessRevision } returns MutableStateFlow(0L)
         every { plugins.state } returns MutableStateFlow(PluginAvailability())
         coEvery { api.tmuxSessions(2) } returns RemoteResult.Ok(list)
     }

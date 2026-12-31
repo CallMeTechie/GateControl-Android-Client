@@ -2,7 +2,9 @@ package com.gatecontrol.android.remotefiles
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import com.gatecontrol.android.R
+import com.gatecontrol.android.remote.RemoteAccess
 import com.gatecontrol.android.remote.RemoteApi
 import com.gatecontrol.android.remote.RemoteResult
 import com.gatecontrol.android.terminal.TermPhase
@@ -19,7 +21,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -63,12 +64,30 @@ class RemoteFiles @Inject constructor(
     var lastRows: List<TransferUi> = emptyList()
         private set
 
+    /** The sign-in the area belongs to. */
+    private var access: RemoteAccess? = null
+    private var awaySince = 0L
+    private var away: Job? = null
+
+    init {
+        // signed out, the access withdrawn, another server or another account: area, text and transfers end now
+        scope.launch { api.accessRevision.collect { mine() } }
+    }
+
+    private fun mine(): Boolean {
+        val a = access ?: return _session.value == null
+        if (api.still(a)) return true
+        end()
+        return false
+    }
+
     private var watch: Job? = null
     private var preparing = 0
     private var shared: List<Uri> = emptyList()
 
     /** Opens [t] or goes back to it; [ofTerminal]: beside the running terminal, with its ticket. Then start the page. */
     fun open(t: FilesTarget, ofTerminal: Boolean = false, share: List<Uri> = emptyList()) {
+        mine() // an area of another sign-in is none to go back to
         page = true // it comes right after this
         val old = _session.value
         if (old != null && old.state.value.deviceId == t.id && !old.state.value.over) {
@@ -99,14 +118,19 @@ class RemoteFiles @Inject constructor(
 
     private fun start(t: FilesTarget, ofTerminal: Boolean, share: List<Uri>) {
         end()
+        val a = api.access() ?: return
+        access = a
         // a ticket that may already be spent is tried once; without files beside the terminal it is one of its own
-        val link = if (ofTerminal) terminals.filesRef()?.let { link(it, ofTerminal = true) } else null
+        val link = if (ofTerminal) terminals.filesRef()?.let { link(it, a, ofTerminal = true) } else null
         val core = FilesCore(t.id, t.name, link, scope) { locale }
-        val s = FilesSession(core, store, ticket = { ticket(core, t) }, terminal = { terminals.insert(t.id, it) })
+        val s = FilesSession(core, store, ticket = { ticket(core, t, a) }, terminal = { terminals.insert(t.id, it) })
         _session.value = s
         watch = scope.launch {
             launch { terminals.ui.collect { u -> core.set { copy(terminal = writable(u, t.id)) } } }
-            s.state.collect { settle() }
+            s.state.collect {
+                clock()
+                settle()
+            }
         }
         offer(s, share)
         s.begin()
@@ -117,13 +141,15 @@ class RemoteFiles @Inject constructor(
         return u.deviceId == id && p !is TermPhase.Exited && p !is TermPhase.Failed && !(p is TermPhase.Ready && p.view)
     }
 
-    private fun link(ref: String, ofTerminal: Boolean): FilesLink? {
+    /** null: the app is signed in elsewhere by now, [ref] is not for that server. */
+    private fun link(ref: String, a: RemoteAccess, ofTerminal: Boolean): FilesLink? {
+        if (!api.still(a)) return null
         val (url, client) = api.relayClient() ?: return null
-        return FilesLink(url, client, ref, ofTerminal)
+        return if (url == a.url) FilesLink(url, client, ref, ofTerminal, still = { api.still(a) }) else null
     }
 
     /** A new ticket, only because the person opens the files. null: said on the page why not. */
-    private suspend fun ticket(core: FilesCore, t: FilesTarget): FilesLink? {
+    private suspend fun ticket(core: FilesCore, t: FilesTarget, a: RemoteAccess): FilesLink? {
         var confirmed = false
         var ask = t.confirm
         while (true) {
@@ -138,8 +164,9 @@ class RemoteFiles @Inject constructor(
                 }
                 confirmed = true
             }
+            if (!api.still(a)) return null
             val code = when (val r = api.filesTicket(t.id, confirmed)) {
-                is RemoteResult.Ok -> link(r.value, ofTerminal = false)?.let { return it } ?: "network"
+                is RemoteResult.Ok -> link(r.value, a, ofTerminal = false)?.let { return it } ?: "network"
                 is RemoteResult.Failed -> r.code
                 RemoteResult.Offline -> "network"
             }
@@ -192,15 +219,18 @@ class RemoteFiles @Inject constructor(
         // the service holds the right to read them, also when the page is closed
         FilesService.start(context, uris)
         s.core.go {
+            var fault: String? = null
             try {
-                val items = withContext(Dispatchers.IO) { read() }
+                val items = onPhone("phone_read", LOOK_MS) { read() }
                 if (_session.value === s) s.transfers.add(items, w)
             } catch (e: FilesFault) {
-                s.core.tell(t(R.string.files_upload), s.core.why(e.code, false))
+                fault = e.code
             } finally {
                 preparing--
                 settle()
             }
+            // nothing runs any more while the sentence stands there
+            fault?.let { s.core.tell(t(R.string.files_upload), s.core.why(it, false)) }
         }
     }
 
@@ -234,12 +264,51 @@ class RemoteFiles @Inject constructor(
         end()
     }
 
+    /**
+     * The page is in front or not (another app, Android's dialogs, the phone locked). „Als Administrator“ does not outlast
+     * [ROOT_AWAY_MS] behind another app: the dialogs to choose a file fit in, a phone put aside does not.
+     */
+    fun front(on: Boolean) {
+        away?.cancel()
+        away = null
+        if (on) {
+            val since = awaySince
+            awaySince = 0
+            FilesRoleReceiver.cancel(context)
+            // asleep no clock of the app ran
+            if (since > 0 && SystemClock.elapsedRealtime() - since >= ROOT_AWAY_MS) roleOver()
+        } else {
+            awaySince = SystemClock.elapsedRealtime()
+            clock()
+        }
+    }
+
+    /** Runs while somebody is administrator and the page is not in front, also when the role began only then. */
+    private fun clock() {
+        if (awaySince == 0L || away != null || _session.value?.state?.value?.root != true) return
+        FilesRoleReceiver.set(context, awaySince + ROOT_AWAY_MS)
+        away = scope.launch {
+            delay((awaySince + ROOT_AWAY_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+            away = null
+            roleOver()
+        }
+    }
+
+    /** From the clock of Android as well: it wakes an app that was put to sleep. */
+    fun roleClock(): Job? = if (awaySince > 0 && SystemClock.elapsedRealtime() - awaySince >= ROOT_AWAY_MS) roleOver() else null
+
+    private fun roleOver(): Job? = _session.value?.takeIf { it.state.value.root }?.loseRoot()
+
     /** Everything ends now: transfers, the area on the server, what is in memory. */
     fun end() {
         watch?.cancel()
         watch = null
         val s = _session.value
         _session.value = null
+        access = null
+        away?.cancel()
+        away = null
+        FilesRoleReceiver.cancel(context)
         shared = emptyList()
         pickFor = null
         lastRows = s?.state?.value?.transfers.orEmpty()
@@ -265,5 +334,11 @@ class RemoteFiles @Inject constructor(
                 }
             }
         }
+    }
+
+    companion object {
+        const val ROOT_AWAY_MS = 2 * 60_000L
+        /** Names and sizes, also of a folder with many files; an app that never answers does not hold up the service. */
+        private const val LOOK_MS = 3 * 60_000L
     }
 }

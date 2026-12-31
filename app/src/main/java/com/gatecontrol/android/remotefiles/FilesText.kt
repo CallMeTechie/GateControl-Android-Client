@@ -57,6 +57,7 @@ object FilesText {
         "sudo_tty" -> R.string.files_err_sudo_tty
         "sudo_missing" -> R.string.files_err_sudo_missing
         "root_over" -> R.string.files_err_root_over
+        "root_away" -> R.string.files_err_root_away
         // the phone's own
         "phone_space" -> R.string.files_err_phone_space
         "phone_write" -> R.string.files_err_phone_write
@@ -107,9 +108,9 @@ object FilesText {
 /** [Words] in the language of these resources. */
 fun Resources.text(w: Words): String {
     val locale: Locale = configuration.locales[0] ?: Locale.getDefault()
-    fun args(l: List<Any>): Array<Any> = l.map { if (it is Words) text(it) else it.toString() }.toTypedArray()
+    fun args(l: List<Any>): Array<Any> = l.map { if (it is Words) text(it) else FilesKit.shown(it.toString()) }.toTypedArray()
     return when (w) {
-        is Words.Plain -> w.text
+        is Words.Plain -> FilesKit.shown(w.text)
         is Words.Text -> if (w.args.isEmpty()) getString(w.id) else getString(w.id, *args(w.args))
         is Words.Count -> getQuantityString(w.id, w.n, FilesKit.count(w.n, locale), *args(w.args))
         is Words.Join -> w.parts.joinToString(w.by) { text(it) }

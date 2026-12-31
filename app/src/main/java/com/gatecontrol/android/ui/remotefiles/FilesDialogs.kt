@@ -145,7 +145,7 @@ private fun Names(list: List<FEntry>) {
         list.take(5).forEach { e ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(look(e.kind).icon, contentDescription = null, tint = x.muted, modifier = Modifier.size(18.dp))
-                Text(e.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(FilesKit.shown(e.name), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (e.type == "file") Text(FilesKit.size(e.size, locale()), style = MaterialTheme.typography.bodySmall, color = x.muted)
             }
         }
@@ -341,7 +341,7 @@ private fun ColumnScope.Folder(a: FilesAsk.Folder, onAnswer: (Any?) -> Unit) {
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         GcIconSquare(size = 36.dp, background = x.accentBg) { Icon(GcIcons.Folder, contentDescription = null, tint = x.accentText, modifier = Modifier.size(18.dp)) }
-                        Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(FilesKit.shown(e.name), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     }
                 }
             }

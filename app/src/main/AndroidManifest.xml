@@ -351,6 +351,9 @@
 
         <!-- Uploads and downloads of these files go on while another app is in front (data sync, the permission is there
              for GateDrop already). Started only by the app itself. -->
+        <receiver
+            android:name=".remotefiles.FilesRoleReceiver"
+            android:exported="false" />
         <service
             android:name=".remotefiles.FilesService"
             android:foregroundServiceType="dataSync"

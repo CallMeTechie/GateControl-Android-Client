@@ -77,7 +77,10 @@ class FilesUiTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate + Job())
-    private val session = FilesSession(FilesCore(7, "Debian-Server", null, scope) { Locale.GERMAN }, object : FilesStore { override fun create(name: String) = null }, { null })
+    private val session = FilesSession(FilesCore(7, "Debian-Server", null, scope) { Locale.GERMAN }, object : FilesStore {
+        override fun room() = 0L
+        override fun create(name: String) = null
+    }, { null })
     private val day = 86_400L
     private val now = System.currentTimeMillis() / 1000
     private val entries = listOf(
@@ -355,6 +358,40 @@ class FilesUiTest {
         shoot("teilen-ordner")
         rule.onNodeWithTag("files_share_here").performClick()
         assertEquals(1, sent)
+    }
+
+    private fun away() {
+        folder()
+        show()
+        session.core.set { copy(transfers = listOf(TransferUi(1, TransferUi.Kind.UP, "sicherung.tar", TransferUi.State.FAILED, 40_000_000, 100_000_000, note = session.core.why("root_away", true), root = true))) }
+        rule.onNodeWithTag("files_menu").performClick()
+        rule.onNodeWithText("Übertragungen anzeigen").performClick()
+        rule.onNodeWithText("Die App war länger als 2 Minuten nicht im Vordergrund.", substring = true).assertIsDisplayed()
+        shoot("administrator-uebertragung")
+    }
+
+    private fun awayAsk() {
+        folder()
+        show()
+        ask(FilesAsk.Choice(com.gatecontrol.android.remotefiles.t(com.gatecontrol.android.R.string.files_root_over_title), listOf(com.gatecontrol.android.remotefiles.t(com.gatecontrol.android.R.string.files_err_root_away))))
+        rule.onNodeWithText("Nicht mehr Administrator").assertIsDisplayed()
+        shoot("administrator-beendet")
+    }
+
+    @Test fun `administrator ended in the background light`() = awayAsk()
+
+    @Test
+    fun `administrator ended in the background dark`() {
+        dark = true
+        awayAsk()
+    }
+
+    @Test fun `a transfer that ended with the administrator light`() = away()
+
+    @Test
+    fun `a transfer that ended with the administrator dark`() {
+        dark = true
+        away()
     }
 
     private fun sharing() {

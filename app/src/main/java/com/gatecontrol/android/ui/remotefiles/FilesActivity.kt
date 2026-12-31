@@ -95,9 +95,10 @@ class FilesActivity : ComponentActivity() {
             showDownloads = { runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } },
             leave = ::leave,
         )
+        val language = Locale.getDefault().language
         setContent {
             val theme by settingsRepository.getTheme().collectAsStateWithLifecycle(initialValue = "system")
-            val locale by settingsRepository.getLocale().collectAsStateWithLifecycle(initialValue = Locale.getDefault().language)
+            val locale by settingsRepository.getLocale().collectAsStateWithLifecycle(initialValue = language)
             LaunchedEffect(locale) {
                 val l = Locale.forLanguageTag(locale)
                 files.locale = l
@@ -155,10 +156,12 @@ class FilesActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         visible = true
+        files.front(true)
     }
 
     override fun onStop() {
         visible = false
+        if (!isChangingConfigurations) files.front(false)
         super.onStop()
     }
 

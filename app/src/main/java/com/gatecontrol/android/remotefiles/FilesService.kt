@@ -133,10 +133,7 @@ class FilesService : Service() {
                 },
             )
             .setProgress(1000, if (all > 0) (done * 1000 / all).toInt() else 0, all <= 0)
-            .addAction(
-                0, r.getString(R.string.cancel),
-                PendingIntent.getService(this, 1, Intent(this, FilesService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
-            )
+            .addAction(stopAction(this, r.getString(R.string.cancel)))
             .build()
     }
 
@@ -168,6 +165,12 @@ class FilesService : Service() {
         private const val ACTION_STOP = "com.gatecontrol.android.remotefiles.STOP"
         private const val LOCK_MS = 60_000L
         private const val URIS_PER_START = 200
+
+        /** „Abbrechen“: on the lock screen only after unlocking, whoever holds the phone. */
+        internal fun stopAction(context: Context, label: String): NotificationCompat.Action = NotificationCompat.Action.Builder(
+            0, label,
+            PendingIntent.getService(context, 1, Intent(context, FilesService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+        ).setAuthenticationRequired(true).build()
 
         /** What runs, in words. */
         fun summary(run: List<TransferUi>): List<Words> {

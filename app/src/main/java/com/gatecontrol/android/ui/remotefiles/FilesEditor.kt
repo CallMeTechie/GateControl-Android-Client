@@ -88,7 +88,7 @@ internal fun TextScreen(session: FilesSession, s: FilesState) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             GcIconButton(GcIcons.Back, stringResource(R.string.files_text_back), viewer::leaveText, tint = MaterialTheme.colorScheme.onBackground)
             Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                Text(ui.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(FilesKit.shown(ui.name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val says = when {
                     ui.saving -> stringResource(R.string.files_text_saving)
                     ui.dirty -> stringResource(R.string.files_text_dirty)
@@ -269,7 +269,7 @@ internal fun PictureScreen(session: FilesSession, s: FilesState) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             GcIconButton(GcIcons.Back, stringResource(R.string.files_text_back), viewer::end, tint = MaterialTheme.colorScheme.onBackground)
             Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                Text(p.entry.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(FilesKit.shown(p.entry.name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val size = p.size?.let { FilesKit.count(it.w, loc) + " × " + FilesKit.count(it.h, loc) }
                 Text(listOfNotNull(size, (p.bytes ?: p.entry.size)?.let { FilesKit.size(it, loc) }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = x.muted)
             }

@@ -505,10 +505,15 @@ weder Terminal noch Dateien. Was die Dateien dürfen, legt der Server fest (`doc
   Ordner gewählt sind.
 - **Herunterladen** nach Downloads/GateControl, bis zum Ende als „pending“. Fertig ist ein Download nur, wenn die Antwort
   sauber endet und jedes angekündigte Byte da ist, sonst wird er gelöscht und beginnt neu. Nichts wird von selbst geöffnet.
+  Vorher prüft die App den Platz, 500 MB bleiben immer frei.
 - **Im Hintergrund** hält `FilesService` (Typ *dataSync*) die App wach und zeigt den Fortschritt. Mit der letzten
   Übertragung endet der Bereich, wenn die Seite zu ist. Wischt man die App weg, bricht alles ab.
 - **„Als Administrator“:** Passwort nur im Fenster (FLAG_SECURE, kein Autofill, kein gespeicherter Zustand), einmal
   gesendet, nie wiederholt. Beim Verlassen der Seite endet die Rolle samt ihren Übertragungen.
+  Ebenso nach 2 Minuten hinter einer anderen App oder bei gesperrtem Handy (`RemoteFiles.front`, dazu die Uhr von
+  Android in `FilesRoleReceiver`). Die Seite sagt danach, warum. Übertragungen des Kontos laufen weiter.
+- **Nur für diese Anmeldung:** Abmelden, ungültiger Zugang, anderer Server oder anderes Konto beenden Bereich, Text und
+  Übertragungen sofort, ebenso die Sitzung im Terminal (`RemoteApi.still`). Der `ref` geht nie an einen anderen Server.
 - **Ende:** `ended`, `device_disabled`, `account_disabled` und 401 schließen den Bereich. Nur „Neu öffnen“ holt ein
   neues Ticket. Ungespeicherter Text bleibt dabei erhalten.
 

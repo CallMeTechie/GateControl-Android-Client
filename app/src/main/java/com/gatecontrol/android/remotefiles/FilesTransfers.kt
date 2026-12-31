@@ -250,7 +250,7 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
                 val u = b.first
                 try {
                     send(r, w, u, from, size)
-                    from.checkEnd()
+                    phone("phone_read", close = from::close) { from.checkEnd() }
                     count(finish(r, w, u, from, size))
                     return
                 } catch (e: FilesFault) {
@@ -292,7 +292,7 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
         while (at < size) {
             val began = System.currentTimeMillis()
             try {
-                val n = phone("phone_read") { from.load(at, part) }
+                val n = phone("phone_read", close = from::close) { from.load(at, part) }
                 val base = at
                 val to = core.ticket().put(u.upload, at, w.root, from.buffer, from.offset(at), n) { sent -> r.done = base + sent }
                 // the server says how far it is; anything else would never come to an end
@@ -365,18 +365,7 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
         }
     }
 
-    /** Something with the phone's own files, off the main thread; its faults are not those of the line. */
-    private suspend fun <T> phone(code: String, block: () -> T): T = withContext(Dispatchers.IO) {
-        try {
-            block()
-        } catch (e: FilesFault) {
-            throw e
-        } catch (e: IOException) {
-            throw FilesFault(code)
-        } catch (e: RuntimeException) {
-            throw FilesFault(code) // no permission any more, or the other app failed
-        }
-    }
+    private suspend fun <T> phone(code: String, close: () -> Unit = {}, block: () -> T): T = onPhone(code, STALL_MS, close, block)
 
     /** All of [bytes] at once: a text is small. Broken off: again a few times. */
     suspend fun sendText(w: Where, u: Begun, bytes: ByteArray) {
@@ -438,6 +427,8 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
     }
 
     private suspend fun download(r: Row) {
+        // before anything is asked for: a file that does not fit is not begun
+        r.entry?.takeIf { r.zip == null && it.type == "file" }?.size?.let { if (it > phone("phone_write") { store.room() }) throw FilesFault("phone_space") }
         var tries = 0
         while (true) {
             try {
@@ -501,6 +492,9 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
     }
 
     private suspend fun fetch(r: Row, key: String) {
+        // how much may come when nobody says how much it is
+        val room = phone("phone_write") { store.room() }
+        val limit = minOf(room, DOWN_MAX)
         val file = phone("phone_write") { store.create(r.name) } ?: throw FilesFault("phone_write")
         var ok = false
         try {
@@ -514,7 +508,7 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
             try {
                 r.size = null
                 core.ticket().download(
-                    key, r.w.root, Long.MAX_VALUE,
+                    key, r.w.root, limit,
                     sink = { b, n ->
                         try {
                             out.write(b, 0, n)
@@ -529,6 +523,8 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
                     onGot = { r.done = it },
                 )
                 phone("phone_space") { out.close() }
+            } catch (e: FilesFault) {
+                throw if (e.code == "too_large" && limit == room) FilesFault("phone_space") else e
             } finally {
                 runCatching { out.close() }
             }
@@ -565,8 +561,14 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
     }
 
     /** What was begun as administrator ends with it; nothing of it goes on as the account. */
-    fun endRoot() {
-        rows.filter { it.w.root }.forEach(::stop)
+    fun endRoot(why: String? = null) {
+        rows.filter { it.w.root && it.active }.forEach {
+            stop(it)
+            if (why != null) {
+                it.state = TransferUi.State.FAILED
+                it.why = why
+            }
+        }
         pastes.filter { it.root }.toList().forEach { it.pasting.stop() }
         show()
     }
@@ -580,6 +582,10 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
     companion object {
         private val next = AtomicLong()
         private const val DOWN_TRIES = 3
+        /** So long one part of a file may take to come out of the phone; the server waits no longer either. */
+        private const val STALL_MS = 5 * 60_000L
+        /** What a file or ZIP of unknown size may have at most: no source is endless (`/proc`). */
+        private const val DOWN_MAX = 40L * 1024 * 1024 * 1024
     }
 }
 
@@ -592,7 +598,8 @@ internal class PartReader(private val file: FilesSource, private val size: Long)
         private set
     private var from = 0L
     private var count = 0
-    private var input: InputStream? = null
+    @Volatile private var input: InputStream? = null
+    @Volatile private var closed = false
     private var pos = 0L
 
     fun offset(at: Long): Int = (at - from).toInt()
@@ -603,8 +610,14 @@ internal class PartReader(private val file: FilesSource, private val size: Long)
         if (at >= from && at < from + count) return minOf(want, (from + count - at).toInt())
         if (input == null || pos > at) {
             input?.close()
-            input = file.open()
+            val opened = file.open()
+            input = opened
             pos = 0
+            // given up while the other app was still thinking
+            if (closed) {
+                opened.close()
+                throw IOException("closed")
+            }
         }
         val i = input!!
         while (pos < at) {
@@ -642,6 +655,7 @@ internal class PartReader(private val file: FilesSource, private val size: Long)
     }
 
     override fun close() {
+        closed = true
         runCatching { input?.close() }
         input = null
         buffer = ByteArray(0)
