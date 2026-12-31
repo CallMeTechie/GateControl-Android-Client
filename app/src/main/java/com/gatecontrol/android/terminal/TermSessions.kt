@@ -53,6 +53,8 @@ data class TermUi(
     val phase: TermPhase,
     val cols: Int = 0,
     val rows: Int = 0,
+    /** The ticket is good for the device's files too: the folder in the title row. */
+    val files: Boolean = false,
 )
 
 /**
@@ -113,7 +115,7 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
         selectWindow = window?.takeIf { t.tmux != null }
         cols = 0
         rows = 0
-        _ui.value = TermUi(t.deviceId, t.deviceName.ifBlank { deviceName }, t.tmux, TermPhase.Connecting())
+        _ui.value = TermUi(t.deviceId, t.deviceName.ifBlank { deviceName }, t.tmux, TermPhase.Connecting(), files = t.files != null)
         // the socket opens once the view knows its size (the first `hello` carries it)
     }
 
@@ -268,6 +270,22 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
     fun paste(text: String) {
         val s = session ?: return
         s.emulator?.paste(TermProtocol.pasteText(text)) ?: s.write(TermProtocol.pasteText(text))
+    }
+
+    /** The ref for the files beside this terminal; null: there are none, or the session is over. Never logged. */
+    fun filesRef(): String? = ticket?.takeIf { it.files != null && !stopped }?.ref
+
+    /**
+     * Text into the line that is being typed (the path of a file). Never anything that could send the line off or steer the
+     * terminal, wherever it comes from. false: nobody can type there now.
+     */
+    fun insert(deviceId: Long, text: String): Boolean {
+        val u = _ui.value ?: return false
+        val p = u.phase
+        if (u.deviceId != deviceId || !open || p !is TermPhase.Ready || p.view || session == null) return false
+        if (text.isEmpty() || text.any { Character.isISOControl(it) || it == '\u2028' || it == '\u2029' }) return false
+        paste(text)
+        return true
     }
 
     private fun startPing(ws: WebSocket) {

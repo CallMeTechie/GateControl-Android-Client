@@ -27,6 +27,9 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gatecontrol.android.R
 import com.gatecontrol.android.data.SettingsRepository
+import com.gatecontrol.android.remotefiles.FilesTarget
+import com.gatecontrol.android.remotefiles.RemoteFiles
+import com.gatecontrol.android.ui.remotefiles.FilesActivity
 import com.gatecontrol.android.ui.terminal.TerminalScreen
 import com.gatecontrol.android.ui.terminal.TerminalScreenActions
 import com.gatecontrol.android.ui.theme.GateControlTheme
@@ -51,6 +54,7 @@ class TerminalActivity : ComponentActivity() {
     @Inject lateinit var sessions: TermSessions
     @Inject lateinit var prefs: TermPrefs
     @Inject lateinit var settingsRepository: SettingsRepository
+    @Inject lateinit var files: RemoteFiles
 
     private var view: TerminalView? = null
     private val ctrl = mutableStateOf(Latch.OFF)
@@ -125,6 +129,7 @@ class TerminalActivity : ComponentActivity() {
                             confirmLeave = false
                             sessions.disconnect()
                         },
+                        onFiles = { FilesActivity.open(this@TerminalActivity, files, FilesTarget(current.deviceId, current.deviceName, confirm = false), ofTerminal = true) },
                     ),
                 )
             }

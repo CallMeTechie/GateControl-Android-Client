@@ -37,6 +37,7 @@ class SshDevicesViewModelTest {
     private val api = mockk<RemoteApi>()
     private val sessions = mockk<TermSessions>(relaxed = true)
     private val plugins = mockk<PluginDirectory>()
+    private val files = mockk<com.gatecontrol.android.remotefiles.RemoteFiles>(relaxed = true)
 
     private val device = SshDevice(2, "appserver", null, true, "term", "gc-appserver", "off")
     private val win0 = TmuxWindow("@1", 0, "bash", true, "bash")
@@ -57,7 +58,7 @@ class SshDevicesViewModelTest {
     @AfterEach
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun model() = SshDevicesViewModel(api, sessions, plugins)
+    private fun model() = SshDevicesViewModel(api, sessions, plugins, files)
 
     private fun loaded(vm: SshDevicesViewModel) = (vm.sheet.value!!.tmux as TmuxState.Loaded).list
 
@@ -129,5 +130,33 @@ class SshDevicesViewModelTest {
         advanceUntilIdle()
         verify { sessions.start(ticket, "appserver", 1) }
         assertNull(vm.sheet.value)
+    }
+
+    @Test
+    fun `a device that wants a yes before every session gets it once, files are asked for only where they are offered`() = runTest(dispatcher) {
+        val asks = device.copy(confirm = true, files = com.gatecontrol.android.remotefiles.FilesOffer(control = true, sudo = false))
+        coEvery { api.termTicket(2, null, "off", false, files = true, confirm = true) } returns RemoteResult.Failed("offline", 503)
+        val vm = model()
+        vm.select(asks)
+        advanceUntilIdle()
+        vm.connect(null, false)
+        advanceUntilIdle()
+        assertEquals(ConnectAsk(null, false, null), vm.sheet.value!!.confirm)
+        vm.confirm(false)
+        assertNull(vm.sheet.value!!.confirm)
+        coVerify(exactly = 0) { api.termTicket(any(), any(), any(), any(), any(), any()) }
+        vm.connect(null, false)
+        vm.confirm(true)
+        advanceUntilIdle()
+        assertEquals("offline", vm.sheet.value!!.error)
+
+        // an older server says it only when asked: then the question comes
+        coEvery { api.termTicket(2, null, "off", false, files = false, confirm = false) } returns RemoteResult.Failed("confirm_required", 409)
+        vm.select(device)
+        advanceUntilIdle()
+        vm.connect(null, false)
+        advanceUntilIdle()
+        assertNull(vm.sheet.value!!.error)
+        assertEquals(ConnectAsk(null, false, null), vm.sheet.value!!.confirm)
     }
 }

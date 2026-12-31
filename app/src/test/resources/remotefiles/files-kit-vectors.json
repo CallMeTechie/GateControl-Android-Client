@@ -1,0 +1,1161 @@
+{
+ "size": [
+  [
+   0,
+   "0 B",
+   "0 B"
+  ],
+  [
+   1,
+   "1 B",
+   "1 B"
+  ],
+  [
+   1023,
+   "1.023 B",
+   "1,023 B"
+  ],
+  [
+   1024,
+   "1 KB",
+   "1 KB"
+  ],
+  [
+   1536,
+   "1,5 KB",
+   "1.5 KB"
+  ],
+  [
+   10240,
+   "10 KB",
+   "10 KB"
+  ],
+  [
+   102400,
+   "100 KB",
+   "100 KB"
+  ],
+  [
+   1048576,
+   "1 MB",
+   "1 MB"
+  ],
+  [
+   88064,
+   "86 KB",
+   "86 KB"
+  ],
+  [
+   19293798,
+   "18,4 MB",
+   "18.4 MB"
+  ],
+  [
+   5000000000,
+   "4,7 GB",
+   "4.7 GB"
+  ],
+  [
+   12000000000000,
+   "10,9 TB",
+   "10.9 TB"
+  ]
+ ],
+ "shell": [
+  [
+   "Lw",
+   "YS50eHQ",
+   "L2EudHh0",
+   "'/a.txt'"
+  ],
+  [
+   "Lw",
+   "aXQncw",
+   "L2l0J3M",
+   "'/it'\\''s'"
+  ],
+  [
+   "Lw",
+   "YVxi",
+   "L2FcYg",
+   "'/a'\\\\'b'"
+  ],
+  [
+   "Lw",
+   "endlaSB3w7ZydGVy",
+   "L3p3ZWkgd8O2cnRlcg",
+   "'/zwei w\u00f6rter'"
+  ],
+  [
+   "Lw",
+   "bmV1CnplaWxl",
+   "L25ldQp6ZWlsZQ",
+   "$'/neu\\012zeile'"
+  ],
+  [
+   "Lw",
+   "Zv_-",
+   "L2b__g",
+   "$'/f\\377\\376'"
+  ],
+  [
+   "Lw",
+   "dW7igItzaWNodGJhcg",
+   "L3Vu4oCLc2ljaHRiYXI",
+   "$'/un\\342\\200\\213sichtbar'"
+  ],
+  [
+   "Lw",
+   "cm0gLXJmICQoeCkgYHlg",
+   "L3JtIC1yZiAkKHgpIGB5YA",
+   "'/rm -rf $(x) `y`'"
+  ],
+  [
+   "Lw",
+   "4oCuZ25wLmV4ZQ",
+   "L-KArmducC5leGU",
+   "$'/\\342\\200\\256gnp.exe'"
+  ],
+  [
+   "Lw",
+   "8J-YgCDwn5Go4oCN8J-RqeKAjfCfkac",
+   "L_CfmIAg8J-RqOKAjfCfkanigI3wn5Gn",
+   "$'/\\360\\237\\230\\200 \\360\\237\\221\\250\\342\\200\\215\\360\\237\\221\\251\\342\\200\\215\\360\\237\\221\\247'"
+  ],
+  [
+   "Lw",
+   "4oCoeA",
+   "L-KAqHg",
+   "$'/\\342\\200\\250x'"
+  ],
+  [
+   "Lw",
+   "LXJm",
+   "Ly1yZg",
+   "'/-rf'"
+  ],
+  [
+   "Lw",
+   "Jw",
+   "Lyc",
+   "'/'\\'''"
+  ],
+  [
+   "Lw",
+   "77u_dG9w",
+   "L--7v3RvcA",
+   "$'/\\357\\273\\277top'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "YS50eHQ",
+   "L2hvbWUvZGVtby9hLnR4dA",
+   "'/home/demo/a.txt'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "aXQncw",
+   "L2hvbWUvZGVtby9pdCdz",
+   "'/home/demo/it'\\''s'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "YVxi",
+   "L2hvbWUvZGVtby9hXGI",
+   "'/home/demo/a'\\\\'b'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "endlaSB3w7ZydGVy",
+   "L2hvbWUvZGVtby96d2VpIHfDtnJ0ZXI",
+   "'/home/demo/zwei w\u00f6rter'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "bmV1CnplaWxl",
+   "L2hvbWUvZGVtby9uZXUKemVpbGU",
+   "$'/home/demo/neu\\012zeile'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "Zv_-",
+   "L2hvbWUvZGVtby9m__4",
+   "$'/home/demo/f\\377\\376'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "dW7igItzaWNodGJhcg",
+   "L2hvbWUvZGVtby91buKAi3NpY2h0YmFy",
+   "$'/home/demo/un\\342\\200\\213sichtbar'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "cm0gLXJmICQoeCkgYHlg",
+   "L2hvbWUvZGVtby9ybSAtcmYgJCh4KSBgeWA",
+   "'/home/demo/rm -rf $(x) `y`'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "4oCuZ25wLmV4ZQ",
+   "L2hvbWUvZGVtby_igK5nbnAuZXhl",
+   "$'/home/demo/\\342\\200\\256gnp.exe'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "8J-YgCDwn5Go4oCN8J-RqeKAjfCfkac",
+   "L2hvbWUvZGVtby_wn5iAIPCfkajigI3wn5Gp4oCN8J-Rpw",
+   "$'/home/demo/\\360\\237\\230\\200 \\360\\237\\221\\250\\342\\200\\215\\360\\237\\221\\251\\342\\200\\215\\360\\237\\221\\247'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "4oCoeA",
+   "L2hvbWUvZGVtby_igKh4",
+   "$'/home/demo/\\342\\200\\250x'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "LXJm",
+   "L2hvbWUvZGVtby8tcmY",
+   "'/home/demo/-rf'"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "Jw",
+   "L2hvbWUvZGVtby8n",
+   "'/home/demo/'\\'''"
+  ],
+  [
+   "L2hvbWUvZGVtbw",
+   "77u_dG9w",
+   "L2hvbWUvZGVtby_vu790b3A",
+   "$'/home/demo/\\357\\273\\277top'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "YS50eHQ",
+   "L3RtcC_DtiDDvC9hLnR4dA",
+   "'/tmp/\u00f6 \u00fc/a.txt'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "aXQncw",
+   "L3RtcC_DtiDDvC9pdCdz",
+   "'/tmp/\u00f6 \u00fc/it'\\''s'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "YVxi",
+   "L3RtcC_DtiDDvC9hXGI",
+   "'/tmp/\u00f6 \u00fc/a'\\\\'b'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "endlaSB3w7ZydGVy",
+   "L3RtcC_DtiDDvC96d2VpIHfDtnJ0ZXI",
+   "'/tmp/\u00f6 \u00fc/zwei w\u00f6rter'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "bmV1CnplaWxl",
+   "L3RtcC_DtiDDvC9uZXUKemVpbGU",
+   "$'/tmp/\\303\\266 \\303\\274/neu\\012zeile'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "Zv_-",
+   "L3RtcC_DtiDDvC9m__4",
+   "$'/tmp/\\303\\266 \\303\\274/f\\377\\376'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "dW7igItzaWNodGJhcg",
+   "L3RtcC_DtiDDvC91buKAi3NpY2h0YmFy",
+   "$'/tmp/\\303\\266 \\303\\274/un\\342\\200\\213sichtbar'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "cm0gLXJmICQoeCkgYHlg",
+   "L3RtcC_DtiDDvC9ybSAtcmYgJCh4KSBgeWA",
+   "'/tmp/\u00f6 \u00fc/rm -rf $(x) `y`'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "4oCuZ25wLmV4ZQ",
+   "L3RtcC_DtiDDvC_igK5nbnAuZXhl",
+   "$'/tmp/\\303\\266 \\303\\274/\\342\\200\\256gnp.exe'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "8J-YgCDwn5Go4oCN8J-RqeKAjfCfkac",
+   "L3RtcC_DtiDDvC_wn5iAIPCfkajigI3wn5Gp4oCN8J-Rpw",
+   "$'/tmp/\\303\\266 \\303\\274/\\360\\237\\230\\200 \\360\\237\\221\\250\\342\\200\\215\\360\\237\\221\\251\\342\\200\\215\\360\\237\\221\\247'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "4oCoeA",
+   "L3RtcC_DtiDDvC_igKh4",
+   "$'/tmp/\\303\\266 \\303\\274/\\342\\200\\250x'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "LXJm",
+   "L3RtcC_DtiDDvC8tcmY",
+   "'/tmp/\u00f6 \u00fc/-rf'"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "Jw",
+   "L3RtcC_DtiDDvC8n",
+   "'/tmp/\u00f6 \u00fc/'\\'''"
+  ],
+  [
+   "L3RtcC_DtiDDvA",
+   "77u_dG9w",
+   "L3RtcC_DtiDDvC_vu790b3A",
+   "$'/tmp/\\303\\266 \\303\\274/\\357\\273\\277top'"
+  ]
+ ],
+ "text": [
+  {
+   "raw": "",
+   "latin1": false,
+   "text": "",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "",
+   "latin1": true,
+   "text": "",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "a",
+   "latin1": false,
+   "text": "a",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "a",
+   "latin1": true,
+   "text": "a",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "a\nb\n",
+   "latin1": false,
+   "text": "a\nb\n",
+   "ends": [
+    "\n",
+    "\n"
+   ],
+   "most": "\n",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "a\nb\n",
+   "latin1": true,
+   "text": "a\nb\n",
+   "ends": [
+    "\n",
+    "\n"
+   ],
+   "most": "\n",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "a\r\nb\r\nc",
+   "latin1": false,
+   "text": "a\nb\nc",
+   "ends": [
+    "\r\n",
+    "\r\n"
+   ],
+   "most": "\r\n",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "a\r\nb\r\nc",
+   "latin1": true,
+   "text": "a\nb\nc",
+   "ends": [
+    "\r\n",
+    "\r\n"
+   ],
+   "most": "\r\n",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "a\rb",
+   "latin1": false,
+   "text": "a\nb",
+   "ends": [
+    "\r"
+   ],
+   "most": "\r",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "a\rb",
+   "latin1": true,
+   "text": "a\nb",
+   "ends": [
+    "\r"
+   ],
+   "most": "\r",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "a\r\nb\nc\r\n",
+   "latin1": false,
+   "text": "a\nb\nc\n",
+   "ends": [
+    "\r\n",
+    "\n",
+    "\r\n"
+   ],
+   "most": "\r\n",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "a\r\nb\nc\r\n",
+   "latin1": true,
+   "text": "a\nb\nc\n",
+   "ends": [
+    "\r\n",
+    "\n",
+    "\r\n"
+   ],
+   "most": "\r\n",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "\ufeffx\ny",
+   "latin1": false,
+   "text": "x\ny",
+   "ends": [
+    "\n"
+   ],
+   "most": "\n",
+   "bom": true,
+   "unseen": null
+  },
+  {
+   "raw": "x\u200by\nz",
+   "latin1": false,
+   "text": "x\u200by\nz",
+   "ends": [
+    "\n"
+   ],
+   "most": "\n",
+   "bom": false,
+   "unseen": {
+    "count": 1,
+    "line": 1,
+    "turns": false
+   }
+  },
+  {
+   "raw": "a\n\u202eb",
+   "latin1": false,
+   "text": "a\n\u202eb",
+   "ends": [
+    "\n"
+   ],
+   "most": "\n",
+   "bom": false,
+   "unseen": {
+    "count": 1,
+    "line": 2,
+    "turns": true
+   }
+  },
+  {
+   "raw": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67 ok 1\ufe0f\u20e3 \u00a9\ufe0f \u2764\ufe0f",
+   "latin1": false,
+   "text": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67 ok 1\ufe0f\u20e3 \u00a9\ufe0f \u2764\ufe0f",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "x\u00ady",
+   "latin1": false,
+   "text": "x\u00ady",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": {
+    "count": 1,
+    "line": 1,
+    "turns": false
+   }
+  },
+  {
+   "raw": "x\u00ady",
+   "latin1": true,
+   "text": "x\u00ady",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": null
+  },
+  {
+   "raw": "tab\tok\u0007",
+   "latin1": false,
+   "text": "tab\tok\u0007",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": {
+    "count": 1,
+    "line": 1,
+    "turns": false
+   }
+  },
+  {
+   "raw": "tab\tok\u0007",
+   "latin1": true,
+   "text": "tab\tok\u0007",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": {
+    "count": 1,
+    "line": 1,
+    "turns": false
+   }
+  },
+  {
+   "raw": "\u200dx",
+   "latin1": false,
+   "text": "\u200dx",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": {
+    "count": 1,
+    "line": 1,
+    "turns": false
+   }
+  },
+  {
+   "raw": "a\u2028b",
+   "latin1": false,
+   "text": "a\u2028b",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": {
+    "count": 1,
+    "line": 1,
+    "turns": false
+   }
+  },
+  {
+   "raw": "\u00e4\u0085b",
+   "latin1": false,
+   "text": "\u00e4\u0085b",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": {
+    "count": 1,
+    "line": 1,
+    "turns": false
+   }
+  },
+  {
+   "raw": "\u00e4\u0085b",
+   "latin1": true,
+   "text": "\u00e4\u0085b",
+   "ends": [],
+   "most": "\n",
+   "bom": false,
+   "unseen": null
+  }
+ ],
+ "back": [
+  {
+   "old": "a\r\nb\r\nc",
+   "now": "a\nX\nb\nc",
+   "latin1": false,
+   "hex": "610d0a580d0a620d0a63",
+   "changed": {
+    "from": 1,
+    "before": 0,
+    "now": 1
+   }
+  },
+  {
+   "old": "a\r\nb\r\nc",
+   "now": "a\nX\nb\nc",
+   "latin1": true,
+   "hex": "610d0a580d0a620d0a63",
+   "changed": {
+    "from": 1,
+    "before": 0,
+    "now": 1
+   }
+  },
+  {
+   "old": "a\nb\r\nc\n",
+   "now": "a\nc\n",
+   "latin1": false,
+   "hex": "610a630a",
+   "changed": {
+    "from": 1,
+    "before": 1,
+    "now": 0
+   }
+  },
+  {
+   "old": "a\nb\r\nc\n",
+   "now": "a\nc\n",
+   "latin1": true,
+   "hex": "610a630a",
+   "changed": {
+    "from": 1,
+    "before": 1,
+    "now": 0
+   }
+  },
+  {
+   "old": "a\rb\rc",
+   "now": "a\nb\nc\nd",
+   "latin1": false,
+   "hex": "610d620d630d64",
+   "changed": {
+    "from": 3,
+    "before": 0,
+    "now": 1
+   }
+  },
+  {
+   "old": "a\rb\rc",
+   "now": "a\nb\nc\nd",
+   "latin1": true,
+   "hex": "610d620d630d64",
+   "changed": {
+    "from": 3,
+    "before": 0,
+    "now": 1
+   }
+  },
+  {
+   "old": "\ufeffa\r\n",
+   "now": "b\n",
+   "latin1": false,
+   "hex": "efbbbf620d0a",
+   "changed": {
+    "from": 0,
+    "before": 1,
+    "now": 1
+   }
+  },
+  {
+   "old": "",
+   "now": "x\ny",
+   "latin1": false,
+   "hex": "780a79",
+   "changed": {
+    "from": 0,
+    "before": 1,
+    "now": 2
+   }
+  },
+  {
+   "old": "",
+   "now": "x\ny",
+   "latin1": true,
+   "hex": "780a79",
+   "changed": {
+    "from": 0,
+    "before": 1,
+    "now": 2
+   }
+  },
+  {
+   "old": "a\r\nb\nc",
+   "now": "a\nb\nc",
+   "latin1": false,
+   "hex": "610d0a620a63",
+   "changed": {
+    "from": 3,
+    "before": 0,
+    "now": 0
+   }
+  },
+  {
+   "old": "a\r\nb\nc",
+   "now": "a\nb\nc",
+   "latin1": true,
+   "hex": "610d0a620a63",
+   "changed": {
+    "from": 3,
+    "before": 0,
+    "now": 0
+   }
+  },
+  {
+   "old": "a\nb\nc\r\nd",
+   "now": "a\nQ\nc\nd\ne",
+   "latin1": false,
+   "hex": "610a510a630a640a65",
+   "changed": {
+    "from": 1,
+    "before": 3,
+    "now": 4
+   }
+  },
+  {
+   "old": "a\nb\nc\r\nd",
+   "now": "a\nQ\nc\nd\ne",
+   "latin1": true,
+   "hex": "610a510a630a640a65",
+   "changed": {
+    "from": 1,
+    "before": 3,
+    "now": 4
+   }
+  },
+  {
+   "old": "\u00e4",
+   "now": "\u00e4\u20ac",
+   "latin1": true,
+   "hex": null,
+   "changed": {
+    "from": 0,
+    "before": 1,
+    "now": 1
+   }
+  }
+ ],
+ "fault": [
+  [
+   "a",
+   null
+  ],
+  [
+   "",
+   "empty"
+  ],
+  [
+   " ",
+   "empty"
+  ],
+  [
+   "a/b",
+   "slash"
+  ],
+  [
+   ".",
+   "dots"
+  ],
+  [
+   "..",
+   "dots"
+  ],
+  [
+   "...",
+   null
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   null
+  ],
+  [
+   "\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4\u00e4",
+   "long"
+  ],
+  [
+   "a\u0000b",
+   "slash"
+  ]
+ ],
+ "error": [
+  [
+   "exists",
+   "err_exists"
+  ],
+  [
+   "too_large",
+   "err_too_large"
+  ],
+  [
+   "payload_too_large",
+   "err_payload_too_large"
+  ],
+  [
+   "not_found",
+   "err_not_found"
+  ],
+  [
+   "not_file",
+   "err_not_file"
+  ],
+  [
+   "no_place",
+   "err_no_place"
+  ],
+  [
+   "is_link",
+   "err_is_link"
+  ],
+  [
+   "no_rights",
+   "err_no_rights"
+  ],
+  [
+   "partly",
+   "err_partly"
+  ],
+  [
+   "no_text",
+   "err_no_text"
+  ],
+  [
+   "zip_slow",
+   "err_zip_slow"
+  ],
+  [
+   "zip_large",
+   "err_zip_large"
+  ],
+  [
+   "keeps_owner",
+   "err_keeps_owner"
+  ],
+  [
+   "stale",
+   "err_stale"
+  ],
+  [
+   "into_itself",
+   "err_into_itself"
+  ],
+  [
+   "same_place",
+   "err_same_place"
+  ],
+  [
+   "too_many",
+   "err_too_many"
+  ],
+  [
+   "changed",
+   "err_changed"
+  ],
+  [
+   "denied",
+   "err_denied"
+  ],
+  [
+   "read_only",
+   "err_read_only"
+  ],
+  [
+   "system",
+   "err_system"
+  ],
+  [
+   "in_trash",
+   "err_in_trash"
+  ],
+  [
+   "mounted",
+   "err_mounted"
+  ],
+  [
+   "moved",
+   "err_moved"
+  ],
+  [
+   "idle",
+   "err_idle"
+  ],
+  [
+   "no_trash",
+   "err_no_trash"
+  ],
+  [
+   "no_space",
+   "err_no_space"
+  ],
+  [
+   "busy",
+   "err_busy"
+  ],
+  [
+   "no_sftp",
+   "err_no_sftp"
+  ],
+  [
+   "ended",
+   "err_ended"
+  ],
+  [
+   "timeout",
+   "err_timeout"
+  ],
+  [
+   "closed",
+   "err_closed"
+  ],
+  [
+   "auth_failed",
+   "err_auth_failed"
+  ],
+  [
+   "unreachable",
+   "err_unreachable"
+  ],
+  [
+   "host_key_mismatch",
+   "err_host_key_mismatch"
+  ],
+  [
+   "host_key_unpinned",
+   "err_host_key_unpinned"
+  ],
+  [
+   "invalid",
+   "err_invalid"
+  ],
+  [
+   "offline",
+   "err_offline"
+  ],
+  [
+   "areas",
+   "err_areas"
+  ],
+  [
+   "sudo_off",
+   "err_sudo_off"
+  ],
+  [
+   "sudo_wait",
+   "err_sudo_wait"
+  ],
+  [
+   "second_factor",
+   "err_second_factor"
+  ],
+  [
+   "account_locked",
+   "err_account_locked"
+  ],
+  [
+   "no_sudo",
+   "err_no_sudo"
+  ],
+  [
+   "sudo_limited",
+   "err_sudo_limited"
+  ],
+  [
+   "sudo_tty",
+   "err_sudo_tty"
+  ],
+  [
+   "sudo_missing",
+   "err_sudo_missing"
+  ],
+  [
+   "root_over",
+   "err_root_over"
+  ]
+ ],
+ "next": [
+  [
+   null,
+   0,
+   8388608,
+   1048576
+  ],
+  [
+   null,
+   0,
+   100,
+   100
+  ],
+  [
+   1048576,
+   100,
+   8388608,
+   2097152
+  ],
+  [
+   8388608,
+   100,
+   8388608,
+   8388608
+  ],
+  [
+   1048576,
+   6000,
+   8388608,
+   1048576
+  ],
+  [
+   1048576,
+   21000,
+   8388608,
+   524288
+  ],
+  [
+   200000,
+   null,
+   8388608,
+   131072
+  ],
+  [
+   131072,
+   null,
+   8388608,
+   131072
+  ]
+ ],
+ "backoff": [
+  1000,
+  2000,
+  4000,
+  8000,
+  16000,
+  30000,
+  30000,
+  30000,
+  30000,
+  30000,
+  30000,
+  30000,
+  30000,
+  30000,
+  null
+ ],
+ "pictures": [
+  {
+   "hex": "89504e470d0a1a0a0000000d49484452000186a0000186a0000000000000000000",
+   "type": "image/png",
+   "size": {
+    "w": 100000,
+    "h": 100000
+   }
+  },
+  {
+   "hex": "89504e470d0a1a0a0000000d494844520000000000000005000000000000000000",
+   "type": "image/png",
+   "size": null
+  },
+  {
+   "hex": "ffd8ffe000040102ffffc2000b080bb80fa001010101",
+   "type": "image/jpeg",
+   "size": {
+    "w": 4000,
+    "h": 3000
+   }
+  },
+  {
+   "hex": "4749463839610a00140080000000000000000021f90400000000002c05000000c800070000020101003b",
+   "type": "image/gif",
+   "size": {
+    "w": 205,
+    "h": 20
+   }
+  },
+  {
+   "hex": "4749463839610a00140080000000",
+   "type": "image/gif",
+   "size": null
+  },
+  {
+   "hex": "524946460000000057454250565038580000000000000000090000130000",
+   "type": "image/webp",
+   "size": {
+    "w": 10,
+    "h": 20
+   }
+  },
+  {
+   "hex": "52494646000000005745425056503820000000000000009d012a4001f000",
+   "type": "image/webp",
+   "size": {
+    "w": 320,
+    "h": 240
+   }
+  },
+  {
+   "hex": "5249464600000000574542505650384c000000002f3fc13b00",
+   "type": "image/webp",
+   "size": {
+    "w": 320,
+    "h": 240
+   }
+  },
+  {
+   "hex": "00000010667479706176696630303030000000346d6574610000000000000014697370650000000000000280000001e00000001469737065000000000000001400000384",
+   "type": "image/avif",
+   "size": {
+    "w": 640,
+    "h": 900
+   }
+  },
+  {
+   "hex": "424d000000000000000000000000280000002c010000d8ffffff00000000",
+   "type": "image/bmp",
+   "size": {
+    "w": 300,
+    "h": 40
+   }
+  },
+  {
+   "hex": "0000010001000000000000000000000000001600000028000000200000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "type": "image/x-icon",
+   "size": {
+    "w": 32,
+    "h": 64
+   }
+  },
+  {
+   "hex": "3c73766720786d6c6e733d2278222f3e",
+   "type": null,
+   "size": null
+  },
+  {
+   "hex": "3c68746d6c3e",
+   "type": null,
+   "size": null
+  },
+  {
+   "hex": "",
+   "type": null,
+   "size": null
+  },
+  {
+   "hex": "ffd8ff",
+   "type": "image/jpeg",
+   "size": null
+  }
+ ]
+}

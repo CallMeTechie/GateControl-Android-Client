@@ -321,6 +321,41 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Files of an SSH device („Fernzugriff“): the area lives in RemoteFiles, nothing of it is saved. NOT exported. -->
+        <activity
+            android:name=".ui.remotefiles.FilesActivity"
+            android:exported="false"
+            android:theme="@style/Theme.GateControl"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Share target "Zu Server hochladen" (files of other apps to an SSH device). Exported for the system's share
+             sheet, but disabled until a device takes files (FilesShareActivity.setEnabled). Reads only content:// URIs of
+             other apps (ChatShareRules); sends nothing before the person chose device and folder. -->
+        <activity
+            android:name=".ui.remotefiles.FilesShareActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/files_share_target"
+            android:theme="@style/Theme.GateControl.TileAction">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- Uploads and downloads of these files go on while another app is in front (data sync, the permission is there
+             for GateDrop already). Started only by the app itself. -->
+        <service
+            android:name=".remotefiles.FilesService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
+
         <!-- Medien (stage 4c): the player of the own NAS. Turns, folds and picture-in-picture do not make it anew
              (the player itself lives in MediaPlayerSession); its own task, so the small window comes back alone. -->
         <activity

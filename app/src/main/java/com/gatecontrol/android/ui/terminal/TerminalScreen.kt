@@ -99,6 +99,7 @@ class TerminalScreenActions(
     val onLeave: () -> Unit,
     val onLeaveCancel: () -> Unit,
     val onDisconnect: () -> Unit,
+    val onFiles: () -> Unit = {},
 )
 
 /** The terminal's surface stays dark in both themes (decision 5): programs like htop, mc and tmux expect it. */
@@ -185,6 +186,12 @@ private fun TitleRow(ui: TermUi, settings: TermSettings, actions: TerminalScreen
                 Text(ui.deviceName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(statusLine(ui), style = MaterialTheme.typography.bodySmall, color = if (recording) MaterialTheme.colorScheme.error else extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("term_status"))
+        }
+        // only with a ticket that is good for the files, and while the session lives
+        if (ui.files && phase !is TermPhase.Failed && phase !is TermPhase.Exited) {
+            IconButton(onClick = actions.onFiles, modifier = Modifier.testTag("term_files")) {
+                Icon(GcIcons.Folder, contentDescription = stringResource(R.string.files_button), tint = MaterialTheme.colorScheme.onSurface)
+            }
         }
         Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.testTag("term_menu")) {

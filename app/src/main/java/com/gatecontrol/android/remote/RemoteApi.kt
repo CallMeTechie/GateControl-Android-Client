@@ -3,6 +3,7 @@ package com.gatecontrol.android.remote
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.network.ApiClient
 import com.gatecontrol.android.network.ApiClientProvider
+import com.gatecontrol.android.remotefiles.FilesJson
 import com.gatecontrol.android.terminal.SshDevices
 import com.gatecontrol.android.terminal.TermJson
 import com.gatecontrol.android.terminal.TermTicket
@@ -170,9 +171,22 @@ class RemoteApi @Inject constructor(
     }
 
     /** A ticket of the terminal for this app (`via: 'app'`); `record` follows the device's policy for this person. */
-    suspend fun termTicket(deviceId: Long, tmux: TmuxChoice?, recordingPolicy: String, record: Boolean): RemoteResult<TermTicket> {
+    suspend fun termTicket(
+        deviceId: Long,
+        tmux: TmuxChoice?,
+        recordingPolicy: String,
+        record: Boolean,
+        files: Boolean = false,
+        confirm: Boolean = false,
+    ): RemoteResult<TermTicket> {
         if (deviceId <= 0) return RemoteResult.Failed(CODE_INVALID, 0)
-        return call(post("devices/$deviceId/connect", TermJson.connectBody(tmux, recordingPolicy, record))) { TermJson.ticket(it) }
+        return call(post("devices/$deviceId/connect", TermJson.connectBody(tmux, recordingPolicy, record, files, confirm))) { TermJson.ticket(it) }
+    }
+
+    /** A ticket for the files of an SSH device alone (plugin 1.16) → its ref. [confirm]: the person was asked. */
+    suspend fun filesTicket(deviceId: Long, confirm: Boolean): RemoteResult<String> {
+        if (deviceId <= 0) return RemoteResult.Failed(CODE_INVALID, 0)
+        return call(post("devices/$deviceId/files", JsonObject().apply { if (confirm) addProperty("confirm", true) }), FilesJson::ticket)
     }
 
     /** A single-use token (60 s) of GateControl for [ref] — one for every (re)connection. */
