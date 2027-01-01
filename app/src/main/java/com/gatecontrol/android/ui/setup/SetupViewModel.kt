@@ -1,5 +1,6 @@
 package com.gatecontrol.android.ui.setup
 
+import com.gatecontrol.android.account.UnsentAnswer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gatecontrol.android.R
@@ -521,13 +522,14 @@ class SetupViewModel @Inject constructor(
                 val client = apiClientProvider.getClient(url)
                 client.pingWithToken(token)
                 val check = signInSwitch.check(url, token) ?: throw SignInUnreadable()
-                if (!confirmed(check.unsent)) return@launch
+                val answer = confirmed(check.unsent)
+                if (answer == UnsentAnswer.LATER) return@launch
                 val response = register(url, token)
 
                 // the old token still counts: this device is signed out of Jellyfin first (never blocks the setup)
                 leaving = MediaServerSwitch.changes(previousUrl, setupRepository.getApiToken(), url, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
-                setupRepository.save(url, token, response.peerId, check.samePerson)
+                setupRepository.save(url, token, response.peerId, check.samePerson || answer == UnsentAnswer.KEEP)
                 // Invalidate cached clients so new token is picked up
                 apiClientProvider.invalidate()
 
@@ -606,7 +608,7 @@ class SetupViewModel @Inject constructor(
             try {
                 // Another server: asked before the one-time code is used up.
                 val other = !ServerAddress.same(previousUrl, serverUrl)
-                if (other && !confirmed((signInSwitch.check(serverUrl, null) ?: throw SignInUnreadable()).unsent)) return@launch
+                if (other && confirmed((signInSwitch.check(serverUrl, null) ?: throw SignInUnreadable()).unsent) == UnsentAnswer.LATER) return@launch
                 apiClientProvider.invalidate()
                 val response = apiClientProvider.getClient(serverUrl).enroll(
                     EnrollRequest(
@@ -623,7 +625,8 @@ class SetupViewModel @Inject constructor(
                 }
                 // The same server: only the new token says whether it is the same person.
                 val check = if (other) null else signInSwitch.check(serverUrl, token) ?: throw SignInUnreadable()
-                if (check != null && !confirmed(check.unsent)) return@launch
+                val answer = check?.let { confirmed(it.unsent) }
+                if (answer == UnsentAnswer.LATER) return@launch
                 // the old token still counts: this device is signed out of Jellyfin first (never blocks the setup)
                 leaving = MediaServerSwitch.changes(previousUrl, setupRepository.getApiToken(), serverUrl, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
@@ -643,7 +646,7 @@ class SetupViewModel @Inject constructor(
                     throw IllegalStateException("invalid_config")
                 }
 
-                setupRepository.save(serverUrl, token, peerId, samePerson = check?.samePerson == true)
+                setupRepository.save(serverUrl, token, peerId, samePerson = check?.samePerson == true || answer == UnsentAnswer.KEEP)
                 setupRepository.saveWireGuardConfig(config)
                 hash?.let { setupRepository.saveConfigHash(it) }
                 apiClientProvider.invalidate()
@@ -691,12 +694,12 @@ class SetupViewModel @Inject constructor(
     /** Android does not give the stored sign-in away right now: nobody knows what would be lost, so the setup stops. */
     private class SignInUnreadable : Exception("sign-in unreadable")
 
-    private var unsentAnswer: CompletableDeferred<Boolean>? = null
+    private var unsentAnswer: CompletableDeferred<UnsentAnswer>? = null
 
     /** Nothing waits to be sent, or the person switches all the same; otherwise the setup stops and everything stays. */
-    private suspend fun confirmed(unsent: Unsent): Boolean {
-        if (unsent.isEmpty) return true
-        val answer = CompletableDeferred<Boolean>()
+    private suspend fun confirmed(unsent: Unsent): UnsentAnswer {
+        if (unsent.isEmpty) return UnsentAnswer.SWITCH
+        val answer = CompletableDeferred<UnsentAnswer>()
         unsentAnswer = answer
         _uiState.update { it.copy(unsent = unsent) }
         val go = try {
@@ -704,12 +707,12 @@ class SetupViewModel @Inject constructor(
         } finally {
             _uiState.update { it.copy(unsent = null) }
         }
-        if (!go) _uiState.update { it.copy(isLoading = false, statusMessage = null, signin = it.signin.copy(busy = false)) }
+        if (go == UnsentAnswer.LATER) _uiState.update { it.copy(isLoading = false, statusMessage = null, signin = it.signin.copy(busy = false)) }
         return go
     }
 
-    fun answerUnsent(switch: Boolean) {
-        unsentAnswer?.complete(switch)
+    fun answerUnsent(answer: UnsentAnswer) {
+        unsentAnswer?.complete(answer)
     }
 
     private fun enrollErrorMessage(e: Exception): UiText {

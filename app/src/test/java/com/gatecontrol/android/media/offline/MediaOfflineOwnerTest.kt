@@ -67,9 +67,9 @@ class MediaOfflineOwnerTest {
     private fun start() = MediaOffline(context, hub, mockk(relaxed = true), app.setup, settings, { mockk(relaxed = true) }, { Plain() })
 
     /** The server's answer who is signed in. */
-    private fun says(id: Int, name: String = "Anna Probe") {
+    private fun says(id: Int, name: String = "Anna Probe", installation: String? = null) {
         val p = ProfileJson.parse(JsonParser.parseString("""{"ok":true,"user":{"id":$id,"name":"$name","initials":"AP","color":"green","colorHex":"#22C55E","avatarUrl":null},"palette":[]}""").asJsonObject)!!
-        profile.value = ProfileJson.encode(p, app.setup.signIn().owner)
+        profile.value = ProfileJson.encode(p.copy(installation = installation), app.setup.signIn().owner)
     }
 
     /** A ready download, watched without a connection. */
@@ -251,5 +251,21 @@ class MediaOfflineOwnerTest {
         assertEquals(1, o.unsent())
         o.sync()
         told(0)
+    }
+
+    @Test
+    fun `another number with the same name at the same installation is not certain - nothing deleted, nothing told`() = runBlocking {
+        val x = "a".repeat(64)
+        says(7, installation = x)
+        val o = start()
+        val id = watched(o)
+        app.other()
+        says(8, installation = x)
+        delay(300)
+        assertNotNull(o.store.get(id))
+        o.sync()
+        told(0)
+        says(8, "Ben Muster", x)
+        until { o.items.value.isEmpty() }
     }
 }

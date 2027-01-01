@@ -7,7 +7,7 @@ import java.util.Locale
 /**
  * Who a sign-in belongs to, as far as the server's answers tell. The user number alone does not do: a server set up anew at
  * the same address counts from 1 again. Newer servers name their installation; with an older one the name of the person has
- * to fit too. Only hashes and the installation's random value are kept.
+ * to fit too. Where they do not fit, nobody but the person can say: until then nothing is sent and nothing deleted. Only hashes and the installation's random value are kept.
  */
 object PersonMark {
     private val INSTALLATION = Regex("^[0-9a-f]{64}$")
@@ -26,19 +26,31 @@ object PersonMark {
         ).joinToString(" ")
     }
 
-    /**
-     * Are [a] and [b] ([of]) the same person? Another installation: certainly not. The same one: the number says it, whatever
-     * the name by now. Otherwise number and name have to fit; null — not certain — for the same number with another name, and
-     * when one of them is not known.
-     */
-    fun same(a: String?, b: String?): Boolean? {
-        val x = a?.split(' ')?.takeIf { it.size == 3 && it[0] != NONE } ?: return null
-        val y = b?.split(' ')?.takeIf { it.size == 3 && it[0] != NONE } ?: return null
+    enum class Verdict {
+        SAME,
+        /** Another number: somebody else. */
+        OTHER,
+        /** Another number at the same installation, but the name fits: a backup put back where the old number was taken already. */
+        NEW_NUMBER,
+        /** Number and name fit, the installation is another: set up anew, or an older backup put back on a fresh server. */
+        NEW_INSTALLATION,
+        /** The number fits, the name does not, and no installation says that it is the same one: renamed, or somebody else. */
+        NEW_NAME,
+        /** One of them is not known. */
+        UNKNOWN,
+    }
+
+    /** Are [former] and [now] ([of]) the same person? */
+    fun compare(former: String?, now: String?): Verdict {
+        val x = former?.split(' ')?.takeIf { it.size == 3 && it[0] != NONE } ?: return Verdict.UNKNOWN
+        val y = now?.split(' ')?.takeIf { it.size == 3 && it[0] != NONE } ?: return Verdict.UNKNOWN
+        val named = x[2] != NONE && y[2] != NONE
         return when {
-            x[2] != NONE && y[2] != NONE -> x[2] == y[2] && x[0] == y[0]
-            x[0] != y[0] -> false
-            x[1] != NONE && x[1] == y[1] -> true
-            else -> null
+            x[0] != y[0] -> if (named && x[2] == y[2] && x[1] != NONE && x[1] == y[1]) Verdict.NEW_NUMBER else Verdict.OTHER
+            named && x[2] == y[2] -> Verdict.SAME
+            x[1] == NONE || x[1] != y[1] -> Verdict.NEW_NAME
+            named -> Verdict.NEW_INSTALLATION
+            else -> Verdict.SAME
         }
     }
 }

@@ -30,13 +30,28 @@ import javax.inject.Singleton
 
 enum class UnsentKind { MESSAGES, SHOPPING, NOTES, VAULT, TRANSFERS, INPUTS, DOWNLOADS }
 
+/** Why ([PersonMark.Verdict]): [newName] the name the number has now, null when the name fits and only the installation or the number is another. */
+data class Unclear(val newName: String?)
+
+/** What the person says to what waits ([Unsent]). */
+enum class UnsentAnswer {
+    /** Switch; what waits is lost. */
+    SWITCH,
+
+    /** It is theirs: switch, and it goes on ([Unsent.unclear] only). */
+    KEEP,
+
+    /** No switch: everything stays as it is. */
+    LATER,
+}
+
 /** What a change of the sign-in would lose: how many of each kind have not reached the server yet. */
 data class Unsent(
     val counts: Map<UnsentKind, Int> = emptyMap(),
     /** The server did not say right now whose the token is: later it may well be the same person, and nothing is lost. */
     val personUnknown: Boolean = false,
-    /** The same number, but another name ([PersonMark]): perhaps renamed, perhaps somebody else at a server set up anew. */
-    val personUnclear: Boolean = false,
+    /** Not certain whether it is the same person: they are asked. */
+    val unclear: Unclear? = null,
 ) {
     val isEmpty: Boolean get() = counts.values.none { it > 0 }
 
@@ -109,17 +124,26 @@ class SignInSwitcher(
             if (token == old.header()) return SignInSwitch.Check(true, Unsent())
             val now = personOf(old.serverUrl, token)
             val before = formerPerson(old)
-            val same = if (now is Person.Known && before is Person.Known) now.same(before) else false
-            if (same == true) return SignInSwitch.Check(true, Unsent())
-            return SignInSwitch.Check(false, unsent().copy(personUnclear = same == null, personUnknown = now == Person.NoAnswer || before == Person.NoAnswer))
+            val verdict = if (now is Person.Known && before is Person.Known) now.compare(before) else null
+            if (verdict == PersonMark.Verdict.SAME) return SignInSwitch.Check(true, Unsent())
+            val unclear = when (verdict) {
+                PersonMark.Verdict.NEW_INSTALLATION, PersonMark.Verdict.NEW_NUMBER -> Unclear(null)
+                PersonMark.Verdict.NEW_NAME, PersonMark.Verdict.UNKNOWN -> Unclear((now as Person.Known).name)
+                else -> null
+            }
+            return SignInSwitch.Check(false, unsent().copy(unclear = unclear, personUnknown = now == Person.NoAnswer || before == Person.NoAnswer))
         }
         return SignInSwitch.Check(false, unsent())
     }
 
     private sealed interface Person {
         /** [mark]: [PersonMark.of]; empty when an older version kept only the number. */
-        data class Known(val id: Int, val mark: String) : Person {
-            fun same(former: Known): Boolean? = if (former.mark.isEmpty()) id == former.id else PersonMark.same(former.mark, mark)
+        data class Known(val id: Int, val mark: String, val name: String = "") : Person {
+            fun compare(former: Known): PersonMark.Verdict = when {
+                former.mark.isNotEmpty() -> PersonMark.compare(former.mark, mark)
+                id == former.id -> PersonMark.Verdict.SAME
+                else -> PersonMark.Verdict.OTHER
+            }
         }
 
         /** The server has no answer to that (an older one, a token without a user). */
@@ -143,7 +167,7 @@ class SignInSwitcher(
                 } catch (e: Exception) {
                     null
                 }
-                Person.Known(p.id, PersonMark.of(serverUrl, p.copy(installation = installation)))
+                Person.Known(p.id, PersonMark.of(serverUrl, p.copy(installation = installation)), p.name)
             } ?: Person.Nobody
         }
     } catch (e: CancellationException) {

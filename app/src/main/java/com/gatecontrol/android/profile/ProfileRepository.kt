@@ -164,7 +164,7 @@ class ProfileRepository @Inject constructor(
                     val raw = body.get("profile")?.takeIf { it.isJsonObject }?.asJsonObject
                     val details = raw?.let(ProfileDetailsJson::parse)
                     storeDetails(if (details != null) raw else null)
-                    store(p.copy(installation = p.installation ?: keptInstallation() ?: installation(url)), details)
+                    store(p.copy(installation = p.installation ?: installation(url)), details)
                 }
                 response.code() == 404 -> forget(ProfileSupport.UNSUPPORTED)
                 response.code() == 403 -> forget(ProfileSupport.NO_USER)
@@ -183,13 +183,20 @@ class ProfileRepository @Inject constructor(
     /** As the copy of this very sign-in has it: what is still shown may be the former one's, of another installation. */
     private suspend fun keptInstallation(): String? = ProfileJson.decode(runCatching { settingsRepository.getProfileCache().first() }.getOrNull(), owner())?.installation
 
-    /** Asked until the server says it once for this sign-in: a server set up anew does not know the token any more. */
-    private suspend fun installation(url: String): String? = try {
-        PersonMark.installation(withTimeoutOrNull(TIMEOUT_MS) { apiClientProvider.getClient(url).ping() }?.installation)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        null
+    /** For which sign-in the server has said it in this run of the app: the same person's new token may be one of another installation. */
+    private var namedFor: SignIn? = null
+
+    private suspend fun installation(url: String): String? {
+        val now = setupRepository.signIn()
+        val kept = keptInstallation()
+        if (kept != null && namedFor == now) return kept
+        return try {
+            PersonMark.installation(withTimeoutOrNull(TIMEOUT_MS) { apiClientProvider.getClient(url).ping() }?.installation)?.also { namedFor = now } ?: kept
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            kept
+        }
     }
 
     // Cache first, then the state. Only under [mutex] (refresh, loadCache and the changes): loadCache() reads the cache,

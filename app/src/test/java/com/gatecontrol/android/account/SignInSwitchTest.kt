@@ -210,7 +210,7 @@ class SignInSwitchTest {
         val revision = setup.revision.value
         vm.saveAndRegister()
         withTimeout(5_000) { while (vm.uiState.value.unsent == null) delay(20) }
-        vm.answerUnsent(true)
+        vm.answerUnsent(UnsentAnswer.SWITCH)
         withTimeout(5_000) { while (vm.uiState.value.isLoading) delay(20) }
         assertEquals("$one gc_one", during)
         assertEquals(revision, setup.revision.value)
@@ -226,7 +226,7 @@ class SignInSwitchTest {
         vm.onApiTokenChanged("gc_two")
         vm.saveAndRegister()
         withTimeout(5_000) { while (vm.uiState.value.unsent == null) delay(20) }
-        vm.answerUnsent(true)
+        vm.answerUnsent(UnsentAnswer.SWITCH)
         delay(200)
         setup = SetupRepository(secure)
         assertEquals(one, setup.getServerUrl())
@@ -248,14 +248,14 @@ class SignInSwitchTest {
             listOf(UnsentKind.MESSAGES to 2, UnsentKind.SHOPPING to 1, UnsentKind.NOTES to 1, UnsentKind.TRANSFERS to 1),
             vm.uiState.value.unsent!!.waiting,
         )
-        vm.answerUnsent(false)
+        vm.answerUnsent(UnsentAnswer.LATER)
         withTimeout(5_000) { while (vm.uiState.value.isLoading) delay(20) }
         coVerify(exactly = 0) { client.registerWithToken(any(), any()) }
         app.assertAllThere()
 
         vm.saveAndRegister()
         withTimeout(5_000) { while (vm.uiState.value.unsent == null) delay(20) }
-        vm.answerUnsent(true)
+        vm.answerUnsent(UnsentAnswer.SWITCH)
         withTimeout(5_000) { while (setup.getApiToken() != "gc_two") delay(20) }
         app.cleanup.clean()
         assertEquals(0, app.shopping.unsent())
@@ -591,7 +591,7 @@ class SignInSwitchTest {
         val check = again.switch.check(one, "gc_new")!!
         assertFalse(check.samePerson)
         assertFalse(check.unsent.isEmpty)
-        assertTrue("the person reads why", check.unsent.personUnclear)
+        assertEquals("the person reads why", Unclear("Ben Muster"), check.unsent.unclear)
         // the same one under their new token is still recognised
         coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
         assertTrue(again.switch.check(one, "gc_new")!!.samePerson)
@@ -610,7 +610,14 @@ class SignInSwitchTest {
         coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
         val other = app.switch.check(one, "gc_new")!!
         assertFalse(other.samePerson)
-        assertFalse("certain", other.unsent.personUnclear)
+        assertEquals("perhaps only an older backup on a fresh server", Unclear(null), other.unsent.unclear)
+        assertFalse(other.unsent.isEmpty)
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(8)
+        assertNull("another number is somebody else", app.switch.check(one, "gc_new")!!.unsent.unclear)
+        // at the same installation the same name may have got another number when a backup was put back
+        installed("a".repeat(64))
+        assertEquals(Unclear(null), app.switch.check(one, "gc_new")!!.unsent.unclear)
+        installed("b".repeat(64))
         // the profile may name it itself: no second question
         coEvery { client.getMyProfileWithToken("gc_new") } returns Response.success(person(7, "Anna Muster").body()!!.apply { addProperty("installation", "a".repeat(64)) })
         assertTrue(app.switch.check(one, "gc_new")!!.samePerson)
@@ -631,9 +638,55 @@ class SignInSwitchTest {
         coEvery { client.ping() } returns PingResponse(ok = true, version = "1", timestamp = "t", installation = "b".repeat(64))
         profiles.refresh()
         assertEquals("b".repeat(64), ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
-        // asked once only
+        // a copy of this sign-in that got lost is not filled from what is still shown
+        profile.value = null
+        coEvery { client.ping() } returns PingResponse(ok = true, version = "1", timestamp = "t")
+        profiles.refresh()
+        assertNull(ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
+        coEvery { client.ping() } returns PingResponse(ok = true, version = "1", timestamp = "t", installation = "b".repeat(64))
+        profiles.refresh()
+        // the same person's new token at a server with another installation: the new one counts
+        setup.save(one, "gc_three", 4, samePerson = true)
+        coEvery { client.ping() } returns PingResponse(ok = true, version = "1", timestamp = "t", installation = "c".repeat(64))
+        profiles.refresh()
+        assertEquals("c".repeat(64), ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
+        // kept when it cannot be asked
         coEvery { client.ping() } throws java.io.IOException("offline")
         profiles.refresh()
-        assertEquals("b".repeat(64), ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
+        assertEquals("c".repeat(64), ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
+    }
+
+    private suspend fun unclear(answer: UnsentAnswer): App {
+        val app = App().apply { fill() }
+        profile.value = ProfileJson.encode(ProfileJson.parse(person(7).body()!!)!!.copy(installation = "a".repeat(64)), setup.signIn().owner)
+        installed("b".repeat(64))
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
+        coEvery { client.registerWithToken(any(), any()) } returns com.gatecontrol.android.network.RegisterResponse(ok = true, peerId = 4, peerName = "p", config = null, hash = null)
+        val vm = app.setupScreen()
+        vm.onServerUrlChanged(one)
+        vm.onApiTokenChanged("gc_new")
+        vm.saveAndRegister()
+        withTimeout(5_000) { while (vm.uiState.value.unsent == null) delay(20) }
+        assertEquals("nothing is stored before the answer", "gc_one", setup.getApiToken())
+        vm.answerUnsent(answer)
+        withTimeout(5_000) { while (vm.uiState.value.isLoading) delay(20) }
+        return app
+    }
+
+    @Test
+    fun `an older backup on a fresh server - going on sending keeps everything`() = runBlocking {
+        val app = unclear(UnsentAnswer.KEEP)
+        assertEquals("gc_new", setup.getApiToken())
+        app.assertAllThere()
+    }
+
+    @Test
+    fun `an older backup on a fresh server - not sending clears it, later leaves all as it is`() = runBlocking {
+        unclear(UnsentAnswer.LATER).assertAllThere()
+        assertEquals("gc_one", setup.getApiToken())
+        val app = unclear(UnsentAnswer.SWITCH)
+        app.cleanup.clean()
+        assertEquals("gc_new", setup.getApiToken())
+        assertEquals(0, app.shopping.unsent() + app.notizen.unsent() + app.drops.unsent())
     }
 }

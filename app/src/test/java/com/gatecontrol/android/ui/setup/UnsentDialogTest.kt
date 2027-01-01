@@ -8,7 +8,9 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.gatecontrol.android.account.Unclear
 import com.gatecontrol.android.account.Unsent
+import com.gatecontrol.android.account.UnsentAnswer
 import com.gatecontrol.android.account.UnsentKind
 import com.gatecontrol.android.ui.theme.GateControlTheme
 import org.junit.Assert.assertEquals
@@ -28,10 +30,10 @@ class UnsentDialogTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val answers = mutableListOf<Boolean>()
+    private val answers = mutableListOf<UnsentAnswer>()
 
     private fun show(unsent: Unsent, dark: Boolean) {
-        rule.setContent { GateControlTheme(darkTheme = dark) { UnsentDialog(unsent, { answers += true }, { answers += false }) } }
+        rule.setContent { GateControlTheme(darkTheme = dark) { UnsentDialog(unsent) { answers += it } } }
         rule.waitForIdle()
     }
 
@@ -50,7 +52,7 @@ class UnsentDialogTest {
         rule.onNodeWithText("3 Nachrichten sind noch nicht gesendet. Beim Wechsel gehen sie verloren. Trotzdem wechseln?").assertIsDisplayed()
         shoot("unsent-nachrichten-hell")
         rule.onNodeWithText("Wechseln").performClick()
-        assertEquals(listOf(true), answers)
+        assertEquals(listOf(UnsentAnswer.SWITCH), answers)
     }
 
     @Test
@@ -65,9 +67,9 @@ class UnsentDialogTest {
         rule.onNodeWithText("Der Server sagt gerade nicht, ob das noch dein Konto ist.", substring = true).assertIsDisplayed()
         shoot("unsent-spaeter-hell")
         rule.onNodeWithText("Später noch einmal").performClick()
-        assertEquals(listOf(false), answers)
+        assertEquals(listOf(UnsentAnswer.LATER), answers)
         rule.onNodeWithText("Trotzdem wechseln").performClick()
-        assertEquals(listOf(false, true), answers)
+        assertEquals(listOf(UnsentAnswer.LATER, UnsentAnswer.SWITCH), answers)
     }
 
     @Test
@@ -78,7 +80,7 @@ class UnsentDialogTest {
         rule.onNodeWithText("Beim Wechsel geht das verloren. Trotzdem wechseln?").assertIsDisplayed()
         shoot("unsent-mehrere-dunkel")
         rule.onNodeWithText("Abbrechen").performClick()
-        assertEquals(listOf(false), answers)
+        assertEquals(listOf(UnsentAnswer.LATER), answers)
     }
 
     @Test
@@ -99,12 +101,31 @@ class UnsentDialogTest {
     }
 
     @Test
-    fun `another name under the same number - the person reads why and can leave everything as it is`() {
-        show(Unsent(mapOf(UnsentKind.MESSAGES to 1, UnsentKind.TRANSFERS to 2), personUnclear = true), dark = false)
-        rule.onNodeWithText("Auf dem Server steht bei diesem Konto jetzt ein anderer Name als bisher.", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Trotzdem wechseln").assertIsDisplayed()
-        shoot("unsent-anderer-name-hell")
-        rule.onNodeWithText("Abbrechen").performClick()
-        assertEquals(listOf(false), answers)
+    fun `the server was set up anew - the person says whether it is theirs`() {
+        show(Unsent(mapOf(UnsentKind.MESSAGES to 1), unclear = Unclear(null)), dark = false)
+        rule.onNodeWithText("Gehört das zu dir?").assertIsDisplayed()
+        rule.onNodeWithText("• 1 Nachricht").assertIsDisplayed()
+        rule.onNodeWithText("Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt.").assertIsDisplayed()
+        shoot("unsent-neuer-server-hell")
+        rule.onNodeWithText("Weiter senden").performClick()
+        rule.onNodeWithText("Nicht senden").performClick()
+        rule.onNodeWithText("Später").performClick()
+        assertEquals(listOf(UnsentAnswer.KEEP, UnsentAnswer.SWITCH, UnsentAnswer.LATER), answers)
+    }
+
+    @Test
+    fun `another name under the same number - the person reads which one it is now`() {
+        show(Unsent(mapOf(UnsentKind.MESSAGES to 1, UnsentKind.TRANSFERS to 2), unclear = Unclear("Ben Muster")), dark = true)
+        rule.onNodeWithText("Gespeichert wurde es unter einem anderen Namen. Angemeldet wird jetzt Ben Muster.").assertIsDisplayed()
+        rule.onNodeWithText("„Nicht senden“ löscht es von diesem Handy.").assertIsDisplayed()
+        shoot("unsent-anderer-name-dunkel")
+    }
+
+    @Test
+    fun `only downloads are unclear - kept or deleted`() {
+        show(Unsent(mapOf(UnsentKind.DOWNLOADS to 2), unclear = Unclear(null)), dark = false)
+        rule.onNodeWithText("Behalten").performClick()
+        rule.onNodeWithText("Löschen").performClick()
+        assertEquals(listOf(UnsentAnswer.KEEP, UnsentAnswer.SWITCH), answers)
     }
 }

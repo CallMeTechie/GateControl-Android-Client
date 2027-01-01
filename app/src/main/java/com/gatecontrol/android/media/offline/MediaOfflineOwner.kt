@@ -14,7 +14,7 @@ import com.gatecontrol.android.profile.MyProfile
  * download names the sign-in it was loaded under. Another sign-in's are not loaded on, and what was watched in them is
  * not reported. They are deleted only once it is certain that another person is signed in: the server's user numbers of
  * both ([people]) are known and differ. The same person with a new token gets them back; while nobody can say (no
- * answer yet, a server without people, the same number with another name ([PersonMark]), a sign-in Android cannot read)
+ * answer yet, a server without people, the same number that does not fit otherwise ([PersonMark]), a sign-in Android cannot read)
  * nothing is deleted and nothing reported.
  */
 class MediaOfflineOwner(
@@ -49,11 +49,11 @@ class MediaOfflineOwner(
         for (item in store.items.value) {
             val owner = item.owner
             if (owner == now.owner) continue
-            val same = PersonMark.same(owner?.let(people::get), me)
+            val verdict = PersonMark.compare(owner?.let(people::get), me)
             val settled: () -> Unit = {
                 when {
-                    owner == null || ownAccess(item.sourceId) || same == true -> store.update(item.id) { it.copy(owner = now.owner) }
-                    same == false -> store.remove(item.id)
+                    owner == null || ownAccess(item.sourceId) || verdict == PersonMark.Verdict.SAME -> store.update(item.id) { it.copy(owner = now.owner) }
+                    verdict == PersonMark.Verdict.OTHER -> store.remove(item.id)
                 }
             }
             // a change of the sign-in waits, or came first: then that one decides

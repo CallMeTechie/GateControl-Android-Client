@@ -11,24 +11,30 @@ class PersonMarkTest {
     private val y = "f".repeat(64)
     private fun mark(id: Int, name: String, installation: String? = null) = PersonMark.of("https://one.example", MyProfile(id, name, "", null, null, null, emptyList(), installation))
 
+    private fun check(expected: PersonMark.Verdict, former: String?, now: String?) = assertEquals(expected, PersonMark.compare(former, now))
+
     @Test
     fun `without an installation number and name have to fit`() {
-        assertEquals(true, PersonMark.same(mark(7, "Anna Probe"), mark(7, " anna probe")))
-        assertEquals(false, PersonMark.same(mark(7, "Anna Probe"), mark(8, "Anna Probe")))
-        assertNull(PersonMark.same(mark(7, "Anna Probe"), mark(7, "Ben Muster")))
-        assertNull(PersonMark.same(mark(7, ""), mark(7, "")))
-        assertNull(PersonMark.same(null, mark(7, "Anna Probe")))
-        assertNull(PersonMark.same(mark(7, "Anna Probe"), ""))
+        check(PersonMark.Verdict.SAME, mark(7, "Anna Probe"), mark(7, " anna probe"))
+        check(PersonMark.Verdict.OTHER, mark(7, "Anna Probe"), mark(8, "Anna Probe"))
+        check(PersonMark.Verdict.NEW_NAME, mark(7, "Anna Probe"), mark(7, "Ben Muster"))
+        check(PersonMark.Verdict.NEW_NAME, mark(7, ""), mark(7, ""))
+        check(PersonMark.Verdict.UNKNOWN, null, mark(7, "Anna Probe"))
+        check(PersonMark.Verdict.UNKNOWN, mark(7, "Anna Probe"), "")
     }
 
     @Test
-    fun `the installation decides, where both sides have it`() {
-        assertEquals(true, PersonMark.same(mark(7, "Anna Probe", x), mark(7, "Anna Muster", x)), "renamed")
-        assertEquals(false, PersonMark.same(mark(7, "Anna Probe", x), mark(7, "Anna Probe", y)), "set up anew, the same name")
-        assertEquals(false, PersonMark.same(mark(7, "Anna Probe", x), mark(8, "Anna Probe", x)))
-        // the server learned it in between
-        assertEquals(true, PersonMark.same(mark(7, "Anna Probe"), mark(7, "Anna Probe", y)))
-        assertNull(PersonMark.same(mark(7, "Anna Probe"), mark(7, "Ben Muster", y)))
+    fun `the same installation says it by the number, another one never alone`() {
+        check(PersonMark.Verdict.SAME, mark(7, "Anna Probe", x), mark(7, "Anna Muster", x))
+        check(PersonMark.Verdict.NEW_NUMBER, mark(7, "Anna Probe", x), mark(8, "Anna Probe", x))
+        check(PersonMark.Verdict.OTHER, mark(7, "Anna Probe", x), mark(8, "Ben Muster", x))
+        check(PersonMark.Verdict.OTHER, mark(7, "", x), mark(8, "", x))
+        check(PersonMark.Verdict.NEW_INSTALLATION, mark(7, "Anna Probe", x), mark(7, "Anna Probe", y))
+        check(PersonMark.Verdict.NEW_NAME, mark(7, "Anna Probe", x), mark(7, "Ben Muster", y))
+        check(PersonMark.Verdict.OTHER, mark(7, "Anna Probe", x), mark(8, "Anna Probe", y))
+        // one side does not name it: nothing follows from that
+        check(PersonMark.Verdict.SAME, mark(7, "Anna Probe"), mark(7, "Anna Probe", y))
+        check(PersonMark.Verdict.NEW_NAME, mark(7, "Anna Probe", x), mark(7, "Ben Muster"))
     }
 
     @Test
