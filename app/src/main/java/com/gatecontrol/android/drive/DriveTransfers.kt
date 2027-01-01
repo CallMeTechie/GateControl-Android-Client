@@ -73,6 +73,8 @@ class DriveTransfers @Inject constructor(
         val sent: Long = 0,
         val state: State = State.QUEUED,
         val code: String? = null,
+        /** Drive had a newer state meanwhile: it lies beside that one under this name. */
+        val beside: String? = null,
     )
 
     /**
@@ -99,6 +101,11 @@ class DriveTransfers @Inject constructor(
         val scan: Boolean = false,
         /** Kept in [DriveWritten] under this id: it is nowhere else. */
         val kept: String? = null,
+        /** A change of this file, made from its revision [baseRev] ([DriveWritten.Entry]). */
+        val nodeId: Long? = null,
+        @Volatile var baseRev: Int? = null,
+        /** An answer to the commit never came: look whether it is there before sending it again. */
+        @Volatile var sent: Boolean = false,
         /** Whoever was signed in when it was picked: it goes up under this sign-in or not at all. */
         val signIn: SignIn,
     )
@@ -147,8 +154,14 @@ class DriveTransfers @Inject constructor(
     /** No connection: what is kept here waits and is tried again ([waitForNetwork]). */
     @Volatile private var offlineWait: kotlinx.coroutines.Job? = null
     private var offlineTries = 0
+    /** The first wait; shorter in a test. */
+    @Volatile internal var retryMs = RETRY_MS
+    /** After [park] without a real sign-out. */
+    private var goOn: kotlinx.coroutines.Job? = null
     /** Uploads the server stumbled over, until their next try; inside [mutex]. */
     private val resting = mutableListOf<Job>()
+    /** Revisions this phone made itself: (file, the revision before) → the one after. */
+    private val moved = java.util.concurrent.ConcurrentHashMap<Pair<Long, Int>, Int>()
     /** Scans Drive refused, still here, by upload id. */
     private val refused = java.util.concurrent.ConcurrentHashMap<Long, Job>()
     /** The job under way; inside [mutex]. */
@@ -208,6 +221,7 @@ class DriveTransfers @Inject constructor(
         /** A file that is only here waits for a connection. */
         const val WAIT_NETWORK = "network_wait"
         const val RETRY_MS = 30_000L
+        private const val MAX_BESIDES = 20
         const val RETRY_MAX_MS = 15 * 60_000L
     }
 
@@ -236,7 +250,8 @@ class DriveTransfers @Inject constructor(
     /**
      * A [file] written here (through the Files app, a scan, a share; it is taken over and deleted afterwards): goes up
      * as [name] into [folderId], with a scan's recognised [text]. The same content is skipped; a taken name becomes
-     * [onExists] (`version` | `rename`) without asking.
+     * [onExists] (`version` | `rename`) without asking. [changeOf]: the file it was opened from — a new version only of that
+     * state; over a newer one it never goes, then both stay.
      */
     fun uploadWritten(
         file: File,
@@ -247,23 +262,25 @@ class DriveTransfers @Inject constructor(
         text: String? = null,
         dropEmpty: Boolean = false,
         scan: Boolean = false,
+        changeOf: DNode? = null,
         onDone: (DNode?) -> Unit = {},
     ) {
         tryNow()
         val signIn = setup.signIn()
         scope.launch {
             val now = System.currentTimeMillis()
-            val entry = DriveWritten.Entry(written.newId(), name, mime, folderId, now, onExists, text, dropEmpty, scan, setup.dataOwner().orEmpty())
+            val entry = DriveWritten.Entry(written.newId(), name, mime, folderId, now, onExists, text, dropEmpty, scan, setup.dataOwner().orEmpty(), changeOf?.id, changeOf?.rev)
             mine += entry.id
-            val own = written.take(file, entry)
-            val kept = own ?: file
+            val taken = written.take(file, entry)
+            val kept = taken ?: file
             val sha = runCatching { sha256(kept) }.getOrNull()
             mutex.withLock {
                 val id = ids.incrementAndGet()
                 queue.addLast(
                     Job(
-                        id, null, folderId, file = kept, name = name, mime = mime, mtime = now, sha = sha, kept = entry.id.takeIf { own != null },
+                        id, null, folderId, file = kept, name = name, mime = mime, mtime = now, sha = sha, kept = entry.id.takeIf { taken != null },
                         onExists = onExists, onDone = onDone, text = text, dropEmpty = dropEmpty, propose = scan, scan = scan, signIn = signIn,
+                        nodeId = changeOf?.id, baseRev = changeOf?.let { own(it.id, it.rev) },
                     ),
                 )
                 _uploads.update { it + Upload(id, name, folderId, kept.length()) }
@@ -363,21 +380,26 @@ class DriveTransfers @Inject constructor(
             job.onDone?.invoke(null)
             return
         }
-        var choice = conflictChoice.remove(job.id)
-        // 2. check, unless the person already chose
-        if (choice == null) {
+        // the person's answer, kept for another try; what [Job.onExists] says is looked up anew each time
+        val choice = conflictChoice.remove(job.id)
+        var onTaken = choice
+        // 2. check, unless the person already chose (and it is not there already)
+        if (choice == null || job.sent) {
             when (val check = api.uploadCheck(job.folderId, job.name, sha, file.length())) {
                 is DResult.Ok -> {
                     if (check.value.same) {
-                        check.value.node?.let { n -> job.uri?.let { local.remember(n.id, sha, it) } }
-                        discard(job)
-                        set(job.id) { it.copy(state = State.SAME, sent = it.total) }
-                        job.onDone?.invoke(check.value.node)
-                        return
+                        return same(job, sha, check.value.node)
                     }
-                    if (check.value.exists && job.onExists != null) {
-                        choice = job.onExists
-                    } else if (check.value.exists) {
+                    if (check.value.exists && job.sent) {
+                        // the answer that got lost may have been about a free name next to it
+                        when (val n = besides(job, sha, file.length())) {
+                            is DResult.Ok -> n.value?.let { return same(job, sha, it) }
+                            else -> return again(job, choice, n)
+                        }
+                    }
+                    if (check.value.exists && choice == null && job.onExists != null) {
+                        onTaken = job.onExists
+                    } else if (check.value.exists && choice == null) {
                         mutex.withLock { waiting[job.id] = job }
                         set(job.id) { it.copy(state = State.CONFLICT) }
                         return
@@ -388,9 +410,11 @@ class DriveTransfers @Inject constructor(
             }
         }
         // 3. upload and commit (an empty file: the commit alone)
-        val onConflict = choice ?: DriveLogic.ON_CONFLICT_RENAME
+        // a change of a file: a new version of the state it was made from, otherwise beside the newer one (Drive decides, in one step)
+        val base = job.baseRev
+        val onConflict = if (base != null) DriveLogic.ON_CONFLICT_RENAME else onTaken ?: DriveLogic.ON_CONFLICT_RENAME
         val committed = if (empty) {
-            api.commitEmpty(job.folderId, job.name, job.mime, onConflict)
+            api.commitEmpty(job.folderId, job.name, job.mime, onConflict, base)
         } else {
             val media = api.upload(file, job.mime) { sent -> set(job.id) { it.copy(sent = sent) } }
             if (media !is DResult.Ok) {
@@ -403,21 +427,82 @@ class DriveTransfers @Inject constructor(
             job.uri?.let { previews.uploadOwn(media.value, it, job.mime) }
             // Drive 1.7: when a photo or video was taken (EXIF / the video's own date), for the photo timeline
             val takenAt = if (live.supports(DMe.FEATURE_TAKEN_AT)) dates.of(file, job.mime, job.name) else null
-            api.commit(media.value, job.folderId, job.name, job.mtime, onConflict, job.text, takenAt)
+            api.commit(media.value, job.folderId, job.name, job.mtime, onConflict, job.text, takenAt, baseRev = base)
         }
         when (val r = committed) {
             is DResult.Ok -> {
                 job.uri?.let { local.remember(r.value.first.id, sha, it) }
                 discard(job)
                 offlineTries = 0
-                set(job.id) { it.copy(state = State.DONE, sent = it.total) }
+                val node = r.value.first
+                val beside = node.name.takeIf { base != null && !it.equals(job.name, ignoreCase = true) }
+                if (beside == null) moveOn(job, node)
+                set(job.id) { it.copy(state = State.DONE, sent = it.total, beside = beside) }
                 _changed.tryEmit(job.folderId)
                 if (job.propose && r.value.second) _committed.tryEmit(Committed(r.value.first, job.scan))
                 job.onDone?.invoke(r.value.first)
             }
             is DResult.Failed -> if (outOf(r)) park(job, choice) else if (later(job, r)) waitForNetwork(job, choice, all = false) else if (r.code == DriveJson.DEVICE_LOCKED) pause(job, choice) else fail(job, r.code)
-            else -> unanswered(job, choice)
+            else -> {
+                // it may have arrived: the next try looks first
+                job.sent = true
+                job.kept?.let { id -> written.update(id) { it.copy(sent = true) } }
+                unanswered(job, choice)
+            }
         }
+    }
+
+    /** Exactly this is in Drive already. */
+    private suspend fun same(job: Job, sha: String?, node: DNode?) {
+        node?.let { n -> job.uri?.let { local.remember(n.id, sha, it) } }
+        if (node != null && job.sent && node.name.equals(job.name, ignoreCase = true)) moveOn(job, node)
+        discard(job)
+        set(job.id) { it.copy(state = State.SAME, sent = it.total) }
+        job.onDone?.invoke(node)
+    }
+
+    /** [job]'s content under one of the free names Drive gives ("Brief (2).pdf"); null: not there. */
+    private suspend fun besides(job: Job, sha: String?, size: Long): DResult<DNode?> {
+        for (n in 2..MAX_BESIDES) {
+            when (val r = api.uploadCheck(job.folderId, DriveWritten.numbered(job.name, n), sha, size)) {
+                is DResult.Ok -> if (r.value.same) return DResult.Ok(r.value.node) else if (!r.value.exists) return DResult.Ok(null)
+                is DResult.Failed -> return r
+                DResult.Offline -> return DResult.Offline
+                DResult.NotConfigured -> return DResult.NotConfigured
+            }
+        }
+        return DResult.Ok(null)
+    }
+
+    /** After a refusal or no answer: whatever fits it. */
+    private suspend fun again(job: Job, choice: String?, r: DResult<*>) = when {
+        outOf(r) -> park(job, choice)
+        r is DResult.Failed && later(job, r) -> waitForNetwork(job, choice, all = false)
+        r is DResult.Failed && r.code == DriveJson.DEVICE_LOCKED -> pause(job, choice)
+        r is DResult.Failed -> fail(job, r.code)
+        else -> unanswered(job, choice)
+    }
+
+    /**
+     * [job] is now the state [node] of the file it changed. What was saved here after it and from the same state goes on from
+     * there; what was saved before it does not ([Job.baseRev] no longer fits: it lands beside).
+     */
+    private suspend fun moveOn(job: Job, node: DNode) {
+        val from = job.baseRev ?: return
+        val file = job.nodeId ?: return
+        moved[file to from] = node.rev
+        val later = mutex.withLock {
+            (queue + resting + waiting.values).filter { it.nodeId == file && it.baseRev == from && (it.mtime ?: 0) >= (job.mtime ?: 0) && it !== job }
+                .onEach { it.baseRev = node.rev }
+        }
+        later.forEach { l -> l.kept?.let { id -> written.update(id) { it.copy(baseRev = node.rev) } } }
+    }
+
+    /** The revision a file opened at [rev] goes on from: this phone's own saves meanwhile are no other's. */
+    private fun own(nodeId: Long, rev: Int): Int {
+        var r = rev
+        repeat(MAX_BESIDES) { r = moved[nodeId to r] ?: return r }
+        return r
     }
 
     /**
@@ -442,6 +527,18 @@ class DriveTransfers @Inject constructor(
         set(job.id) { it.copy(state = State.QUEUED, sent = 0, code = null) }
         mutex.withLock { queue.addFirst(job) }
         signedOut = true
+        // Not signed out for good, only not readable for a moment or a single refusal: it goes on by itself.
+        if (setup.isExpired()) return
+        val wait = (retryMs shl offlineTries.coerceAtMost(5)).coerceAtMost(RETRY_MAX_MS)
+        offlineTries++
+        goOn?.cancel()
+        goOn = scope.launch {
+            delay(wait)
+            while (!setup.isConfigured() && !setup.isExpired()) delay(retryMs)
+            if (setup.isExpired()) return@launch
+            signedOut = false
+            pump(rested = true)
+        }
     }
 
     /** Nobody is signed in. Signed out while the request was on its way reads as „no network“. */
@@ -466,7 +563,7 @@ class DriveTransfers @Inject constructor(
         if (choice != null) conflictChoice[job.id] = choice
         set(job.id) { it.copy(state = State.QUEUED, sent = 0, code = WAIT_NETWORK) }
         mutex.withLock { if (all) queue.addFirst(job) else resting += job }
-        val wait = (RETRY_MS shl offlineTries.coerceAtMost(5)).coerceAtMost(RETRY_MAX_MS)
+        val wait = (retryMs shl offlineTries.coerceAtMost(5)).coerceAtMost(RETRY_MAX_MS)
         offlineTries++
         val timer = scope.launch {
             delay(wait)
@@ -502,6 +599,7 @@ class DriveTransfers @Inject constructor(
                     Job(
                         id, null, e.folderId, file = file, name = e.name, mime = e.mime, mtime = e.mtime, sha = runCatching { sha256(file) }.getOrNull(),
                         onExists = e.onExists, text = e.text, dropEmpty = e.dropEmpty, propose = e.scan, scan = e.scan, kept = e.id, signIn = now,
+                        nodeId = e.nodeId, baseRev = e.baseRev, sent = e.sent,
                     ),
                 )
                 _uploads.update { it + Upload(id, e.name, e.folderId, file.length()) }

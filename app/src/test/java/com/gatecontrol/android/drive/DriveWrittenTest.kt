@@ -194,6 +194,147 @@ class DriveWrittenTest {
         assertEquals("what only waits for a connection has no end date", listOf("a"), w.all().map { it.id })
     }
 
+    /** A little Drive: names with their revision and content, what the server does with `baseRev` and `onConflict`. */
+    private inner class Server {
+        val files = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, String>>()
+        @Volatile var online = true
+        @Volatile var loseAnswer = false
+        private val media = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+        private fun node(name: String) = DNode(1, "mine:2", 5, name, false, 1, null, "m", files[name]!!.first, null, null, null)
+        private fun sha(s: String) = java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
+        init {
+            coEvery { api.uploadCheck(any(), any(), any(), any()) } answers {
+                val there = files[secondArg<String>()]
+                if (!online) DResult.Offline
+                else DResult.Ok(DUploadCheck(there != null, there != null && sha(there.second) == thirdArg<String>(), there?.let { node(secondArg()) }))
+            }
+            coEvery { api.upload(any<File>(), any(), any()) } answers {
+                if (!online) DResult.Offline else DResult.Ok("m${media.size}".also { media[it] = firstArg<File>().readText() })
+            }
+            coEvery { api.commit(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+                var name = thirdArg<String>()
+                val there = files[name]
+                val version = there != null && (arg<Int?>(9) == there.first || arg<String>(4) == "version")
+                if (there != null && !version) name = (2..9).map { DriveWritten.numbered(thirdArg(), it) }.first { !files.containsKey(it) }
+                files[name] = ((files[name]?.first ?: 0) + 1) to media[firstArg<String>()]!!
+                if (loseAnswer) DResult.Offline.also { loseAnswer = false } else DResult.Ok(node(name) to !version)
+            }
+        }
+
+        fun put(id: String, text: String) { media[id] = text }
+        fun opened() = node("Brief.txt")
+        fun contents() = files.mapValues { it.value.second }.toSortedMap().toMap()
+    }
+
+    private fun DriveTransfers.change(of: DNode, text: String) =
+        uploadWritten(File.createTempFile("save", ".txt", context.cacheDir).apply { writeText(text) }, "Brief.txt", "text/plain", 5, DriveLogic.ON_CONFLICT_VERSION, changeOf = of)
+
+    private suspend fun DriveTransfers.ended(n: Int) = withTimeout(5_000) {
+        while (uploads.value.count { it.state == DriveTransfers.State.DONE || it.state == DriveTransfers.State.SAME } < n) delay(20)
+    }
+
+    @Test
+    fun `changed without a connection and on the computer meanwhile - both stay, the newer one keeps the name`() = runBlocking {
+        val server = Server().apply { files["Brief.txt"] = 3 to "alt" }
+        val t = transfers()
+        val opened = server.opened()
+        server.online = false
+        t.change(opened, "vom Handy")
+        t.until { it.code == "network_wait" }
+        server.files["Brief.txt"] = 4 to "vom PC"
+        server.online = true
+        // also after a new start of the app
+        val again = transfers()
+        again.ended(1)
+        assertEquals(mapOf("Brief.txt" to "vom PC", "Brief (2).txt" to "vom Handy"), server.contents())
+        assertEquals("Brief (2).txt", again.uploads.value.single().beside)
+    }
+
+    @Test
+    fun `the first save rests, the second goes through - the first does not come on top of it`() = runBlocking {
+        val server = Server().apply { files["Brief.txt"] = 3 to "alt" }
+        val t = transfers()
+        val opened = server.opened()
+        coEvery { api.upload(any<File>(), any(), any()) } returnsMany listOf(DResult.Failed("http_500", 500))
+        t.change(opened, "eins")
+        t.until { it.code == "network_wait" }
+        val first = written().single()
+        // from now on Drive answers again; the first is still resting
+        val fresh = Server().apply { files["Brief.txt"] = 3 to "alt" }
+        coEvery { api.upload(match<File> { it == first }, any(), any()) } returns DResult.Failed("http_500", 500)
+        t.change(opened, "zwei")
+        withTimeout(5_000) { while (fresh.contents()["Brief.txt"] != "zwei") delay(20) }
+        coEvery { api.upload(match<File> { it == first }, any(), any()) } returns DResult.Ok("m0")
+        fresh.put("m0", "eins")
+        transfers().ended(1)
+        assertEquals(mapOf("Brief.txt" to "zwei", "Brief (2).txt" to "eins"), fresh.contents())
+    }
+
+    @Test
+    fun `saved twice in a row - the second is a version of the first, nothing beside`() = runBlocking {
+        val server = Server().apply { files["Brief.txt"] = 3 to "alt" }
+        val t = transfers()
+        val opened = server.opened()
+        server.online = false
+        t.change(opened, "eins")
+        t.until { it.code == "network_wait" }
+        t.change(opened, "zwei")
+        withTimeout(5_000) { while (written().size < 2) delay(20) }
+        delay(100)
+        server.online = true
+        t.change(opened, "drei")
+        t.ended(3)
+        // one opened before the others were up
+        t.change(opened, "vier")
+        t.ended(4)
+        assertEquals(mapOf("Brief.txt" to "vier"), server.contents())
+        assertTrue(t.uploads.value.all { it.beside == null })
+    }
+
+    @Test
+    fun `the answer after storing is lost - no second copy, not even under the free name`() = runBlocking {
+        val server = Server()
+        server.files["Scan.pdf"] = 1 to "ein anderer"
+        server.loseAnswer = true
+        val t = transfers()
+        t.scan()
+        t.until { it.code == "network_wait" }
+        assertEquals("Probe", server.files["Scan (2).pdf"]?.second)
+        val again = transfers()
+        again.ended(1)
+        assertEquals(setOf("Scan.pdf", "Scan (2).pdf"), server.files.keys.toSet())
+
+        // the same for a change: it is there, once
+        server.files["Brief.txt"] = 3 to "alt"
+        server.loseAnswer = true
+        again.change(server.opened(), "neu")
+        again.until { it.code == "network_wait" }
+        val last = transfers()
+        last.ended(1)
+        assertEquals(4 to "neu", server.files["Brief.txt"])
+        assertEquals(null, server.files["Brief (2).txt"])
+    }
+
+    @Test
+    fun `the sign-in cannot be read for a moment - the queue goes on by itself`() = runBlocking {
+        val token = stored["api_token"]!!
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } answers { stored.remove("api_token"); DResult.NotConfigured }
+        val t = transfers()
+        t.retryMs = 50
+        t.scan()
+        withTimeout(5_000) { while (setup.isConfigured()) delay(20) }
+        delay(300)
+        assertEquals(DriveTransfers.State.QUEUED, t.uploads.value.single().state)
+        there()
+        // readable again: no change of the sign-in, nobody uploads anything
+        stored["api_token"] = token
+        t.until { it.state == DriveTransfers.State.SAME }
+    }
+
+    private fun written() = dir.listFiles().orEmpty().filter { it.extension == "bin" }
+
     @Test
     fun `half written entries are not taken for a file`() {
         val w = DriveWritten(dir)

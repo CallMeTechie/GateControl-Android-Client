@@ -98,8 +98,8 @@ class VaultUnknownSignInTest {
     fun `the sign-in cannot be read in the middle of loading - whichever look fails, nothing that waits is lost`() = runBlocking {
         for (known in listOf(true, false)) for (n in 0..6) for (long in 1..3) {
             fill()
-            last.owner = owner.takeIf { known }
             val repo = start()
+            last.owner = owner.takeIf { known }
             look = 0
             failing = n until n + long
             repo.ensureLoaded()

@@ -49,7 +49,7 @@ object DataModule {
             @Synchronized get() = known
             @Synchronized set(value) {
                 known = value
-                prefs.edit().putString("last", value).apply()
+                prefs.edit().putString("last", value).commit()
             }
     }
 

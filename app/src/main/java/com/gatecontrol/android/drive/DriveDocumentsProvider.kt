@@ -297,7 +297,7 @@ class DriveDocumentsProvider : DocumentsProvider() {
                 val temp = tempFile()
                 if (bits and ParcelFileDescriptor.MODE_TRUNCATE == 0) blocking(signal) { transfers.fetch(node) }.copyTo(temp, overwrite = true)
                 writable(temp, bits) {
-                    transfers.uploadWritten(it, node.name, mimeOfNode(node), parent, DriveLogic.ON_CONFLICT_VERSION) {
+                    transfers.uploadWritten(it, node.name, mimeOfNode(node), parent, DriveLogic.ON_CONFLICT_VERSION, changeOf = node) {
                         nodes.remove(node.id)
                         docs.remove(documentId)
                         stale(DriveDocs.node(parent))

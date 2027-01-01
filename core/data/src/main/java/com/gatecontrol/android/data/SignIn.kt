@@ -101,14 +101,7 @@ fun SignIn.asContext(): CoroutineContext = SignIn.Bound(this)
  * the last one known: what is stored then lands with the data it belongs to.
  */
 fun SetupRepository.signIn(): SignIn = SignIn.consistent {
-    readSignIn()?.also(::rememberOwner) ?: SignIn(getServerUrl(), getApiToken(), lastOwner()?.owner)
-}
-
-private fun SetupRepository.rememberOwner(now: SignIn) {
-    val last = lastOwner() ?: return
-    if (!now.complete || last.owner == now.owner) return
-    // looked at again where nothing changes it meanwhile
-    synchronized(SignIn.lock) { readSignIn()?.takeIf { it.complete }?.let { last.owner = it.owner } }
+    readSignIn() ?: SignIn(getServerUrl(), getApiToken(), lastOwner()?.owner)
 }
 
 /**

@@ -76,6 +76,7 @@
     <string name="drive_settings_cache_cleared">Cache cleared.</string>
     <string name="drive_settings_wifi">Upload on Wi-Fi only</string>
     <string name="drive_settings_wifi_desc">Applies to all uploads, not just the photo backup</string>
+    <string name="drive_upload_beside">Drive had a newer state by now. Yours is next to it as “%1$s”.</string>
     <string name="drive_upload_network_wait">Waiting for a connection</string>
     <string name="drive_upload_wifi_wait">Waiting for Wi-Fi</string>
     <string name="drive_settings_notify">Notifications</string>

@@ -472,7 +472,8 @@ internal fun DriveFab(
     jobs: List<DriveOps.Job> = emptyList(),
 ) {
     val uploading = uploads.any { it.state == DriveTransfers.State.QUEUED || it.state == DriveTransfers.State.RUNNING || it.state == DriveTransfers.State.CONFLICT }
-    val failed = uploads.any { it.state == DriveTransfers.State.FAILED }
+    // a failed one stays until it was seen, one that landed beside a newer state too
+    val failed = uploads.any { it.state == DriveTransfers.State.FAILED || it.beside != null }
     LaunchedEffect(uploading, failed, uploads.size) {
         if (!uploading && !failed && uploads.isNotEmpty()) {
             delay(1_200)
@@ -580,7 +581,7 @@ internal fun UploadsSheet(
                         }
                     DriveTransfers.State.RUNNING -> if (u.total > 0) "${DriveLogic.size(u.sent)} / ${DriveLogic.size(u.total)}" else DriveLogic.size(u.sent)
                     DriveTransfers.State.CONFLICT -> stringResource(R.string.drive_upload_conflict)
-                    DriveTransfers.State.DONE -> stringResource(R.string.drive_upload_done)
+                    DriveTransfers.State.DONE -> u.beside?.let { stringResource(R.string.drive_upload_beside, it) } ?: stringResource(R.string.drive_upload_done)
                     DriveTransfers.State.SAME -> stringResource(R.string.drive_upload_same)
                     DriveTransfers.State.SKIPPED -> stringResource(R.string.drive_upload_skipped)
                     // the virus scan rejected it (`422 infected`): "<Name> abgelehnt – Schadsoftware gefunden."

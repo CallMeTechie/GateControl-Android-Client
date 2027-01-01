@@ -25,6 +25,11 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
         val scan: Boolean,
         /** Key of the sign-in it was written under. */
         val owner: String,
+        /** A change of a file of Drive: its node and the revision it was opened at ([DriveTransfers]: never over a newer one). */
+        val nodeId: Long? = null,
+        val baseRev: Int? = null,
+        /** The last request went out and its answer never came: it may be in Drive already. */
+        val sent: Boolean = false,
     )
 
     fun newId(): String = UUID.randomUUID().toString()
@@ -42,6 +47,16 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
             from.copyTo(to, overwrite = true)
             from.delete()
         }
+        write(e)
+        to
+    }.onFailure { Timber.w("Drive: a written file could not be kept (%s)", it.javaClass.simpleName) }.getOrNull()
+
+    /** What is known of a file that is here changes ([f]). */
+    fun update(id: String, f: (Entry) -> Entry) {
+        runCatching { read(json(id))?.let { write(f(it)) } }.onFailure { Timber.w("Drive: a written file's note was not changed (%s)", it.javaClass.simpleName) }
+    }
+
+    private fun write(e: Entry) {
         val o = JsonObject().apply {
             addProperty("name", e.name)
             addProperty("mime", e.mime)
@@ -52,12 +67,14 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
             addProperty("dropEmpty", e.dropEmpty)
             addProperty("scan", e.scan)
             addProperty("owner", e.owner)
+            addProperty("node", e.nodeId)
+            addProperty("baseRev", e.baseRev)
+            addProperty("sent", e.sent)
         }
         val tmp = File(dir, "${e.id}.tmp")
         tmp.writeText(o.toString())
         check(tmp.renameTo(json(e.id)))
-        to
-    }.onFailure { Timber.w("Drive: a written file could not be kept (%s)", it.javaClass.simpleName) }.getOrNull()
+    }
 
     /** Drive does not take it: from now on its days are counted. */
     fun refused(id: String) {
@@ -77,21 +94,29 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
         file(id).delete()
     }
 
-    /** What is still here, oldest first. */
-    fun all(): List<Entry> = dir.listFiles { f -> f.extension == "json" }.orEmpty().sortedBy { it.lastModified() }.mapNotNull { f ->
-        val id = f.nameWithoutExtension
-        if (!file(id).isFile) return@mapNotNull null.also { f.delete() }
-        runCatching {
-            val o = JsonParser.parseString(f.readText()).asJsonObject
-            fun s(k: String) = o.get(k)?.takeIf { it.isJsonPrimitive }?.asString
-            Entry(
-                id, s("name")!!, s("mime"), o.get("folder").asLong, o.get("mtime").asLong, s("onExists")!!, s("text"),
-                o.get("dropEmpty").asBoolean, o.get("scan").asBoolean, s("owner")!!,
-            )
-        }.getOrNull()
-    }
+    /** What is still here, in the order it was written. */
+    fun all(): List<Entry> = dir.listFiles { f -> f.extension == "json" }.orEmpty().mapNotNull { f ->
+        if (!file(f.nameWithoutExtension).isFile) return@mapNotNull null.also { f.delete() }
+        read(f)
+    }.sortedBy { it.mtime }
+
+    private fun read(f: File): Entry? = runCatching {
+        val o = JsonParser.parseString(f.readText()).asJsonObject
+        fun e(k: String) = o.get(k)?.takeIf { it.isJsonPrimitive }
+        Entry(
+            f.nameWithoutExtension, e("name")!!.asString, e("mime")?.asString, o.get("folder").asLong, o.get("mtime").asLong, e("onExists")!!.asString,
+            e("text")?.asString, o.get("dropEmpty").asBoolean, o.get("scan").asBoolean, e("owner")!!.asString,
+            nodeId = e("node")?.asLong, baseRev = e("baseRev")?.asInt, sent = e("sent")?.asBoolean == true,
+        )
+    }.getOrNull()
 
     companion object {
+        /** [name] as Drive numbers it when it is taken. */
+        fun numbered(name: String, n: Int): String {
+            val dot = name.lastIndexOf('.')
+            return if (dot > 0 && name.length - dot <= 16) "${name.take(dot)} ($n)${name.drop(dot)}" else "$name ($n)"
+        }
+
         const val REFUSED_DAYS = 30L
         const val MAX_BYTES = 500L * 1024 * 1024
         private const val DAY_MS = 24 * 3600_000L

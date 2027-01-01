@@ -38,6 +38,12 @@ class SetupRepository(
             override fun keyOf(raw: String): String? = keptPair()?.takeIf { it.first == raw }?.second
             override fun unreadable(): Boolean = storage.contains(KEY_KEPT) && keptPair() == null
         }
+        rememberOwner()
+    }
+
+    /** Here, in [save] and after [restoreServerUrl] only: a look at the sign-in takes no lock and writes nothing. */
+    private fun rememberOwner() {
+        readSignIn()?.takeIf { it.complete }?.let { if (last.owner != it.owner) last.owner = it.owner }
     }
 
     private fun keptPair(): Pair<String, String>? = storage.getString(KEY_KEPT, "").split(' ').takeIf { it.size == 2 }?.let { it[0] to it[1] }
@@ -119,6 +125,7 @@ class SetupRepository(
         if (serverUrl.isBlank() || hasStoredServerUrl()) return false
         synchronized(SignIn.lock) {
             SignIn.changing { storage.commitBatch(KEY_SERVER_URL to serverUrl) }
+            rememberOwner()
             _revision.value += 1
         }
         return true
