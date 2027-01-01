@@ -132,6 +132,13 @@ class GateControlApp : Application() {
             Timber.e(e, "Failed to start the widget state")
         }
 
+        // Signed in anew: nothing of the former sign-in stays (emergency card, chats, places …), its waiting reports go.
+        try {
+            EntryPointAccessors.fromApplication(this, com.gatecontrol.android.account.FormerSignInCleanupEntryPoint::class.java).formerSignInCleanup().start()
+        } catch (e: Throwable) {
+            Timber.w(e, "Former sign-in: clean-up not started")
+        }
+
         // Familie plugin: geofences back, plugin list and membership fresh, waiting changes sent.
         try {
             EntryPointAccessors.fromApplication(this, TileEntryPoint::class.java).familieStartup().onAppStart()

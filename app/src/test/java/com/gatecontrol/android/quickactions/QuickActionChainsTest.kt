@@ -107,7 +107,7 @@ class QuickActionChainsTest {
         coEvery { updateQuickActionPins(any()) } coAnswers { stored.value = firstArg<(String?) -> String>()(stored.value) }
         coEvery { updateStartWidgets(any()) } returns Unit
     }
-    private val setup = mockk<SetupRepository> { every { getServerUrl() } returns "https://gc.example.com" }
+    private val setup = mockk<SetupRepository> { every { getServerUrl() } returns "https://gc.example.com"; every { getApiToken() } returns "token" }
     private val api = mockk<ApiClient> {
         coEvery { getQuickActions(any()) } returns Response.success(QuickActionsResponse(ok = true, actions = emptyList()))
     }

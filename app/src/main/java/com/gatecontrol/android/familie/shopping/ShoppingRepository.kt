@@ -8,6 +8,8 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.gatecontrol.android.data.KeepsSignInData
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieApi
 import com.gatecontrol.android.familie.FamilieResult
 import com.gatecontrol.android.familie.FamilieStorage
@@ -46,9 +48,9 @@ import javax.inject.Singleton
 class ShoppingRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val api: FamilieApi,
-    storage: FamilieStorage,
+    private val storage: FamilieStorage,
     tunnelManager: TunnelManager,
-) {
+) : KeepsSignInData {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
 
     private val store = ShoppingStore(
@@ -98,6 +100,10 @@ class ShoppingRepository @Inject constructor(
     /** The stored state, loaded if needed (background work, e.g. a geofence notification). */
     suspend fun current(): ShoppingData = store.current()
 
+    override suspend fun dropFormer() {
+        store.current()
+    }
+
     fun syncAsync() = store.syncAsync()
 
     /** App start: send what is still waiting. */
@@ -110,11 +116,11 @@ class ShoppingRepository @Inject constructor(
      * B3 "<Name> bitten": the list must be on the server first; afterwards the
      * lists are fetched again so the assignee shows.
      */
-    suspend fun assign(listId: String, userId: Int?, notify: String, dueAt: String? = null): FamilieResult<FamilieApi.DeliveryResult> {
+    suspend fun assign(listId: String, userId: Int?, notify: String, dueAt: String? = null): FamilieResult<FamilieApi.DeliveryResult> = storage.setupRepository.withSignIn(changed = { FamilieResult.Offline }) {
         sync()
         val r = api.shoppingAssign(listId, userId, dueAt, notify)
         if (r is FamilieResult.Ok) sync()
-        return r
+        r
     }
 
     companion object {

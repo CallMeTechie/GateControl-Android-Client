@@ -4,6 +4,12 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import com.gatecontrol.android.data.KeepsSignInData
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.launchSignedIn
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieApi
 import com.gatecontrol.android.familie.FamiliePlace
 import com.gatecontrol.android.familie.FamilieRepository
@@ -70,7 +76,7 @@ class GeofenceRegistrar @Inject constructor(
     private val api: FamilieApi,
     private val repository: FamilieRepository,
     private val storage: FamilieStorage,
-) {
+) : KeepsSignInData {
     /**
      * [rules]: the rule places (Familie 1.5) this phone watches, next to the reminders. [registered]: the request ids
      * added last (null: an older version of the app, which did not keep them); [sides]: the side of each fence
@@ -153,7 +159,7 @@ class GeofenceRegistrar @Inject constructor(
     fun storedFence(placeId: Int): StoredFence? = stored().firstOrNull { it.placeId == placeId }
 
     /** `GET places` and register what this phone has to watch. */
-    suspend fun syncFromServer(): FamilieResult<List<FamiliePlace>> {
+    suspend fun syncFromServer(): FamilieResult<List<FamiliePlace>> = storage.setupRepository.withSignIn(changed = { FamilieResult.Offline }) {
         val me = repository.cachedProfile() ?: repository.profileOrCached()
         val result = api.places()
         if (result is FamilieResult.Ok) _home.value = placesHome(result.value)
@@ -162,11 +168,20 @@ class GeofenceRegistrar @Inject constructor(
         } else if (result is FamilieResult.Failed && (result.code == "module_off" || result.code == "not_member" || result.http == 404)) {
             apply(emptyList())
         }
-        return result
+        result
+    }
+
+    /** The places of another sign-in are no longer watched, their names and positions leave the phone. */
+    override suspend fun dropFormer() = mutex.withLock {
+        val former = storage.read<Stored>(FILE, object : TypeToken<Stored>() {}.type) ?: return@withLock
+        if (former.owner == storage.ownerKey()) return@withLock
+        _home.value = null
+        runCatching { LocationServices.getGeofencingClient(context).removeGeofences(pendingIntent(context)) }
+        storage.delete(FILE)
     }
 
     fun syncAsync() {
-        scope.launch { syncFromServer() }
+        scope.launchSignedIn(storage.setupRepository) { syncFromServer() }
     }
 
     /** After boot / app start: the fences of the last sync again (Android drops them on reboot). */
@@ -205,7 +220,8 @@ class GeofenceRegistrar @Inject constructor(
         registered: List<String>? = readStored()?.registered,
         sides: Map<String, FenceSide>? = readStored()?.sides,
     ) {
-        storage.write(FILE, Stored(storage.ownerKey(), fences, rules, registered, sides))
+        val signIn = SignIn.bound() ?: storage.setupRepository.signIn()
+        storage.setupRepository.keep(signIn) { storage.write(FILE, Stored(signIn.owner, fences, rules, registered, sides)) }
     }
 
     /** Removes every fence, reminders and rule places (plugin gone, not a member, module off). */

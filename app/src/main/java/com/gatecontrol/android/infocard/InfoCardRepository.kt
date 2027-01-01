@@ -2,6 +2,9 @@ package com.gatecontrol.android.infocard
 
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.support.CrashReports
@@ -55,7 +58,9 @@ class InfoCardRepository @Inject constructor(
     private fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
 
     /** Asks the server; a failure keeps the tiles known so far. */
-    suspend fun refresh(): InfoTilesState = mutex.withLock {
+    suspend fun refresh(): InfoTilesState = mutex.withLock { setupRepository.withSignIn(changed = { InfoTilesState() }) { load(it) } }
+
+    private suspend fun load(signIn: SignIn): InfoTilesState {
         val serverUrl = setupRepository.getServerUrl()
         if (serverUrl.isBlank()) return InfoTilesState().also { _tiles.value = it }
         val next = try {
@@ -72,8 +77,8 @@ class InfoCardRepository @Inject constructor(
             Timber.d("Start tiles unavailable (%s)", e.javaClass.simpleName)
             _tiles.value.copy(status = failedOrKept())
         }
-        _tiles.value = next
-        next
+        setupRepository.keep(signIn) { _tiles.value = next }
+        return next
     }
 
     /** A failed refresh after an older server's 404 stays "unsupported". */

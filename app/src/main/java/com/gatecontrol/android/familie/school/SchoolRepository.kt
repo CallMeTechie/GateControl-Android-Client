@@ -1,5 +1,9 @@
 package com.gatecontrol.android.familie.school
 
+import com.gatecontrol.android.data.KeepsSignInData
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieApi
 import com.gatecontrol.android.familie.FamilieResult
 import com.gatecontrol.android.familie.FamilieStorage
@@ -50,7 +54,24 @@ data class SchoolSnapshot(
 class SchoolRepository @Inject constructor(
     private val api: FamilieApi,
     private val storage: FamilieStorage,
-) {
+) : KeepsSignInData {
+    /** One sign-in for the requests and what is kept of them; after a change of it: as without a network. */
+    private suspend fun <T> signedIn(block: suspend (SignIn) -> FamilieResult<T>): FamilieResult<T> =
+        storage.setupRepository.withSignIn(changed = { FamilieResult.Offline }, block)
+
+    private fun <T> kept(signIn: SignIn, store: () -> T): T = storage.setupRepository.keep(signIn, store)
+
+    override suspend fun dropFormer() {
+        mutex.withLock {
+            val owner = storage.ownerKey()
+            storage.read<Stored>(FILE, object : TypeToken<Stored>() {}.type)?.let { if (it.owner != owner) storage.delete(FILE) }
+            storage.read<StoredInbox>(INBOX_FILE, object : TypeToken<StoredInbox>() {}.type)?.let { if (it.owner != owner) storage.delete(INBOX_FILE) }
+            _error.value = null
+        }
+        cached()
+        cachedInbox()
+    }
+
     private data class Stored(
         val owner: String? = null,
         val from: String? = null,
@@ -108,28 +129,31 @@ class SchoolRepository @Inject constructor(
      * loaded less than that ago is kept as it is (the start screen asks on
      * every resume).
      */
-    suspend fun refresh(today: LocalDate = LocalDate.now(), maxAgeMs: Long = 0L): FamilieResult<SchoolTimetable> = loading.withLock {
+    suspend fun refresh(today: LocalDate = LocalDate.now(), maxAgeMs: Long = 0L): FamilieResult<SchoolTimetable> = loading.withLock { signedIn { loadUsual(today, maxAgeMs, it) } }
+
+    private suspend fun loadUsual(today: LocalDate, maxAgeMs: Long, signIn: SignIn): FamilieResult<SchoolTimetable> {
         val current = cached()
         val from = SchoolLogic.windowStart(today)
         val to = SchoolLogic.windowEnd(from)
         if (current != null && maxAgeMs > 0 && current.from == from.toString() &&
             System.currentTimeMillis() - current.savedAt in 0 until maxAgeMs
         ) {
-            return@withLock FamilieResult.Ok(current.timetable)
+            return FamilieResult.Ok(current.timetable)
         }
-        when (val r = api.schoolTimetable(from.toString(), to.toString())) {
+        return when (val r = api.schoolTimetable(from.toString(), to.toString())) {
             is FamilieResult.Ok -> {
                 val now = System.currentTimeMillis()
-                val owner = storage.ownerKey()
                 mutex.withLock {
-                    _snapshot.value = SchoolSnapshot(r.value.timetable, from.toString(), to.toString(), now, owner)
-                    _error.value = null
-                    storage.write(FILE, Stored(owner, from.toString(), to.toString(), now, r.value.raw))
+                    kept(signIn) {
+                        _snapshot.value = SchoolSnapshot(r.value.timetable, from.toString(), to.toString(), now, signIn.owner)
+                        _error.value = null
+                        storage.write(FILE, Stored(signIn.owner, from.toString(), to.toString(), now, r.value.raw))
+                    }
                 }
                 FamilieResult.Ok(r.value.timetable)
             }
             is FamilieResult.Failed -> {
-                _error.value = r.code
+                kept(signIn) { _error.value = r.code }
                 // Plugin gone or no access (any more): nothing to keep.
                 if (r.http == 404 || r.http == 403) clear()
                 r
@@ -201,18 +225,26 @@ class SchoolRepository @Inject constructor(
      * last list and tells its error; 404 / 403 drop the part (not offered).
      */
     suspend fun refreshInbox(maxAgeMs: Long = 0L): SchoolInbox = inboxLoading.withLock {
+        storage.setupRepository.withSignIn(changed = { offlineInbox() }) { loadInbox(maxAgeMs, it) }
+    }
+
+    /** The sign-in changed while loading: nothing of the former one. */
+    private fun offlineInbox() =
+        SchoolInbox(messagesError = FamilieApi.CODE_OFFLINE, absencesError = FamilieApi.CODE_OFFLINE, owner = storage.ownerKey())
+
+    private suspend fun loadInbox(maxAgeMs: Long, signIn: SignIn): SchoolInbox {
         val current = cachedInbox()
         if (current != null && maxAgeMs > 0 && current.messagesError == null && current.absencesError == null &&
             System.currentTimeMillis() - current.savedAt in 0 until maxAgeMs
         ) {
-            return@withLock current
+            return current
         }
         val m = part(api.schoolMessages(MESSAGE_DAYS), current?.messages, inboxRaw.messages)
         val a = part(api.schoolAbsences(ABSENCE_DAYS), current?.absences, inboxRaw.absences)
-        val owner = storage.ownerKey()
+        val owner = signIn.owner
         val answered = m.answered || a.answered
         val now = System.currentTimeMillis()
-        val (inbox, retry) = mutex.withLock {
+        val (inbox, retry) = mutex.withLock { kept(signIn) {
             // A fresh list from the server: keep the local mark only where it still says "new".
             if (m.answered) readIds = SchoolLogic.pendingLocalRead(readIds, m.list)
             val inbox = SchoolInbox(
@@ -230,10 +262,10 @@ class SchoolRepository @Inject constructor(
                 storage.write(INBOX_FILE, inboxRaw)
             }
             inbox to if (m.answered) SchoolLogic.readToRetry(readIds, m.list) else emptyList()
-        }
+        } }
         // `read` calls that did not get through before (offline): once more, quietly.
         retry.forEach { id -> sendRead(id) }
-        if (retry.isEmpty()) inbox else _inbox.value ?: inbox
+        return if (retry.isEmpty()) inbox else _inbox.value ?: inbox
     }
 
     /**
@@ -242,15 +274,19 @@ class SchoolRepository @Inject constructor(
      * (older plugin, or a message that is gone) and other trouble are not
      * told; the mark stays until the server's list agrees.
      */
-    suspend fun markRead(id: String) {
+    suspend fun markRead(id: String) = storage.setupRepository.withSignIn(changed = {}) { read(id, it) }
+
+    private suspend fun read(id: String, signIn: SignIn) {
         val unread = mutex.withLock {
             val inbox = _inbox.value ?: return@withLock false
             val m = inbox.messages?.firstOrNull { it.id == id } ?: return@withLock false
             // Read already (by the server's list or on this device), or an older plugin that does not call it new: nothing to send.
             if (!m.isNew && (m.read || !m.extended)) return@withLock false
-            readIds = readIds + id
-            _inbox.value = inbox.copy(messages = SchoolLogic.withLocalRead(inbox.messages, readIds))
-            persistInbox()
+            kept(signIn) {
+                readIds = readIds + id
+                _inbox.value = inbox.copy(messages = SchoolLogic.withLocalRead(inbox.messages, readIds))
+                persistInbox()
+            }
             true
         }
         if (unread) sendRead(id)
@@ -268,13 +304,17 @@ class SchoolRepository @Inject constructor(
      * Sends the read confirmation for message [id] to the school (only on
      * the person's explicit tap); the message as the plugin now has it on success.
      */
-    suspend fun confirm(id: String): FamilieResult<SchoolMessage?> = when (val r = api.schoolMessageConfirm(id)) {
+    suspend fun confirm(id: String): FamilieResult<SchoolMessage?> = signedIn { signIn -> confirm(id, signIn) }
+
+    private suspend fun confirm(id: String, signIn: SignIn): FamilieResult<SchoolMessage?> = when (val r = api.schoolMessageConfirm(id)) {
         is FamilieResult.Ok -> {
             mutex.withLock {
-                // Confirming also reads it.
-                readIds = readIds + id
-                _inbox.value?.let { inbox -> _inbox.value = inbox.copy(messages = SchoolLogic.withLocalRead(inbox.messages, readIds)) }
-                persistInbox()
+                kept(signIn) {
+                    // Confirming also reads it.
+                    readIds = readIds + id
+                    _inbox.value?.let { inbox -> _inbox.value = inbox.copy(messages = SchoolLogic.withLocalRead(inbox.messages, readIds)) }
+                    persistInbox()
+                }
             }
             r.value.raw?.let { applyMessage(it) }
             FamilieResult.Ok(_inbox.value?.messages?.firstOrNull { it.id == id } ?: r.value.message)

@@ -1,6 +1,7 @@
 package com.gatecontrol.android.familie
 
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.launchSignedIn
 import com.gatecontrol.android.familie.emergency.EmergencyRepository
 import com.gatecontrol.android.familie.places.GeofenceRegistrar
 import com.gatecontrol.android.familie.places.RulePlaceWatcher
@@ -40,7 +41,7 @@ class FamilieStartup @Inject constructor(
         // Rule places (1.5) follow my place consent: watched while it is on, the list fetched on start.
         runCatching { rulePlaces.start() }.onFailure { Timber.w("Familie: rule places not started (%s)", it.javaClass.simpleName) }
         if (!setupRepository.isConfigured()) return
-        scope.launch {
+        scope.launchSignedIn(setupRepository) {
             runCatching { registrar.reRegisterFromCache() }
             val listed = plugins.refresh()
             val familie = plugins.state.value.familieApi

@@ -31,6 +31,11 @@ import androidx.work.workDataOf
 import com.gatecontrol.android.R
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.familie.locate.FamiliePermissions
 import com.gatecontrol.android.familie.places.GeofenceBudget
@@ -128,7 +133,7 @@ class ChatPlaceMessagesRepository @Inject constructor(
         if (started) return
         started = true
         // Another login: nothing of the old one stays
-        scope.launch { setupRepository.revision.collect { if (_list.value != null && owner() != prefs.getString(KEY_OWNER, null)) clear() } }
+        scope.launch { setupRepository.revision.collect { dropFormer() } }
         scope.launch {
             chat.profile.map { it?.let { p -> ChatPlaceMessages.on(p.features) } }.distinctUntilChanged().collect { on ->
                 when (on) {
@@ -141,7 +146,18 @@ class ChatPlaceMessagesRepository @Inject constructor(
         scope.launch { chat.accountEvents.collect { e -> if (e.type == ChatPlaceMessages.EVENT) refresh() } }
     }
 
-    private fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
+    /** The list, the sides of the places and the log of another sign-in go, its questions too. */
+    private fun dropFormer() {
+        val kept = prefs.getString(KEY_OWNER, null) ?: return
+        if (!setupRepository.signInReadable() || kept == owner()) return
+        val ids = cachedItems().map { it.id } + registered()
+        clear()
+        val nm = NotificationManagerCompat.from(context)
+        ids.forEach { runCatching { nm.cancel(ChatPlaceNotifier.askId(it)); nm.cancel(ChatPlaceNotifier.sentId(it)) } }
+    }
+
+    /** The sign-in a trigger belongs to ([ChatPlaceFireWorker]). */
+    internal fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
 
     private fun cached(): ChatPmList? {
         if (prefs.getString(KEY_OWNER, null) != owner()) return null
@@ -170,30 +186,37 @@ class ChatPlaceMessagesRepository @Inject constructor(
 
     fun item(id: Long): ChatPlaceMessage? = cachedItems().firstOrNull { it.id == id }
 
-    suspend fun refresh(): ChatResult<ChatPmList> {
+    /** One sign-in from the request to the list on the phone; after a change of it nothing is sent or stored. */
+    private suspend fun <T> signedIn(block: suspend () -> ChatResult<T>): ChatResult<T> =
+        setupRepository.withSignIn(changed = { ChatResult.Offline }) { block() }
+
+    private fun <T> kept(store: () -> T): T =
+        setupRepository.keep(SignIn.bound() ?: setupRepository.signIn()) { synchronized(lock) { store() } }
+
+    suspend fun refresh(): ChatResult<ChatPmList> = signedIn {
         val r = api.placeMessages()
-        if (r is ChatResult.Ok) synchronized(lock) { store(r.value) }
+        if (r is ChatResult.Ok) kept { store(r.value) }
         // 404/403 while the profile still says `placeMessages` (the messenger restarting, a proxy in between): the copy
         // on the phone stays and keeps watching — only a profile without the feature (or another login) clears it
-        else if (r is ChatResult.Failed && (r.http == 404 || r.http == 403) && featureOn() != true) clear()
-        return r
+        else if (r is ChatResult.Failed && (r.http == 404 || r.http == 403) && featureOn() != true) kept { clear() }
+        r
     }
 
-    private fun upsert(p: ChatPlaceMessage) = synchronized(lock) {
+    private fun upsert(p: ChatPlaceMessage) = kept {
         val l = _list.value ?: ChatPmList(emptyList(), ChatPmLimits())
         val items = if (l.items.any { it.id == p.id }) l.items.map { if (it.id == p.id) p else it } else listOf(p) + l.items
         store(l.copy(items = items))
     }
 
-    private fun remove(id: Long) = synchronized(lock) {
+    private fun remove(id: Long) = kept {
         _list.value?.let { l -> store(l.copy(items = l.items.filter { it.id != id })) }
     }
 
-    suspend fun create(d: ChatPmDraft): ChatResult<ChatPlaceMessage> {
-        val body = ChatPlaceMessages.body(d, deviceId) ?: return ChatResult.Failed("invalid", 0)
+    suspend fun create(d: ChatPmDraft): ChatResult<ChatPlaceMessage> = signedIn {
+        val body = ChatPlaceMessages.body(d, deviceId) ?: return@signedIn ChatResult.Failed("invalid", 0)
         val r = api.createPlaceMessage(body)
         if (r is ChatResult.Ok) upsert(r.value)
-        return r
+        r
     }
 
     suspend fun update(id: Long, d: ChatPmDraft): ChatResult<ChatPlaceMessage> {
@@ -201,31 +224,31 @@ class ChatPlaceMessagesRepository @Inject constructor(
         return put(id, body)
     }
 
-    private suspend fun put(id: Long, body: JsonObject): ChatResult<ChatPlaceMessage> {
+    private suspend fun put(id: Long, body: JsonObject): ChatResult<ChatPlaceMessage> = signedIn {
         val r = api.updatePlaceMessage(id, body)
         if (r is ChatResult.Ok) upsert(r.value)
-        return r
+        r
     }
 
     suspend fun setEnabled(id: Long, on: Boolean): ChatResult<ChatPlaceMessage> = put(id, JsonObject().apply { addProperty("enabled", on) })
 
     /** „Auf dieses Handy holen“: the Ortsnachrichten of another phone run here from now on. */
-    suspend fun moveHere(ids: List<Long>): ChatResult<Unit> {
+    suspend fun moveHere(ids: List<Long>): ChatResult<Unit> = signedIn {
         var last: ChatResult<Unit> = ChatResult.Ok(Unit)
         for (id in ids) {
             val r = put(id, JsonObject().apply { addProperty("deviceId", deviceId) })
             if (r !is ChatResult.Ok) last = r.asFailure()
         }
-        return last
+        last
     }
 
-    suspend fun delete(id: Long): ChatResult<Unit> {
+    suspend fun delete(id: Long): ChatResult<Unit> = signedIn {
         val r = api.deletePlaceMessage(id)
         if (r is ChatResult.Ok || (r is ChatResult.Failed && r.code == "not_found")) {
             remove(id)
-            return ChatResult.Ok(Unit)
+            return@signedIn ChatResult.Ok(Unit)
         }
-        return r
+        r
     }
 
     /** After `fire`: the Ortsnachricht as the server has it now (lastFiredAt, a `once` done). */
@@ -524,7 +547,7 @@ class ChatPlaceGeofences @Inject constructor(
         } else {
             repo.markFired(p.id, nowMs)
             repo.logEvent(p.id, ChatPlaceWatch.CONFIRMED, null, nowMs)
-            ChatPlaceFireWorker.enqueue(context, p.id, at)
+            ChatPlaceFireWorker.enqueue(context, p.id, at, repo.owner())
         }
     }
 
@@ -731,6 +754,7 @@ interface ChatPlaceEntryPoint {
     fun placeMessages(): ChatPlaceMessagesRepository
     fun placeNotifier(): ChatPlaceNotifier
     fun chatApi(): ChatApi
+    fun setupRepository(): SetupRepository
 }
 
 /** Geofence transitions of Ortsnachrichten and the buttons of their notifications. NOT exported. */
@@ -772,7 +796,7 @@ class ChatPlaceReceiver : BroadcastReceiver() {
                     return
                 }
                 repo.logEvent(id, ChatPlaceWatch.CONFIRMED)
-                ChatPlaceFireWorker.enqueue(context, id, at)
+                ChatPlaceFireWorker.enqueue(context, id, at, repo.owner())
             }
             ACTION_SKIP -> intent.getLongExtra(EXTRA_ID, 0L).takeIf { it > 0 }?.let {
                 notifier.cancelAsk(it)
@@ -839,6 +863,13 @@ class ChatPlaceFireWorker(appContext: Context, params: WorkerParameters) : Corou
         val at = inputData.getString(KEY_AT) ?: return Result.failure()
         val atMs = ChatPlaceMessages.ms(at) ?: return Result.failure()
         val deps = EntryPointAccessors.fromApplication(applicationContext, ChatPlaceEntryPoint::class.java)
+        // triggered under another sign-in: that message never goes out under this one
+        val owner = inputData.getString(KEY_OWNER)
+        if (owner != null && owner != deps.placeMessages().owner()) return Result.success()
+        return deps.setupRepository().withSignIn(changed = { Result.success() }) { fire(deps, id, at, atMs) }
+    }
+
+    private suspend fun fire(deps: ChatPlaceEntryPoint, id: Long, at: String, atMs: Long): Result {
         val repo = deps.placeMessages()
         if (ChatPlaceMessages.late(atMs, System.currentTimeMillis())) {
             repo.dropped(id, System.currentTimeMillis())
@@ -875,13 +906,14 @@ class ChatPlaceFireWorker(appContext: Context, params: WorkerParameters) : Corou
     companion object {
         private const val KEY_ID = "id"
         private const val KEY_AT = "at"
+        private const val KEY_OWNER = "owner"
         private const val MAX_ATTEMPTS = 12
 
-        fun enqueue(context: Context, id: Long, at: String) {
+        fun enqueue(context: Context, id: Long, at: String, owner: String) {
             runCatching {
                 val request = OneTimeWorkRequestBuilder<ChatPlaceFireWorker>()
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .setInputData(workDataOf(KEY_ID to id, KEY_AT to at))
+                    .setInputData(workDataOf(KEY_ID to id, KEY_AT to at, KEY_OWNER to owner))
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
                     .build()
                 WorkManager.getInstance(context).enqueueUniqueWork("chat-place-$id-$at", ExistingWorkPolicy.KEEP, request)

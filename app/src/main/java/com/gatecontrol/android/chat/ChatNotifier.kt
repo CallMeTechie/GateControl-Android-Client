@@ -296,6 +296,15 @@ class ChatNotifier @Inject constructor(
         }
     }
 
+    /** Another sign-in: every chat notification of the former one goes (an answer typed there would reach the wrong chat). */
+    fun allGone() {
+        scope.launch {
+            val ids = mutex.withLock { state.keys.toList().also { state = emptyMap(); save() } }
+            ids.forEach { NotificationManagerCompat.from(context).cancel(notificationId(it)) }
+            postSummary(localized())
+        }
+    }
+
     /** The conversation's notification is shown as a bubble right now. */
     private fun isBubble(conversationId: Long): Boolean = runCatching {
         val id = notificationId(conversationId)

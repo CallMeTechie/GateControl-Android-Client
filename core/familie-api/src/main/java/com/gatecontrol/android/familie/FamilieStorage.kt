@@ -20,7 +20,8 @@ import javax.inject.Singleton
 @Singleton
 class FamilieStorage @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val setupRepository: SetupRepository,
+    /** The sign-in the files belong to (`withSignIn`, `keep`). */
+    val setupRepository: SetupRepository,
 ) {
     private val gson = Gson()
     private val dir: File get() = File(context.filesDir, "familie").apply { mkdirs() }

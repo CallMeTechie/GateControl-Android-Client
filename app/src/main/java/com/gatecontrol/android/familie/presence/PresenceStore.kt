@@ -2,6 +2,7 @@ package com.gatecontrol.android.familie.presence
 
 import android.content.Context
 import androidx.core.content.edit
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.familie.FamilieStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +21,7 @@ import javax.inject.Singleton
 class PresenceStore @Inject constructor(
     @ApplicationContext context: Context,
     private val storage: FamilieStorage,
-) {
+) : KeepsSignInData {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val _share = MutableStateFlow(readShare())
     private val _places = MutableStateFlow(readPlaces())
@@ -111,6 +112,13 @@ class PresenceStore @Inject constructor(
         _places.value = false
         _placesSupported.value = false
     }
+
+    @Synchronized
+    private fun clearFormer() {
+        if (prefs.contains(KEY_OWNER) && !ownerMatches()) clear()
+    }
+
+    override suspend fun dropFormer() = clearFormer()
 
     private companion object {
         const val PREFS = "familie_presence"

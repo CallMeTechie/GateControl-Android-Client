@@ -60,6 +60,7 @@ object FilesText {
         // the channel with the rights of an account (as administrator another sentence: FilesCore.why)
         "account_lost" -> R.string.files_err_account_lost
         "account_unclear" -> R.string.files_err_account_unclear
+        "account_trash" -> R.string.files_err_account_trash
         // the server goes on as root then and does not say it; should it ever: the general sentence
         "account_none" -> R.string.files_err_other
         "root_over" -> R.string.files_err_root_over

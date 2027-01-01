@@ -8,6 +8,12 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keepSuspending
+import com.gatecontrol.android.data.launchSignedIn
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.support.CrashReports
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -83,7 +89,9 @@ class NotizenRepository @Inject constructor(
     /** The newest revision of note [id] this phone knows from what the outbox sent. */
     fun knownRev(id: Long): Long? = serverId(id)?.let { revs[it] }
 
-    @Volatile private var loaded = false
+    /** The sign-in the outbox in memory belongs to; null: not loaded yet. */
+    @Volatile private var loadedFor: String? = null
+    private val setup get() = cache.setupRepository
     @Volatile private var sending: String? = null
 
     init {
@@ -91,21 +99,34 @@ class NotizenRepository @Inject constructor(
     }
 
     private suspend fun ensureLoaded() {
-        if (loaded) return
+        // Android cannot read the sign-in for a moment: nothing has changed
+        if (!setup.signInReadable()) return
+        if (loadedFor == setup.signIn().owner) return
         outboxLock.withLock {
-            if (loaded) return@withLock
+            val owner = setup.signIn().owner
+            if (loadedFor == owner) return@withLock
+            if (loadedFor != null) {
+                // another sign-in: what waited for the former one is not sent under this one
+                _me.value = null
+                _area.value = null
+                revs.clear()
+                sentEvents.clear()
+            }
             // every op gets a uid of its own (the outbox of 1.0 had none)
             val s = cache.outbox().let { st -> st.copy(ops = st.ops.map { if (it.uid.isEmpty()) it.copy(uid = newUid()) else it }) }
             _state.value = s
             _pending.value = s.ops
-            loaded = true
+            loadedFor = owner
         }
     }
 
     private fun newUid() = java.util.UUID.randomUUID().toString()
 
     /** `GET me` (the copy while offline). */
-    suspend fun refreshMe(): NCached<NMe>? {
+    suspend fun refreshMe(): NCached<NMe>? = setup.withSignIn(changed = { null }) { loadMe() }
+
+    private suspend fun loadMe(): NCached<NMe>? {
+        ensureLoaded()
         when (val r = api.me()) {
             is NResult.Ok -> {
                 cache.put("me", r.value.second)
@@ -158,7 +179,10 @@ class NotizenRepository @Inject constructor(
     fun serverId(id: Long): Long? = if (id > 0) id else _state.value.ids[id]
 
     /** An answer of the server, kept for offline; the kept one when the server cannot be reached. */
-    private suspend fun <T> cached(key: String, fetch: suspend () -> NResult<Pair<T, JsonObject>>, parse: (JsonObject) -> T?): NResult<NCached<T>> {
+    private suspend fun <T> cached(key: String, fetch: suspend () -> NResult<Pair<T, JsonObject>>, parse: (JsonObject) -> T?): NResult<NCached<T>> =
+        setup.withSignIn(changed = { NResult.Offline }) { load(key, fetch, parse) }
+
+    private suspend fun <T> load(key: String, fetch: suspend () -> NResult<Pair<T, JsonObject>>, parse: (JsonObject) -> T?): NResult<NCached<T>> {
         ensureLoaded()
         return when (val r = fetch()) {
             is NResult.Ok -> {
@@ -249,7 +273,11 @@ class NotizenRepository @Inject constructor(
         if (api.familySeen() is NResult.Ok) refreshMe()
     }
 
-    private suspend fun tick(kind: String, id: Long, done: Boolean): Pair<Tick, NTask?> {
+    // One sign-in up to the outbox: „no network“ after a change of it must not queue the change for the next one.
+    private suspend fun tick(kind: String, id: Long, done: Boolean): Pair<Tick, NTask?> =
+        setup.withSignIn(changed = { Tick.FAILED to null }) { tickNow(kind, id, done) }
+
+    private suspend fun tickNow(kind: String, id: Long, done: Boolean): Pair<Tick, NTask?> {
         ensureLoaded()
         val sid = if (kind == NotizenOutbox.TASK) serverId(id) else id
         // what waits goes first: this one joins the queue behind it
@@ -332,7 +360,10 @@ class NotizenRepository @Inject constructor(
         return action(NotizenOutbox.PLACE_SKIP, id, body) { sid -> api.placeAction(sid, NotizenOutbox.PLACE_SKIP, body) }
     }
 
-    private suspend fun action(what: String, id: Long, body: JsonObject, direct: suspend (Long) -> NResult<*>): Acted {
+    private suspend fun action(what: String, id: Long, body: JsonObject, direct: suspend (Long) -> NResult<*>): Acted =
+        setup.withSignIn(changed = { Acted.FAILED }) { actNow(what, id, body, direct) }
+
+    private suspend fun actNow(what: String, id: Long, body: JsonObject, direct: suspend (Long) -> NResult<*>): Acted {
         ensureLoaded()
         val sid = serverId(id)
         if (sid == null || hasWaiting()) {
@@ -365,7 +396,10 @@ class NotizenRepository @Inject constructor(
      * The whole card at once (`POST yesterday`): [action] `done` | `today` | `move` (with [to]) for [ids]. Without a
      * connection each task waits by itself in the outbox (a tick, a move) — sent twice they change nothing.
      */
-    suspend fun yesterdayAll(action: String, ids: List<Long>, to: String? = null): Acted {
+    suspend fun yesterdayAll(action: String, ids: List<Long>, to: String? = null): Acted =
+        setup.withSignIn(changed = { Acted.FAILED }) { yesterdayNow(action, ids, to) }
+
+    private suspend fun yesterdayNow(action: String, ids: List<Long>, to: String?): Acted {
         ensureLoaded()
         if (ids.isEmpty()) return Acted.DONE
         val target = if (action == "today") "today" else to
@@ -405,6 +439,15 @@ class NotizenRepository @Inject constructor(
      * otherwise. Without `offlineEdits` only the straight way (offline: [NResult.Offline]).
      */
     private suspend fun <T> write(
+        kind: String,
+        what: String,
+        id: Long,
+        body: JsonObject,
+        clientId: String?,
+        direct: suspend (Long, JsonObject) -> NResult<Pair<Long, T?>>,
+    ): NResult<NWritten<T>> = setup.withSignIn(changed = { NResult.Offline }) { sendOrQueue(kind, what, id, body, clientId, direct) }
+
+    private suspend fun <T> sendOrQueue(
         kind: String,
         what: String,
         id: Long,
@@ -473,7 +516,10 @@ class NotizenRepository @Inject constructor(
      * while nothing waits, else — and without a connection, or while Mail does not answer (`503 unreachable`) — in the
      * outbox with that clientId. A calendar that is gone (`404 calendarId`): once again without it (the default one).
      */
-    suspend fun createEvent(body: JsonObject): NResult<NWritten<NEventCreated>> {
+    suspend fun createEvent(body: JsonObject): NResult<NWritten<NEventCreated>> =
+        setup.withSignIn(changed = { NResult.Offline }) { createEventNow(body) }
+
+    private suspend fun createEventNow(body: JsonObject): NResult<NWritten<NEventCreated>> {
         val cid = newClientId()
         val b = body.deepCopy().apply { addProperty("clientId", cid) }
         val r = write(NotizenOutbox.CREATE, NotizenOutbox.EVENT, 0, b, cid) { _, x -> api.createEvent(x).map { it.eventId to it } }
@@ -624,7 +670,7 @@ class NotizenRepository @Inject constructor(
     }
 
     /** Inside [outboxLock]. */
-    private suspend fun save(s: NotizenOutbox.State) {
+    private suspend fun save(s: NotizenOutbox.State) = setup.keepSuspending(SignIn.bound() ?: setup.signIn()) {
         _state.value = s
         _pending.value = s.ops
         cache.putOutbox(s)
@@ -656,7 +702,9 @@ class NotizenRepository @Inject constructor(
      * for everything behind it; a change refused with 409 stays for the person; anything else refused for good (gone,
      * not allowed) no longer waits.
      */
-    suspend fun flush(): Boolean = flushLock.withLock {
+    suspend fun flush(): Boolean = flushLock.withLock { setup.withSignIn(changed = { true }) { sendWaiting() } }
+
+    private suspend fun sendWaiting(): Boolean {
         ensureLoaded()
         var changed = false
         var later = false
@@ -679,7 +727,7 @@ class NotizenRepository @Inject constructor(
             if (r is NResult.Offline || r is NResult.NotConfigured) {
                 outboxLock.withLock { sending = null }
                 if (changed) _changed.tryEmit(emptySet())
-                return@withLock false
+                return false
             }
             // a waiting event refused: wait, without its calendar, or as a task (contract § 6)
             val eventNext = if (r is NResult.Failed && op.what == NotizenOutbox.EVENT) eventRefused(op, r) else null
@@ -712,7 +760,7 @@ class NotizenRepository @Inject constructor(
             changed = true
         }
         if (changed) _changed.tryEmit(emptySet())
-        !later
+        return !later
     }
 
     /**
@@ -751,7 +799,7 @@ class NotizenRepository @Inject constructor(
 
     /** Work a closing screen hands over (the last autosave of a note), done on the repository's own scope. */
     fun saveLater(block: suspend () -> Unit) {
-        scope.launch { runCatching { block() } }
+        scope.launchSignedIn(setup) { runCatching { block() } }
     }
 
     /** A screen changed something itself: the others load again. */

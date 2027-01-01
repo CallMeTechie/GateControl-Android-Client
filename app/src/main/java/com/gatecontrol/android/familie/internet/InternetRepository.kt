@@ -1,5 +1,9 @@
 package com.gatecontrol.android.familie.internet
 
+import com.gatecontrol.android.data.KeepsSignInData
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieApi
 import com.gatecontrol.android.familie.FamilieResult
 import com.gatecontrol.android.familie.FamilieStorage
@@ -20,26 +24,26 @@ import kotlinx.coroutines.flow.asStateFlow
 class InternetRepository @Inject constructor(
     private val api: FamilieApi,
     private val storage: FamilieStorage,
-) {
+) : KeepsSignInData {
     private val _snapshot = MutableStateFlow<InternetSnapshot?>(null)
     val snapshot: StateFlow<InternetSnapshot?> = _snapshot.asStateFlow()
 
     @Volatile private var owner: String? = null
 
     /** `GET internet`. An answer replaces the snapshot; a refusal drops it, no answer (offline) keeps it. */
-    suspend fun refresh(nowMs: Long = System.currentTimeMillis()): FamilieResult<InternetSnapshot> {
-        val key = storage.ownerKey()
+    suspend fun refresh(nowMs: Long = System.currentTimeMillis()): FamilieResult<InternetSnapshot> = signedIn { signIn ->
+        val key = signIn.owner
         if (key != owner) {
             owner = key
             _snapshot.value = null
         }
-        return when (val r = api.internet()) {
+        when (val r = api.internet()) {
             is FamilieResult.Ok -> InternetSnapshot(r.value, nowMs).let {
-                _snapshot.value = it
+                storage.setupRepository.keep(signIn) { _snapshot.value = it }
                 FamilieResult.Ok(it)
             }
             is FamilieResult.Failed -> {
-                _snapshot.value = null
+                storage.setupRepository.keep(signIn) { _snapshot.value = null }
                 if (missing(r)) FamilieResult.Ok(InternetSnapshot(UNAVAILABLE, nowMs)) else r
             }
             FamilieResult.Offline -> FamilieResult.Offline
@@ -47,16 +51,27 @@ class InternetRepository @Inject constructor(
         }
     }
 
-    suspend fun pause(childId: Int, request: PauseRequest): FamilieResult<InternetChild> = changed(api.internetPause(childId, request))
+    suspend fun pause(childId: Int, request: PauseRequest): FamilieResult<InternetChild> = signedIn { changed(api.internetPause(childId, request), it) }
 
-    suspend fun resume(childId: Int): FamilieResult<InternetChild> = changed(api.internetResume(childId))
+    suspend fun resume(childId: Int): FamilieResult<InternetChild> = signedIn { changed(api.internetResume(childId), it) }
 
     suspend fun extend(childId: Int, minutes: Int, fromNow: Boolean = false): FamilieResult<InternetChild> =
-        changed(api.internetExtend(childId, minutes, fromNow))
+        signedIn { changed(api.internetExtend(childId, minutes, fromNow), it) }
+
+    /** One sign-in for the request and what is kept of it; after a change of it: as without a network. */
+    private suspend fun <T> signedIn(block: suspend (SignIn) -> FamilieResult<T>): FamilieResult<T> =
+        storage.setupRepository.withSignIn(changed = { FamilieResult.Offline }, block)
+
+    override suspend fun dropFormer() {
+        if (owner != null && owner != storage.ownerKey()) {
+            owner = null
+            _snapshot.value = null
+        }
+    }
 
     /** The answer of a change is the child as it is now. */
-    private fun changed(r: FamilieResult<InternetChild>): FamilieResult<InternetChild> {
-        if (r is FamilieResult.Ok) _snapshot.value = _snapshot.value?.with(r.value)
+    private fun changed(r: FamilieResult<InternetChild>, signIn: SignIn): FamilieResult<InternetChild> {
+        if (r is FamilieResult.Ok) storage.setupRepository.keep(signIn) { _snapshot.value = _snapshot.value?.with(r.value) }
         return r
     }
 

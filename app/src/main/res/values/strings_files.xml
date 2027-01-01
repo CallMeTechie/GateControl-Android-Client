@@ -55,6 +55,7 @@
     <string name="files_err_account_lost">The connection with the rights of this account broke off. To be safe, nothing more is changed in its folders. Close “Files” and open it again.</string>
     <string name="files_err_account_lost_root">The connection with the rights of this account broke off. To be safe, nothing more is changed in its folders. End “As administrator” and start it again.</string>
     <string name="files_err_account_unclear">It could not be checked safely which account this folder belongs to. So nothing was changed. Try again.</string>
+    <string name="files_err_account_trash">The bin of this account has unsafe permissions, or something else lies in its place. So it is not shown here and not emptied. You can delete entries of root one by one.</string>
     <string name="files_err_areas">Too many file areas are open already. Close one and try again.</string>
     <string name="files_err_auth_failed">Signing in to the device did not work.</string>
     <string name="files_err_busy">Two transfers are already running. Wait until one has finished.</string>

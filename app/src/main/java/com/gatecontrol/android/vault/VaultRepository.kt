@@ -3,6 +3,8 @@ package com.gatecontrol.android.vault
 import android.content.Context
 import android.os.Build
 import com.gatecontrol.android.R
+import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.support.CrashReports
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -94,6 +96,8 @@ class VaultRepository @Inject constructor(
 
     /** Loads this login's copy (once per login; again after another server or token). */
     fun ensureLoaded() {
+        // Android cannot read the sign-in for a moment: nothing has changed
+        if (!store.setupRepository.signInReadable()) return
         val owner = store.owner()
         if (owner == loadedOwner) return
         loadedOwner = owner
@@ -105,7 +109,7 @@ class VaultRepository @Inject constructor(
 
     private fun setState(s: VaultState) {
         _state.value = s
-        store.save(s)
+        loadedOwner?.let { store.save(s, it) }
     }
 
     fun notice(text: String) {
@@ -343,7 +347,13 @@ class VaultRepository @Inject constructor(
         if (_sync.value == Sync.Running) return Sync.Running
         _sync.value = Sync.Running
         val result = try {
-            mutex.withLock { syncLocked() }
+            mutex.withLock {
+                // What waits belongs to this sign-in: nothing of it is sent under another.
+                store.setupRepository.withSignIn(changed = { Sync.Offline }) { s ->
+                    ensureLoaded()
+                    if (loadedOwner == s.owner) syncLocked() else Sync.Offline
+                }
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

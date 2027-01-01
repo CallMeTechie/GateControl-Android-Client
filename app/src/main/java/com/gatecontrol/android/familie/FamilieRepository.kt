@@ -1,5 +1,9 @@
 package com.gatecontrol.android.familie
 
+import com.gatecontrol.android.data.KeepsSignInData
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.emergency.EmergencyCacheStore
 import com.gatecontrol.android.familie.presence.PresenceStore
 import com.gatecontrol.android.familie.push.FamiliePushEvent
@@ -36,7 +40,9 @@ class FamilieRepository @Inject constructor(
     private val shortcuts: FamilieShortcuts,
     private val emergencyCache: EmergencyCacheStore,
     private val presenceStore: PresenceStore,
-) {
+) : KeepsSignInData {
+    private val setup get() = storage.setupRepository
+
     private data class StoredProfile(val owner: String? = null, val profile: FamilieProfile? = null)
 
     private val mutex = Mutex()
@@ -54,14 +60,22 @@ class FamilieRepository @Inject constructor(
     private val _sos = MutableStateFlow<SosState?>(null)
     val sos: StateFlow<SosState?> = _sos.asStateFlow()
 
-    @Volatile private var loaded = false
+    /** The sign-in [profile] was read for (null: not read yet). */
+    @Volatile private var loadedFor: String? = null
 
     /** The stored profile (no network); null when there is none for this login. */
     suspend fun cachedProfile(): FamilieProfile? = mutex.withLock {
-        if (!loaded) {
+        val owner = storage.ownerKey()
+        if (loadedFor != owner && (loadedFor == null || setup.signInReadable())) {
+            if (loadedFor != null) {
+                _profileError.value = null
+                _sos.value = null
+            }
             val stored = storage.read<StoredProfile>(FILE, object : TypeToken<StoredProfile>() {}.type)
-            _profile.value = stored?.takeIf { it.owner == storage.ownerKey() }?.profile?.takeIf { validStored(it) }
-            loaded = true
+            _profile.value = stored?.takeIf { it.owner == owner }?.profile?.takeIf { validStored(it) }
+            loadedFor = owner
+            // another sign-in's names and roles do not stay on the phone
+            if (stored != null && stored.owner != owner && setup.signInReadable()) storage.delete(FILE)
         }
         _profile.value
     }
@@ -73,35 +87,44 @@ class FamilieRepository @Inject constructor(
             p.members.all { it != null && it.role != null && it.name != null }
 
     /** `GET me`; the stored copy on failure (offline). */
-    suspend fun refreshProfile(): FamilieResult<FamilieProfile> {
+    suspend fun refreshProfile(): FamilieResult<FamilieProfile> = setup.withSignIn(changed = { FamilieResult.Offline }) { signIn ->
         cachedProfile()
         val result = api.me()
         when (result) {
             is FamilieResult.Ok -> {
-                mutex.withLock {
-                    _profile.value = result.value
-                    _profileError.value = null
-                    storage.write(FILE, StoredProfile(storage.ownerKey(), result.value))
-                }
                 val emergency = result.value.modules.emergency
-                // Module switched off: the health data leaves the phone too.
-                if (!emergency) emergencyCache.clear()
+                mutex.withLock {
+                    setup.keep(signIn) {
+                        _profile.value = result.value
+                        _profileError.value = null
+                        storage.write(FILE, StoredProfile(signIn.owner, result.value))
+                        // Module switched off: the health data leaves the phone too.
+                        if (!emergency) emergencyCache.clear()
+                    }
+                }
                 shortcuts.update(emergency)
             }
             is FamilieResult.Failed -> {
-                _profileError.value = result.code
+                setup.keep(signIn) { _profileError.value = result.code }
                 // Not (or no longer) a member, or the plugin is gone: nothing to keep.
                 if (result.code == "not_member" || result.http == 404) {
                     mutex.withLock {
-                        _profile.value = null
-                        storage.delete(FILE)
+                        setup.keep(signIn) {
+                            _profile.value = null
+                            storage.delete(FILE)
+                        }
                     }
                     forgetEmergency()
                 }
             }
             else -> _profileError.value = FamilieApi.CODE_OFFLINE
         }
-        return result
+        result
+    }
+
+    override suspend fun dropFormer() {
+        cachedProfile()
+        if (_profile.value == null) shortcuts.update(false)
     }
 
     /** The profile, from the server when possible, else the stored one. */

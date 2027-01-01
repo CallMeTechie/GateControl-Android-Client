@@ -3,6 +3,7 @@ package com.gatecontrol.android.network.di
 import android.content.Context
 import com.gatecontrol.android.data.MachineFingerprint
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.isStill
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.network.AuthInterceptor
 import com.gatecontrol.android.network.ClientPlatform
@@ -38,6 +39,8 @@ object NetworkModule {
             }
         },
         platformProvider = { clientPlatform.wire },
+        stillSignedIn = { setupRepository.isStill(it) },
+        signInRevision = { setupRepository.revision.value },
     )
 
     @Provides

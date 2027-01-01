@@ -1,0 +1,112 @@
+package com.gatecontrol.android.data
+
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+class SignInTest {
+    private val stored = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    @Volatile private var readable = true
+    private val storage = mockk<EncryptedStorage> {
+        every { getString(any(), any()) } answers { if (readable) stored[firstArg<String>()] as? String ?: secondArg() else secondArg() }
+        every { contains(any()) } answers { stored.containsKey(firstArg<String>()) }
+        every { commitBatch(*anyVararg()) } answers { firstArg<Array<Pair<String, Any>>>().forEach { stored[it.first] = it.second } }
+        every { clear(any()) } answers { stored.clear() }
+    }
+    private val setup = SetupRepository(storage).apply { save("https://one.example", "t1", 1) }
+
+    @Test
+    fun `another token, another server or signed out is a change, the same again is none`() {
+        val s = setup.signIn()
+        setup.save("https://one.example", "t1", 1)
+        assertTrue(setup.isStill(s))
+        setup.save("https://one.example", "t2", 1)
+        assertFalse(setup.isStill(s))
+        setup.save("https://two.example", "t1", 1)
+        assertFalse(setup.isStill(s))
+        setup.clear()
+        assertFalse(setup.isStill(s))
+    }
+
+    @Test
+    fun `a sign-in that cannot be read for a moment has not changed`() {
+        val s = setup.signIn()
+        readable = false
+        assertTrue(setup.isStill(s))
+        assertFalse(setup.signInReadable())
+    }
+
+    @Test
+    fun `it never prints the token`() = assertEquals("SignIn", setup.signIn().toString())
+
+    @Test
+    fun `after a change the result is not handed out and nothing more is stored`() = runBlocking {
+        var kept = false
+        val r = setup.withSignIn(changed = { "changed" }) { s ->
+            setup.save("https://one.example", "t2", 1)
+            setup.keep(s) { kept = true }
+            "answer"
+        }
+        assertEquals("changed", r)
+        assertFalse(kept)
+        assertThrows(SignInChangedException::class.java) { setup.keep(SignIn("https://one.example", "t1")) { kept = true } }
+        assertFalse(kept)
+    }
+
+    @Test
+    fun `the sign-in goes along on every thread and into nested work, and ends with it`() = runBlocking {
+        setup.withSignIn(changed = {}) { outer ->
+            withContext(Dispatchers.IO) { assertEquals(outer, SignIn.bound()) }
+            setup.save("https://one.example", "t2", 1)
+            // nested: still the outer one, so it does not start at all
+            assertEquals("no", setup.withSignIn(changed = { "no" }) { "yes" })
+        }
+        assertNull(SignIn.bound())
+        withContext(Dispatchers.IO) { assertNull(SignIn.bound()) }
+    }
+
+    @Test
+    fun `work started before a change does not begin after it`() = runBlocking {
+        var ran = false
+        val s = setup.signIn()
+        setup.save("https://one.example", "t2", 1)
+        CoroutineScope(Dispatchers.Default).launchSignedIn(setup, s) { ran = true }.join()
+        assertFalse(ran)
+    }
+
+    @Test
+    fun `a change waits until what is being stored is stored`() {
+        val inside = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val s = setup.signIn()
+        var tokenWhileStoring = ""
+        val storing = thread {
+            setup.keep(s) {
+                inside.countDown()
+                go.await(5, TimeUnit.SECONDS)
+                tokenWhileStoring = setup.getApiToken()
+            }
+        }
+        inside.await(5, TimeUnit.SECONDS)
+        val changing = thread { setup.save("https://one.example", "t2", 1) }
+        changing.join(200)
+        assertTrue(changing.isAlive)
+        go.countDown()
+        storing.join(5_000)
+        changing.join(5_000)
+        assertEquals("t1", tokenWhileStoring)
+        assertEquals("t2", setup.getApiToken())
+    }
+}

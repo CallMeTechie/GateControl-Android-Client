@@ -98,7 +98,8 @@ data class VaultState(
 @Singleton
 class VaultStore @Inject constructor(
     @ApplicationContext context: Context,
-    private val setupRepository: SetupRepository,
+    /** The sign-in the copy belongs to (`withSignIn`). */
+    val setupRepository: SetupRepository,
 ) {
     private val dir = File(context.filesDir, "vault")
 
@@ -118,9 +119,9 @@ class VaultStore @Inject constructor(
     }
 
     @Synchronized
-    fun save(state: VaultState) {
-        val owner = owner()
-        if (owner.isEmpty()) return
+    fun save(state: VaultState, owner: String) {
+        // Another sign-in meanwhile: the former one's entries are not written into its copy.
+        if (owner.isEmpty() || owner != owner()) return
         dir.mkdirs()
         val tmp = File(dir, "state-$owner.json.tmp")
         tmp.writeText(state.toJson(owner).toString())

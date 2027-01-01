@@ -229,7 +229,7 @@ class QuickActionHeatingTest {
         every { getLocale() } returns kotlinx.coroutines.flow.flowOf("de")
         coEvery { updateQuickActionPins(any()) } coAnswers { stored.value = firstArg<(String?) -> String>()(stored.value) }
     }
-    private val setup = mockk<SetupRepository> { every { getServerUrl() } returns "https://gc.example.test" }
+    private val setup = mockk<SetupRepository> { every { getServerUrl() } returns "https://gc.example.test"; every { getApiToken() } returns "token" }
     private val api = mockk<ApiClient>()
     private val provider = mockk<ApiClientProvider> { every { getClient(any()) } returns api }
 

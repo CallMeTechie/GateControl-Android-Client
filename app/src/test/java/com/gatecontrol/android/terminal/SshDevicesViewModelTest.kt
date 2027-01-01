@@ -86,6 +86,17 @@ class SshDevicesViewModelTest {
     }
 
     @Test
+    fun `signed out meanwhile the list stays as it is instead of loading for ever`() = runTest(dispatcher) {
+        val vm = model()
+        vm.select(device)
+        advanceUntilIdle()
+        access = null
+        vm.refreshTmux()
+        advanceUntilIdle()
+        assertEquals(list, loaded(vm))
+    }
+
+    @Test
     fun `gone or changed meanwhile loads again without an error`() = runTest(dispatcher) {
         val vm = model()
         vm.select(device)

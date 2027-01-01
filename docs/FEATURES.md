@@ -2279,6 +2279,7 @@ Server-Repo). Die Kanäle entstehen erst, wenn der Server das Thema anbietet.
 | **Credential-Verschlüsselung** | ECDH P-256 + HKDF-SHA256 + AES-256-GCM |
 | **Lokale Speicherung** | EncryptedSharedPreferences (AES-256-SIV/GCM) |
 | **Netzwerkverkehr** | Ausschließlich zu Ihrem eigenen Server |
+| **Wechsel des Kontos** | Antworten und Änderungen, die dabei unterwegs sind, werden verworfen; Kopien und Wartendes des vorigen Kontos werden vom Handy gelöscht (Drive und Tresor: getrennt je Konto) |
 | **Kill-Switch** | Native Android-Integration (kein Root) |
 | **Telemetrie** | Keine |
 | **Drittanbieter-Netzwerk** | Keines |

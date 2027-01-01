@@ -13,6 +13,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieApi
 import com.gatecontrol.android.familie.FamilieRepository
 import com.gatecontrol.android.familie.FamilieResult
@@ -258,27 +260,29 @@ class PresenceReporter @Inject constructor(
      * "Anwesenheit teilen" on / off (`PUT presence/consent`, only for
      * oneself). Stored locally only when the server took it.
      */
-    suspend fun setShare(share: Boolean): FamilieResult<Unit> {
+    suspend fun setShare(share: Boolean): FamilieResult<Unit> = setupRepository.withSignIn(changed = { FamilieResult.Offline }) { signIn ->
         val r = api.presenceConsent(share)
         if (r is FamilieResult.Ok) {
-            store.setShare(share)
+            setupRepository.keep(signIn) { store.setShare(share) }
             if (!share) cancelReport()
         }
-        return r
+        r
     }
 
     /** `GET presence`; my consents from the answer replace the stored ones. */
-    suspend fun fetch(): FamilieResult<FamilieApi.PresenceFetch> {
+    suspend fun fetch(): FamilieResult<FamilieApi.PresenceFetch> = setupRepository.withSignIn(changed = { FamilieResult.Offline }) { signIn ->
         val me = (repository.profile.value ?: repository.cachedProfile())?.me?.userId
-            ?: return FamilieResult.Failed("not_member", 403)
+            ?: return@withSignIn FamilieResult.Failed("not_member", 403)
         val r = api.presence(me)
         if (r is FamilieResult.Ok) {
-            r.value.myConsent?.let { if (it != store.share.value) store.setShare(it) }
-            // Familie 1.5: the place consent and the rule places to watch.
-            rulePlaces.consentSeen(r.value.myPlaces)
+            setupRepository.keep(signIn) {
+                r.value.myConsent?.let { if (it != store.share.value) store.setShare(it) }
+                // Familie 1.5: the place consent and the rule places to watch.
+                rulePlaces.consentSeen(r.value.myPlaces)
+            }
             rulePlaces.versionSeen(r.value.watchVersion)
         }
-        return r
+        r
     }
 
     private fun enqueue(home: Boolean, sinceMs: Long) {

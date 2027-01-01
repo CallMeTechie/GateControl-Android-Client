@@ -2,7 +2,10 @@ package com.gatecontrol.android.mail
 
 import android.content.Context
 import com.gatecontrol.android.data.SetupRepository
-import com.gatecontrol.android.familie.PluginDirectory
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.isStill
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.signInReadable
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,15 +27,19 @@ import javax.inject.Singleton
 @Singleton
 class MailCache @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val setupRepository: SetupRepository,
+    /** The sign-in the copy belongs to (`withSignIn`). */
+    val setupRepository: SetupRepository,
 ) {
     private val mutex = Mutex()
 
     private fun root(): File = File(context.noBackupFilesDir, DIR)
 
+    /** The directory of the sign-in the work began under; null once it changed (nothing is read or stored) or cannot be read. */
     private fun ownerDir(): File? {
-        val key = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken()).takeIf { it.isNotEmpty() } ?: return null
-        return File(root(), key)
+        if (!setupRepository.signInReadable()) return null
+        val mine = SignIn.bound() ?: setupRepository.signIn()
+        if (!setupRepository.isStill(mine)) return null
+        return mine.owner.takeIf { it.isNotEmpty() }?.let { File(root(), it) }
     }
 
     private fun name(key: String): String {

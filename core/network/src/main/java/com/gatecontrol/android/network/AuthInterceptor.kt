@@ -1,17 +1,40 @@
 package com.gatecontrol.android.network
 
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.SignInChangedException
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
+import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 
+/**
+ * The app's token and client headers on every request, and the one place for a change of the sign-in meanwhile: a request
+ * belongs to the sign-in it was made under ([mark], `withSignIn`). After a change it is not sent, and its answer is not
+ * delivered ([SignInChangedException], for the callers the same as no network).
+ */
 class AuthInterceptor(
     private val tokenProvider: () -> String,
     /** The server the stored token belongs to; the token never goes anywhere else. */
     private val serverUrlProvider: () -> String,
     private val versionProvider: () -> String,
     private val platformProvider: () -> String,
+    /** Is this still the app's sign-in? */
+    private val stillSignedIn: (SignIn) -> Boolean = { it == SignIn(serverUrlProvider(), tokenProvider()) },
+    /** Changes with every change of the sign-in: a long body asks [stillSignedIn] only then. Null: unknown. */
+    private val signInRevision: () -> Long? = { null },
 ) : Interceptor {
+
+    private fun signInNow(): SignIn = SignIn.bound() ?: SignIn(serverUrlProvider(), tokenProvider())
+
+    /** [request] with the sign-in it is made under (when the call is created, not when it gets its turn). */
+    fun mark(request: Request): Request =
+        if (request.tag(SignIn::class.java) != null) request
+        else request.newBuilder().tag(SignIn::class.java, signInNow()).build()
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val requestBuilder = chain.request().newBuilder()
@@ -21,9 +44,13 @@ class AuthInterceptor(
         // but only towards the server it was issued by. Setting up another
         // server (setup code, company sign-in, connection test) must not hand
         // that server the old one's token.
-        val token = sanitizeHeaderValue(tokenProvider())
-        if (token.isNotEmpty() && chain.request().header("X-API-Token") == null && isStoredServer(chain.request().url)) {
-            requestBuilder.header("X-API-Token", token)
+        val revision = signInRevision()
+        val signIn = (chain.request().tag(SignIn::class.java) ?: signInNow())
+            .takeIf { it.complete && chain.request().header("X-API-Token") == null && isServer(chain.request().url, it.serverUrl) }
+        if (signIn != null) {
+            if (!stillSignedIn(signIn)) throw SignInChangedException()
+            val token = sanitizeHeaderValue(signIn.header())
+            if (token.isNotEmpty()) requestBuilder.header("X-API-Token", token)
         }
 
         requestBuilder.header("X-Client-Version", sanitizeHeaderValue(versionProvider()))
@@ -48,15 +75,41 @@ class AuthInterceptor(
             val body = runCatching { response.peekBody(PEEK_BYTES).string() }.getOrNull()
             if (DeviceSession.isExpiredAnswer(body)) DeviceSession.expired(sent)
         }
-        return response
+        if (signIn == null) return response
+        if (!stillSignedIn(signIn)) {
+            response.close()
+            throw SignInChangedException()
+        }
+        // 101: a WebSocket, closed by its owner
+        return if (response.code == 101) response else response.newBuilder().body(guarded(response, signIn, revision)).build()
     }
+
+    /** The body of [response], which ends with [SignInChangedException] once [signIn] is no longer the app's. */
+    private fun guarded(response: Response, signIn: SignIn, atStart: Long?) = object : ForwardingSource(response.body.source()) {
+        private var checked = atStart
+
+        override fun read(sink: Buffer, byteCount: Long): Long {
+            val n = super.read(sink, byteCount)
+            val now = signInRevision()
+            if (now == null || now != checked) {
+                if (!stillSignedIn(signIn)) {
+                    sink.clear()
+                    throw SignInChangedException()
+                }
+                checked = now
+            }
+            return n
+        }
+    }.buffer().asResponseBody(response.body.contentType(), response.body.contentLength())
 
     private companion object {
         const val PEEK_BYTES = 2048L
     }
 
-    private fun isStoredServer(url: HttpUrl): Boolean {
-        val server = serverUrlProvider().trim().toHttpUrlOrNull() ?: return false
+    private fun isStoredServer(url: HttpUrl): Boolean = isServer(url, serverUrlProvider())
+
+    private fun isServer(url: HttpUrl, serverUrl: String): Boolean {
+        val server = serverUrl.trim().toHttpUrlOrNull() ?: return false
         return url.scheme == server.scheme && url.host.equals(server.host, ignoreCase = true) && url.port == server.port
     }
 

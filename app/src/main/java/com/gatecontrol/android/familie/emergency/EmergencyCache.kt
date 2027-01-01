@@ -3,6 +3,7 @@ package com.gatecontrol.android.familie.emergency
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import com.gatecontrol.android.data.signInReadable
 import com.gatecontrol.android.familie.FamilieStorage
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -154,9 +155,11 @@ class EmergencyCacheStore @Inject constructor(
         AesGcmCipher { AesGcmCipher.keystoreKey(KEY_ALIAS) },
     )
 
-    fun read(): EmergencyCache.Entry? = cache.read(storage.ownerKey())
+    /** The copy of this sign-in; one of another is removed (not while the sign-in cannot be read for a moment). */
+    fun read(): EmergencyCache.Entry? = if (storage.setupRepository.signInReadable()) cache.read(storage.ownerKey()) else null
 
-    fun write(data: JsonObject, savedAtMs: Long): Boolean = cache.write(storage.ownerKey(), data, savedAtMs)
+    /** [owner]: the sign-in [data] was asked for with. */
+    fun write(owner: String, data: JsonObject, savedAtMs: Long): Boolean = cache.write(owner, data, savedAtMs)
 
     fun clear() {
         if (cache.exists()) cache.clear()

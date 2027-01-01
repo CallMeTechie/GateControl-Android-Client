@@ -1,6 +1,11 @@
 package com.gatecontrol.android.logbook
 
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.PluginDirectory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +29,7 @@ data class LogbookListFilter(val vehicleId: Long?, val month: String, val label:
 class LogbookRepository @Inject constructor(
     private val setupRepository: SetupRepository,
     private val api: LogbookApi,
-) {
+) : KeepsSignInData {
     private val _months = MutableStateFlow<Map<String, LogbookMonth>>(emptyMap())
     /** Loaded months by [key]. */
     val months: StateFlow<Map<String, LogbookMonth>> = _months.asStateFlow()
@@ -38,7 +43,9 @@ class LogbookRepository @Inject constructor(
 
     private fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
 
-    fun key(vehicleId: Long?, month: String): String = "${owner()}|${vehicleId ?: 0}|$month"
+    fun key(vehicleId: Long?, month: String): String = key(owner(), vehicleId, month)
+
+    private fun key(owner: String, vehicleId: Long?, month: String): String = "$owner|${vehicleId ?: 0}|$month"
 
     /** The month as loaded before, null when not (yet). */
     fun cached(vehicleId: Long?, month: String?): LogbookMonth? {
@@ -47,30 +54,38 @@ class LogbookRepository @Inject constructor(
     }
 
     /** Asks the server; a success is kept under the vehicle and month it answered for. */
-    suspend fun load(vehicleId: Long?, month: String?): LogbookResult<LogbookMonth> {
+    suspend fun load(vehicleId: Long?, month: String?): LogbookResult<LogbookMonth> = signedIn { signIn ->
         val r = api.month(vehicleId, month)
         when (r) {
-            is LogbookResult.Ok -> {
+            is LogbookResult.Ok -> setupRepository.keep(signIn) {
                 val m = r.value
                 lastVehicleId = m.vehicleId
-                _months.update { it + (key(m.vehicleId, m.month) to m) + (key(vehicleId, m.month) to m) }
+                _months.update { it + (key(signIn.owner, m.vehicleId, m.month) to m) + (key(signIn.owner, vehicleId, m.month) to m) }
             }
             is LogbookResult.Failed -> {
                 // No right (any more) or plugin gone: forget what this run kept.
-                if (r.http == 403 || r.http == 404) clear()
+                if (r.http == 403 || r.http == 404) setupRepository.keep(signIn) { clear() }
             }
             else -> Unit
         }
-        return r
+        r
+    }
+
+    /** One sign-in for the request and what is kept of it; after a change: as without a network. */
+    private suspend fun <T> signedIn(block: suspend (SignIn) -> LogbookResult<T>): LogbookResult<T> =
+        setupRepository.withSignIn(changed = { LogbookResult.Offline }, block)
+
+    override suspend fun dropFormer() = setupRepository.keep(setupRepository.signIn()) {
+        if (_months.value.keys.any { it.substringBefore('|') != owner() }) clear()
     }
 
     /** Saves [change] of [tripId]; the saved trip replaces the old one in every loaded month. */
-    suspend fun updateTrip(tripId: Long, change: LogbookTripChange): LogbookResult<LogbookTrip> {
+    suspend fun updateTrip(tripId: Long, change: LogbookTripChange): LogbookResult<LogbookTrip> = signedIn { signIn ->
         val r = api.updateTrip(tripId, change)
-        if (r is LogbookResult.Ok) {
+        if (r is LogbookResult.Ok) setupRepository.keep(signIn) {
             _months.update { all -> all.mapValues { (_, m) -> LogbookLogic.withTrip(m, r.value) } }
         }
-        return r
+        r
     }
 
     suspend fun export(vehicleId: Long, from: String, to: String, format: String): LogbookResult<LogbookExportFile> =

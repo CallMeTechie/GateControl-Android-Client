@@ -627,6 +627,7 @@ class FilesAreaTest {
         assertEquals(R.string.files_err_account_lost_root, s.core.why("account_lost", true).id())
         assertEquals(R.string.files_err_account_lost, s.core.why("account_lost", false).id())
         assertEquals(R.string.files_err_account_unclear, s.core.why("account_unclear", true).id())
+        assertEquals(R.string.files_err_account_trash, s.core.why("account_trash", false).id())
     }
 
     @Test

@@ -1,8 +1,14 @@
 package com.gatecontrol.android.location
 
 import android.content.Context
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.asContext
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.network.LocationReportRequest
 import com.gatecontrol.android.support.CrashReports
@@ -21,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.google.gson.Gson
 import timber.log.Timber
@@ -66,7 +73,7 @@ class LocationShareRepository @Inject constructor(
     private val setupRepository: SetupRepository,
     private val apiClientProvider: ApiClientProvider,
     private val settingsRepository: SettingsRepository,
-) {
+) : KeepsSignInData {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
 
     val enabled: StateFlow<Boolean> = settingsRepository.getLocationSharing()
@@ -93,7 +100,13 @@ class LocationShareRepository @Inject constructor(
     }
 
     /** Asks the server whether this device may share (and what it keeps). */
-    suspend fun refreshServer(): LocationServerStatus {
+    suspend fun refreshServer(): LocationServerStatus = setupRepository.withSignIn(changed = { LocationServerStatus.Unknown }) { loadServer(it) }
+
+    override suspend fun dropFormer() {
+        _server.value = LocationServerStatus.Unknown
+    }
+
+    private suspend fun loadServer(signIn: SignIn): LocationServerStatus {
         val serverUrl = setupRepository.getServerUrl()
         if (serverUrl.isBlank()) return _server.value
         val status = try {
@@ -122,7 +135,7 @@ class LocationShareRepository @Inject constructor(
             Timber.d("Location status unavailable (%s)", e.javaClass.simpleName)
             _server.value
         }
-        _server.value = status
+        setupRepository.keep(signIn) { _server.value = status }
         return status
     }
 
@@ -136,8 +149,12 @@ class LocationShareRepository @Inject constructor(
         if (current is LocationShareState.Locating || current is LocationShareState.Sending) return
         resetJob?.cancel()
         _state.value = LocationShareState.Locating
+        // The position goes to the server the tap was for, or nowhere.
+        val signIn = setupRepository.signIn()
         scope.launch {
-            val result = share()
+            val result = withContext(signIn.asContext()) {
+                setupRepository.withSignIn<LocationShareState>(changed = { LocationShareState.Failed(LocationFailure.NETWORK) }) { share() }
+            }
             _state.value = result
             // Red for a minute after sending, a failure shows a little longer than a blink.
             resetJob = scope.launch {

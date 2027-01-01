@@ -3,6 +3,11 @@ package com.gatecontrol.android.profile
 import com.gatecontrol.android.data.EncryptedStorage
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keepSuspending
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.support.CrashReports
@@ -108,7 +113,13 @@ class ProfileRepository @Inject constructor(
     private fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
 
     private suspend fun loadCache() {
-        val cached = ProfileJson.decode(runCatching { settingsRepository.getProfileCache().first() }.getOrNull(), owner())
+        val raw = runCatching { settingsRepository.getProfileCache().first() }.getOrNull()
+        val cached = ProfileJson.decode(raw, owner())
+        // Another sign-in's name, picture and phone numbers do not stay on the phone.
+        if (cached == null && !raw.isNullOrEmpty() && setupRepository.signInReadable()) {
+            runCatching { settingsRepository.setProfileCache(null) }
+            storeDetails(null)
+        }
         val details = if (cached == null) null else withContext(Dispatchers.IO) {
             ProfileDetailsJson.decode(runCatching { secureStorage.getString(KEY_DETAILS, "") }.getOrNull(), owner())?.second
         }
@@ -123,15 +134,17 @@ class ProfileRepository @Inject constructor(
     }
 
     /** Asks the server; keeps the cached profile when it cannot be reached. */
-    suspend fun refresh(): ProfileState = mutex.withLock {
+    suspend fun refresh(): ProfileState = mutex.withLock { setupRepository.withSignIn(changed = { ProfileState() }) { load() } }
+
+    private suspend fun load(): ProfileState {
         val url = setupRepository.getServerUrl()
         if (url.isBlank() || !setupRepository.isConfigured()) {
             _state.value = ProfileState()
-            return@withLock _state.value
+            return _state.value
         }
         try {
             val response = withTimeoutOrNull(TIMEOUT_MS) { apiClientProvider.getClient(url).getMyProfile() }
-                ?: return@withLock _state.value
+                ?: return _state.value
             val body = response.body()
             when {
                 response.isSuccessful && body != null -> ProfileJson.parse(body)?.let { p ->
@@ -151,26 +164,32 @@ class ProfileRepository @Inject constructor(
         } catch (e: Exception) {
             Timber.d("Profile unavailable (%s)", e.javaClass.simpleName)
         }
-        _state.value
+        return _state.value
     }
 
     // Cache first, then the state. Only under [mutex] (refresh, loadCache and the changes): loadCache() reads the cache,
     // suspends (the encrypted fields), then sets the state — a change stored in between would be overwritten by the
     // older copy it had read (the colour jumped back until the next refresh).
-    private suspend fun store(profile: MyProfile, details: ProfileDetails? = _state.value.details) {
+    private suspend fun store(profile: MyProfile, details: ProfileDetails? = _state.value.details) = kept {
         runCatching { settingsRepository.setProfileCache(ProfileJson.encode(profile, owner())) }
         _state.value = ProfileState(profile, ProfileSupport.SUPPORTED, details)
     }
 
     /** The server's `profile` as it came (null: none) into the encrypted storage. */
-    private suspend fun storeDetails(raw: JsonObject?) = withContext(Dispatchers.IO) {
+    private suspend fun storeDetails(raw: JsonObject?) = kept { writeDetails(raw) }
+
+    /** Only while the sign-in the answer was asked for with is the app's (a change waits for [mutex] to clean up). */
+    private suspend fun <T> kept(store: suspend () -> T): T =
+        setupRepository.keepSuspending(SignIn.bound() ?: setupRepository.signIn(), store)
+
+    private suspend fun writeDetails(raw: JsonObject?) = withContext(Dispatchers.IO) {
         runCatching {
             val encoded = raw?.let { ProfileDetailsJson.encode(it, owner()) }
             if (encoded == null) secureStorage.remove(KEY_DETAILS) else secureStorage.putString(KEY_DETAILS, encoded)
         }
     }
 
-    private suspend fun forget(support: ProfileSupport) {
+    private suspend fun forget(support: ProfileSupport) = kept {
         runCatching { settingsRepository.setProfileCache(null) }
         storeDetails(null)
         _state.value = ProfileState(null, support)
@@ -202,7 +221,10 @@ class ProfileRepository @Inject constructor(
 
     private fun JsonObject.toBody(): RequestBody = toString().toRequestBody(JSON)
 
-    private suspend fun edit(call: suspend (com.gatecontrol.android.network.ApiClient) -> Response<JsonObject>): ProfileEdit {
+    private suspend fun edit(call: suspend (com.gatecontrol.android.network.ApiClient) -> Response<JsonObject>): ProfileEdit =
+        setupRepository.withSignIn(changed = { ProfileEdit.Refused(CODE_OFFLINE) }) { sendEdit(call) }
+
+    private suspend fun sendEdit(call: suspend (com.gatecontrol.android.network.ApiClient) -> Response<JsonObject>): ProfileEdit {
         val url = setupRepository.getServerUrl()
         if (url.isBlank()) return ProfileEdit.Refused(CODE_OFFLINE)
         return try {
@@ -241,7 +263,9 @@ class ProfileRepository @Inject constructor(
     }
 
     /** `GET /me/profile/export`: „Meine Daten“ as a file (at most [MAX_EXPORT] bytes). */
-    suspend fun export(): ProfileExport {
+    suspend fun export(): ProfileExport = setupRepository.withSignIn(changed = { ProfileExport.Refused(CODE_OFFLINE) }) { loadExport() }
+
+    private suspend fun loadExport(): ProfileExport {
         val url = setupRepository.getServerUrl()
         if (url.isBlank()) return ProfileExport.Refused(CODE_OFFLINE)
         return try {
@@ -331,6 +355,11 @@ class ProfileRepository @Inject constructor(
      * network time), maps the answer, then refreshes the profile from the server.
      */
     private suspend fun change(
+        call: suspend (serverUrl: String) -> Response<JsonObject>?,
+        apply: suspend (serverUrl: String, response: Response<JsonObject>) -> Unit,
+    ): ProfileResult = setupRepository.withSignIn(changed = { ProfileResult.Failed(CODE_OFFLINE) }) { sendChange(call, apply) }
+
+    private suspend fun sendChange(
         call: suspend (serverUrl: String) -> Response<JsonObject>?,
         apply: suspend (serverUrl: String, response: Response<JsonObject>) -> Unit,
     ): ProfileResult {

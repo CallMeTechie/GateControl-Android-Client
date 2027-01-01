@@ -42,7 +42,7 @@ class QuickActionRepositoryTest {
             storedWidgets.value = transform(storedWidgets.value)
         }
     }
-    private val setup = mockk<SetupRepository> { every { getServerUrl() } returns "https://gc.example.com" }
+    private val setup = mockk<SetupRepository> { every { getServerUrl() } returns "https://gc.example.com"; every { getApiToken() } returns "token" }
     private val api = mockk<ApiClient>()
     private val provider = mockk<ApiClientProvider> { every { getClient(any()) } returns api }
     private val context = mockk<Context>(relaxed = true)

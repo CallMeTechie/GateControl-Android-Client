@@ -152,8 +152,8 @@ class SshDevicesViewModel @Inject constructor(
     /** [quiet]: keep the list on screen while it loads again (after `tmux_gone`/`tmux_changed`: no spinner, no error). */
     private fun loadTmux(device: SshDevice, quiet: Boolean = false) {
         tmuxJob?.cancel()
-        if (!quiet) _sheet.value = _sheet.value?.copy(tmux = TmuxState.Loading)
         val access = api.access() ?: return
+        if (!quiet) _sheet.value = _sheet.value?.copy(tmux = TmuxState.Loading)
         tmuxJob = viewModelScope.launch {
             val r = api.tmuxSessions(device.id)
             if (!api.still(access)) return@launch

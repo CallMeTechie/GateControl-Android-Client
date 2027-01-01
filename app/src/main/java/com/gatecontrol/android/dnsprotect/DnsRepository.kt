@@ -1,8 +1,12 @@
 package com.gatecontrol.android.dnsprotect
 
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.LicenseRepository
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.network.ApiClient
 import com.gatecontrol.android.network.ApiClientProvider
 import com.google.gson.JsonObject
@@ -33,19 +37,19 @@ class DnsRepository @Inject constructor(
     private val apiClientProvider: ApiClientProvider,
     private val licenseRepository: LicenseRepository,
     private val settingsRepository: SettingsRepository,
-) {
+) : KeepsSignInData {
     private val _snapshot = MutableStateFlow<DnsSnapshot?>(null)
     val snapshot: StateFlow<DnsSnapshot?> = _snapshot.asStateFlow()
 
     /** `GET status`. An answer replaces the snapshot; "gone" drops it; no answer keeps it. */
     suspend fun refresh(nowMs: Long = System.currentTimeMillis()): DnsResult<DnsSnapshot> =
-        took(call({ plugin, lang -> pluginGet(plugin, "status", lang) }, DnsJson::status), nowMs)
+        signedIn { took(call({ plugin, lang -> pluginGet(plugin, "status", lang) }, DnsJson::status), nowMs, it) }
 
     suspend fun pause(duration: DnsDuration, target: DnsTarget = DnsTarget.Own, nowMs: Long = System.currentTimeMillis()): DnsResult<DnsSnapshot> =
-        took(call({ plugin, lang -> pluginPost(plugin, "pause", DnsJson.pauseBody(duration, target), lang) }, DnsJson::changed), nowMs)
+        signedIn { took(call({ plugin, lang -> pluginPost(plugin, "pause", DnsJson.pauseBody(duration, target), lang) }, DnsJson::changed), nowMs, it) }
 
     suspend fun resume(target: DnsTarget = DnsTarget.Own, nowMs: Long = System.currentTimeMillis()): DnsResult<DnsSnapshot> =
-        took(call({ plugin, lang -> pluginPost(plugin, "resume", DnsJson.targetBody(target), lang) }, DnsJson::changed), nowMs)
+        signedIn { took(call({ plugin, lang -> pluginPost(plugin, "resume", DnsJson.targetBody(target), lang) }, DnsJson::changed), nowMs, it) }
 
     /** `GET people` (only with `status.manage`). */
     suspend fun people(): DnsResult<DnsPeople> = call({ plugin, lang -> pluginGet(plugin, "people", lang) }) { DnsJson.people(it) }
@@ -55,20 +59,24 @@ class DnsRepository @Inject constructor(
      * (`GET permissions`), so the tab and the tile follow. Without an answer
      * nothing changes.
      */
-    suspend fun reloadPermissions() {
+    suspend fun reloadPermissions() = setupRepository.withSignIn(changed = {}) { loadPermissions(it) }
+
+    private suspend fun loadPermissions(signIn: SignIn) {
         val url = setupRepository.getServerUrl()
         if (url.isBlank()) return
         try {
             val response = withTimeoutOrNull(TIMEOUT_MS) { apiClientProvider.getClient(url).getPermissions() } ?: return
             if (!response.ok) return
             val p = response.permissions
-            licenseRepository.updatePermissions(
-                services = p.services,
-                traffic = p.traffic,
-                dns = p.dns,
-                rdp = p.rdp,
-                vpnDns = LicenseRepository.vpnDnsOf(response.vpnDns?.plugin, response.vpnDns?.state),
-            )
+            setupRepository.keep(signIn) {
+                licenseRepository.updatePermissions(
+                    services = p.services,
+                    traffic = p.traffic,
+                    dns = p.dns,
+                    rdp = p.rdp,
+                    vpnDns = LicenseRepository.vpnDnsOf(response.vpnDns?.plugin, response.vpnDns?.state),
+                )
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -76,19 +84,27 @@ class DnsRepository @Inject constructor(
         }
     }
 
+    /** One sign-in for the request and the status kept of it; after a change of it: as without a network. */
+    private suspend fun <T> signedIn(block: suspend (SignIn) -> DnsResult<T>): DnsResult<T> =
+        setupRepository.withSignIn(changed = { DnsResult.Offline }, block)
+
+    override suspend fun dropFormer() {
+        _snapshot.value = null
+    }
+
     /** The answer of a change is the whole new status. */
-    private fun took(r: DnsResult<DnsStatus>, nowMs: Long): DnsResult<DnsSnapshot> = when (r) {
+    private fun took(r: DnsResult<DnsStatus>, nowMs: Long, signIn: SignIn): DnsResult<DnsSnapshot> = when (r) {
         is DnsResult.Ok -> DnsSnapshot(r.value, nowMs).let {
-            _snapshot.value = it
+            setupRepository.keep(signIn) { _snapshot.value = it }
             DnsResult.Ok(it)
         }
         is DnsResult.Failed -> {
-            if (DnsLogic.failure(r) == DnsFailure.GONE) _snapshot.value = null
+            if (DnsLogic.failure(r) == DnsFailure.GONE) setupRepository.keep(signIn) { _snapshot.value = null }
             r
         }
         DnsResult.Offline -> DnsResult.Offline
         DnsResult.Unavailable -> {
-            _snapshot.value = null
+            setupRepository.keep(signIn) { _snapshot.value = null }
             DnsResult.Unavailable
         }
     }
