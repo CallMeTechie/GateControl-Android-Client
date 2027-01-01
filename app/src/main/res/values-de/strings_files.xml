@@ -14,6 +14,8 @@
     <string name="files_bin_empty">Papierkorb leeren</string>
     <string name="files_bin_from">war in %1$s</string>
     <string name="files_bin_none">Der Papierkorb ist leer.</string>
+    <string name="files_bin_unread">Der Papierkorb des Kontos lässt sich gerade nicht lesen.</string>
+    <string name="files_bin_whose">Papierkorb von %1$s</string>
     <string name="files_button">Dateien</string>
     <string name="files_channel">Dateien übertragen</string>
     <string name="files_close">Schließen</string>
@@ -27,6 +29,7 @@
     <string name="files_del_forever">Sofort endgültig löschen</string>
     <string name="files_del_forever_one">„%1$s“ endgültig löschen?</string>
     <string name="files_del_text">Das kommt in den Papierkorb auf dem Gerät. Von dort kannst du es 30 Tage lang zurückholen.</string>
+    <string name="files_del_text_of">Das kommt in den Papierkorb von „%1$s“ auf dem Gerät. Von dort kannst du es 30 Tage lang zurückholen.</string>
     <string name="files_delete">Löschen</string>
     <string name="files_delete_forever">Endgültig löschen</string>
     <string name="files_delete_forever_name">%1$s endgültig löschen</string>
@@ -49,6 +52,9 @@
     <string name="files_end_unavailable">Dateien gibt es auf diesem Server gerade nicht.</string>
     <string name="files_ended_title">Beendet</string>
     <string name="files_err_account_locked">Das Gerät hat dieses Konto gesperrt. Versuche es später noch einmal.</string>
+    <string name="files_err_account_lost">Die Verbindung mit den Rechten dieses Kontos ist abgebrochen. Zur Sicherheit wird in seinen Ordnern nichts mehr geändert. Schließe „Dateien“ und öffne es neu.</string>
+    <string name="files_err_account_lost_root">Die Verbindung mit den Rechten dieses Kontos ist abgebrochen. Zur Sicherheit wird in seinen Ordnern nichts mehr geändert. Beende „Als Administrator“ und starte es neu.</string>
+    <string name="files_err_account_unclear">Es ließ sich nicht sicher prüfen, welchem Konto dieser Ordner gehört. Deshalb wurde nichts geändert. Versuche es noch einmal.</string>
     <string name="files_err_areas">Es sind schon zu viele Dateibereiche offen. Schließe einen und versuche es noch einmal.</string>
     <string name="files_err_auth_failed">Die Anmeldung am Gerät hat nicht geklappt.</string>
     <string name="files_err_busy">Es laufen schon zwei Übertragungen. Warte, bis eine fertig ist.</string>
@@ -95,6 +101,7 @@
     <string name="files_err_same_place">Das liegt schon in diesem Ordner.</string>
     <string name="files_err_second_factor">Das Gerät verlangt mehr als das Passwort, zum Beispiel einen Code. Das geht nur im Terminal.</string>
     <string name="files_err_stale">Die Datei wurde inzwischen geändert.</string>
+    <string name="files_err_sudo_failed">sudo hat auf diesem Gerät anders geantwortet als erwartet. Das kommt zum Beispiel bei alten Versionen von sudo-rs vor. Aktualisiere sudo auf dem Gerät. Bis dahin geht „Als Administrator“ nur im Terminal.</string>
     <string name="files_err_sudo_limited">Dieses Konto darf auf dem Gerät nur einzelne Befehle als Administrator ausführen.</string>
     <string name="files_err_sudo_missing">Auf diesem Gerät gibt es kein sudo.</string>
     <string name="files_err_sudo_off">„Als Administrator“ ist für dich hier nicht erlaubt.</string>

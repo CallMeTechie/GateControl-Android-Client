@@ -169,6 +169,7 @@ class FilesCore(deviceId: Long, deviceName: String, @Volatile var link: FilesLin
         when {
             root && code == "denied" -> R.string.files_err_denied_root
             root && code == "no_trash" -> R.string.files_err_no_trash_root
+            root && code == "account_lost" -> R.string.files_err_account_lost_root
             else -> FilesText.error(code)
         },
     )

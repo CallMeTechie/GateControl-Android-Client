@@ -983,6 +983,18 @@
    "err_sudo_missing"
   ],
   [
+   "sudo_failed",
+   "err_sudo_failed"
+  ],
+  [
+   "account_lost",
+   "err_account_lost"
+  ],
+  [
+   "account_unclear",
+   "err_account_unclear"
+  ],
+  [
    "root_over",
    "err_root_over"
   ]

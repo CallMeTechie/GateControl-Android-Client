@@ -3,6 +3,7 @@ package com.gatecontrol.android.remote
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.network.ApiClient
 import com.gatecontrol.android.network.ApiClientProvider
+import com.gatecontrol.android.network.FormerSignIn
 import com.gatecontrol.android.remotefiles.FilesJson
 import com.gatecontrol.android.terminal.SshDevices
 import com.gatecontrol.android.terminal.TermJson
@@ -35,7 +36,7 @@ class RemoteAccess(val url: String, private val token: String) {
 
     /** Only for a request to [url]: with this sign-in, whatever the app's is by now. */
     fun sign(r: okhttp3.Request.Builder) {
-        r.header("X-API-Token", token)
+        r.header("X-API-Token", token).tag(FormerSignIn::class.java, FormerSignIn)
     }
 }
 

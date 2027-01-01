@@ -513,6 +513,8 @@ weder Terminal noch Dateien. Was die Dateien dürfen, legt der Server fest (`doc
   Ebenso nach etwa 2 Minuten hinter einer anderen App oder bei gesperrtem Handy (`RemoteFiles.front`, dazu die Uhr von
   Android in `FilesRoleReceiver`). Die Seite sagt danach, warum. Ein unveränderter Text schließt
   sich mit, einer mit Änderungen bleibt offen. Übertragungen des Kontos laufen weiter.
+- **Papierkorb eines Kontos** (GateControl mit #761): Als Administrator im Ordner eines Kontos gibt es dessen Papierkorb und den
+  von root. Die App nennt ihn je Eintrag (`whose`) und vor dem Löschen und sagt, wenn einer nicht lesbar ist (`unread`).
 - **Nur für diese Anmeldung:** Abmelden, ungültiger Zugang, anderer Server oder anderes Konto beenden Bereich, Text und
   Übertragungen sofort, ebenso die Sitzung im Terminal (`RemoteApi.still`). Der `ref` geht nie an einen anderen Server.
 - **Ende:** `ended`, `device_disabled`, `account_disabled` und 401 schließen den Bereich. Nur „Neu öffnen“ holt ein

@@ -501,7 +501,19 @@ private fun TransferBar(s: FilesState, onOpen: () -> Unit) {
 // ─── Bin ───
 
 @Composable
-private fun BinList(session: FilesSession, s: FilesState, items: List<BinItem>) {
+private fun BinList(session: FilesSession, s: FilesState, items: List<BinItem>) = Column(Modifier.fillMaxSize()) {
+    // what is missing is said above the list, not to be missed
+    s.unread?.let { code ->
+        Text(
+            stringResource(R.string.files_bin_unread) + " " + words(session.core.why(code, s.root)), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(GateControlTheme.extraColors.errorBg).padding(12.dp).testTag("bin_unread"),
+        )
+    }
+    BinEntries(session, s, items)
+}
+
+@Composable
+private fun BinEntries(session: FilesSession, s: FilesState, items: List<BinItem>) {
     if (items.isEmpty()) {
         Empty(GcIcons.Trash, stringResource(R.string.files_bin_none))
         return
@@ -516,6 +528,7 @@ private fun BinList(session: FilesSession, s: FilesState, items: List<BinItem>) 
                     GcIconSquare(size = 44.dp, background = look.bg) { Icon(look.icon, contentDescription = null, tint = look.fg, modifier = Modifier.size(22.dp)) }
                     Column(Modifier.weight(1f)) {
                         Text(FilesKit.shown(b.name), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        b.whose?.let { Text(stringResource(R.string.files_bin_whose, FilesKit.shown(it)), style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         b.at?.let { Text(stringResource(R.string.files_bin_at, FilesKit.time(it / 1000, loc)), style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1) }
                         // a line of its own: a path broken after a slash is hard to read
                         b.from?.let { Text(stringResource(R.string.files_bin_from, it), style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1, softWrap = false, overflow = TextOverflow.MiddleEllipsis) }

@@ -144,6 +144,21 @@ class FilesAreaTest {
         assertTrue(com.gatecontrol.android.network.ApiClientProvider.SENSITIVE_HEADERS.contains(FilesLink.HEADER))
 
     @Test
+    fun `the goodbye to the server of before is not laid to the sign-in of now`() = runBlocking {
+        val monitor = com.gatecontrol.android.network.MachineBindingMonitor()
+        server.before = { _, _, _ -> refuse(403, "binding_mismatch") }
+        val url = server.web.url("/").toString()
+        val link = FilesLink(url, okhttp3.OkHttpClient.Builder().addInterceptor(monitor).build(), FakeFilesServer.REF, still = { false }, access = com.gatecontrol.android.remote.RemoteAccess(url, "alt"))
+        link.bye()
+        assertEquals("alt", server.requests.single().getHeader("X-API-Token"))
+        assertNull(monitor.error.value)
+        // any other request is still watched
+        val now = FilesLink(url, okhttp3.OkHttpClient.Builder().addInterceptor(monitor).build(), FakeFilesServer.REF)
+        try { now.act("list", false, json()) } catch (_: FilesFault) { }
+        assertEquals(com.gatecontrol.android.network.MachineBindingError.MISMATCH, monitor.error.value)
+    }
+
+    @Test
     fun `refusals are told apart`() {
         fun f(status: Int, body: String?) = FilesLink.fault(status, body?.let { com.google.gson.JsonParser.parseString(it).asJsonObject }).code
         assertEquals("ended", f(410, """{"ok":false,"error":"ended"}"""))
@@ -534,6 +549,84 @@ class FilesAreaTest {
         s.reply<FilesAsk.Choice>("yes")
         until("gone") { s.state.value.entries.isEmpty() }
         assertTrue(server.bodies.last { it["op"].asString == "remove" }["forever"].asBoolean)
+    }
+
+    @Test
+    fun `as administrator in the folder of an account - its bin is named, without one it may go for good`() = runBlocking {
+        server.sudo = true
+        server.files["/home/demo/a.txt"] = ByteArray(1)
+        var has = ok("bin" to true, "forever" to true, "whose" to "mia")
+        server.before = { op, _, _ -> if (op == "root_on") ok() else if (op == "has_bin") has else null }
+        val s = opened()
+        on { s.becomeRoot() }
+        until("root") { s.state.value.root && !s.state.value.busy }
+        val file = s.state.value.entries.single()
+        on { s.remove(listOf(file)) }
+        assertEquals("mia", s.reply<FilesAsk.Delete>(null).whose)
+        // a folder of somebody else goes into the bin of root
+        on { s.remove(listOf(file, FEntry(id("x"), "x", "dir", owner = "root"))) }
+        assertNull(s.reply<FilesAsk.Delete>(null).whose)
+        on { s.remove(listOf(file, FEntry(id("x"), "x", "dir", owner = "mia"))) }
+        assertEquals("mia", s.reply<FilesAsk.Delete>(null).whose)
+
+        // „for good“ is not offered where the server says it does not go; an older one does not say
+        has = ok("bin" to true, "forever" to false)
+        on { s.remove(listOf(file)) }
+        assertFalse(s.reply<FilesAsk.Delete>(null).mayForever)
+        has = ok("bin" to true)
+        on { s.remove(listOf(file)) }
+        assertTrue(s.reply<FilesAsk.Delete>(null).mayForever)
+
+        // no bin there: with the rights of the account it may be asked
+        has = ok("bin" to false, "forever" to true, "whose" to "mia")
+        on { s.remove(listOf(file)) }
+        assertTrue(s.reply<FilesAsk.Choice>("yes").warn)
+        until("gone") { server.files.isEmpty() }
+        assertTrue(server.bodies.last { it["op"].asString == "remove" }["forever"].asBoolean)
+
+        // an older server says nothing of it: as before, root never deletes for good
+        has = ok("bin" to false)
+        on { s.remove(listOf(file)) }
+        assertTrue(s.reply<FilesAsk.Choice>(null).actions.isEmpty())
+        assertEquals(1, server.seen.count { it == "remove" })
+    }
+
+    @Test
+    fun `two bins - whose an entry is, one that cannot be read is said and not emptied`() = runBlocking {
+        val items = """[{"id":"1000~a.1","name":"a.txt","from":"/home/mia","at":1798748000000,"type":"file","size":1,"whose":"mia"},{"id":"b.2","name":"b.txt","type":"file","whose":"root"},{"id":"c.3","name":"c.txt","type":"file"}]"""
+        server.before = { op, b, _ ->
+            when {
+                op == "bin" -> ok("items" to com.google.gson.JsonParser.parseString(items), "unread" to "account_lost")
+                op == "bin_do" && b!!["what"].asString == "empty" -> refuse(409, "account_lost")
+                op == "bin_do" -> ok("done" to b!!["ids"].asJsonArray)
+                else -> null
+            }
+        }
+        val s = opened()
+        on { s.openBin() }
+        until("bin") { s.state.value.bin != null }
+        assertEquals(listOf("mia", "root", null), s.state.value.bin!!.map { it.whose })
+        assertEquals("account_lost", s.state.value.unread)
+        on { s.restore(s.state.value.bin!!.first()) }
+        until("restored") { "bin_do" in server.seen }
+        assertEquals("1000~a.1", server.bodies.last { it["op"].asString == "bin_do" }["ids"].asJsonArray.single().asString)
+        until("idle") { !s.state.value.busy && s.core.running == 0 }
+        on { s.emptyBin() }
+        s.reply<FilesAsk.Choice>("yes")
+        assertEquals(R.string.files_err_account_lost, s.reply<FilesAsk.Choice>(null).lines.single().id())
+
+        // an older server
+        server.before = { op, _, _ -> if (op == "bin") ok("items" to com.google.gson.JsonParser.parseString(items)) else null }
+        on { s.reload() }
+        until("all of it") { s.state.value.unread == null }
+    }
+
+    @Test
+    fun `the lost rights of an account - as administrator another way out than as root himself`() {
+        val s = session()
+        assertEquals(R.string.files_err_account_lost_root, s.core.why("account_lost", true).id())
+        assertEquals(R.string.files_err_account_lost, s.core.why("account_lost", false).id())
+        assertEquals(R.string.files_err_account_unclear, s.core.why("account_unclear", true).id())
     }
 
     @Test

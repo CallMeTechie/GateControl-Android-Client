@@ -394,6 +394,28 @@ class FilesUiTest {
         away()
     }
 
+    private fun twoBins() {
+        folder()
+        rule.runOnUiThread { session.core.setRoot(true) }
+        session.core.set { copy(unread = "account_lost", bin = listOf(BinItem("1000~a", "alt.html", "/home/demo/webseite", (now - 60) * 1000, "file", 900, "demo"), BinItem("b", "nginx.conf", "/etc/nginx", (now - day) * 1000, "file", 90, "root"))) }
+        show()
+        rule.onNodeWithText("Papierkorb von demo").assertIsDisplayed()
+        rule.onNodeWithText("Papierkorb von root").assertIsDisplayed()
+        rule.onNodeWithText("Der Papierkorb des Kontos lässt sich gerade nicht lesen.", substring = true).assertIsDisplayed()
+        shoot("papierkorb-zwei")
+        ask(FilesAsk.Delete(com.gatecontrol.android.remotefiles.n(com.gatecontrol.android.R.plurals.files_del_title, 1, "logo.png"), entries.subList(4, 5), "demo"))
+        rule.onNodeWithText("Das kommt in den Papierkorb von „demo“ auf dem Gerät.", substring = true).assertIsDisplayed()
+        shoot("loeschen-konto")
+    }
+
+    @Test fun `two bins light`() = twoBins()
+
+    @Test
+    fun `two bins dark`() {
+        dark = true
+        twoBins()
+    }
+
     private fun sharing() {
         var chosen: SshDevice? = null
         rule.setContent { GateControlTheme(darkTheme = dark) { Surface(color = MaterialTheme.colorScheme.surface) { ShareDevices(4, listOf("garten.jpg", "haus.jpg", "rechnung.pdf"), listOf(device, device.copy(id = 8, name = "Test-Server", description = "Ausprobieren")), { chosen = it }) } } }

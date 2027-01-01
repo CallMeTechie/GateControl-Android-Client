@@ -14,6 +14,8 @@
     <string name="files_bin_empty">Empty bin</string>
     <string name="files_bin_from">was in %1$s</string>
     <string name="files_bin_none">The bin is empty.</string>
+    <string name="files_bin_unread">The bin of the account cannot be read right now.</string>
+    <string name="files_bin_whose">bin of %1$s</string>
     <string name="files_button">Files</string>
     <string name="files_channel">File transfers</string>
     <string name="files_close">Close</string>
@@ -27,6 +29,7 @@
     <string name="files_del_forever">Delete permanently right away</string>
     <string name="files_del_forever_one">Permanently delete “%1$s”?</string>
     <string name="files_del_text">This goes to the bin on the device. You can restore it from there for 30 days.</string>
+    <string name="files_del_text_of">This goes into the bin of “%1$s” on the device. You can get it back from there for 30 days.</string>
     <string name="files_delete">Delete</string>
     <string name="files_delete_forever">Delete permanently</string>
     <string name="files_delete_forever_name">Delete %1$s permanently</string>
@@ -49,6 +52,9 @@
     <string name="files_end_unavailable">Files are not available on this server right now.</string>
     <string name="files_ended_title">Ended</string>
     <string name="files_err_account_locked">The device has locked this account. Try again later.</string>
+    <string name="files_err_account_lost">The connection with the rights of this account broke off. To be safe, nothing more is changed in its folders. Close “Files” and open it again.</string>
+    <string name="files_err_account_lost_root">The connection with the rights of this account broke off. To be safe, nothing more is changed in its folders. End “As administrator” and start it again.</string>
+    <string name="files_err_account_unclear">It could not be checked safely which account this folder belongs to. So nothing was changed. Try again.</string>
     <string name="files_err_areas">Too many file areas are open already. Close one and try again.</string>
     <string name="files_err_auth_failed">Signing in to the device did not work.</string>
     <string name="files_err_busy">Two transfers are already running. Wait until one has finished.</string>
@@ -95,6 +101,7 @@
     <string name="files_err_same_place">It is already in this folder.</string>
     <string name="files_err_second_factor">The device asks for more than the password, for example a code. That is only possible in the terminal.</string>
     <string name="files_err_stale">The file has been changed meanwhile.</string>
+    <string name="files_err_sudo_failed">sudo on this device answered in an unexpected way. This happens, for example, with old versions of sudo-rs. Update sudo on the device. Until then, “As administrator” only works in the terminal.</string>
     <string name="files_err_sudo_limited">This account may only run certain commands as administrator on the device.</string>
     <string name="files_err_sudo_missing">There is no sudo on this device.</string>
     <string name="files_err_sudo_off">“As administrator” is not allowed for you here.</string>

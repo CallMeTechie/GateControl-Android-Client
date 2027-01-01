@@ -232,8 +232,15 @@ private fun ColumnScope.Delete(a: FilesAsk.Delete, onAnswer: (Any?) -> Unit) {
     Title(words(a.title))
     Body {
         Names(a.names)
-        Line(stringResource(if (forever) R.string.files_forever_text else R.string.files_del_text), warn = forever)
-        Tick(stringResource(R.string.files_del_forever), forever) { forever = it }
+        Line(
+            when {
+                forever -> stringResource(R.string.files_forever_text)
+                a.whose != null -> stringResource(R.string.files_del_text_of, FilesKit.shown(a.whose))
+                else -> stringResource(R.string.files_del_text)
+            },
+            warn = forever,
+        )
+        if (a.mayForever) Tick(stringResource(R.string.files_del_forever), forever) { forever = it }
     }
     Buttons {
         Cancel(onAnswer)

@@ -251,18 +251,20 @@ class FilesSession(
         val w = core.hereOf(list[0])
         core.go {
             // when it cannot say: the answer to the deletion does
-            val bin = try {
-                core.act(w, "has_bin").get("bin")?.let { it.isJsonPrimitive && it.asBoolean } == true
+            val has = try {
+                FilesJson.hasBin(core.act(w, "has_bin"))
             } catch (_: FilesFault) {
-                true
+                HasBin(bin = true, whose = null, forever = null)
             }
             if (w.turn != core.turn || s.over) return@go // the role changed while it was asked
             when {
-                bin -> {
-                    val forever = core.ask<Boolean>(FilesAsk.Delete(n(R.plurals.files_del_title, list.size, list[0].name), list)) ?: return@go
-                    removeNow(w, list, forever, null)
+                has.bin -> {
+                    // a folder of somebody else in there goes into the bin of root
+                    val his = has.whose?.takeIf { name -> list.none { it.type == "dir" && it.owner != name } }
+                    val forever = core.ask<Boolean>(FilesAsk.Delete(n(R.plurals.files_del_title, list.size, list[0].name), list, his, mayForever = has.forever != false)) ?: return@go
+                    removeNow(w, list, forever, null, has.forever == true)
                 }
-                w.root -> core.tell(t(R.string.files_no_bin_root), core.why("no_trash", true))
+                w.root && has.forever != true -> core.tell(t(R.string.files_no_bin_root), core.why("no_trash", true))
                 else -> noBin(w, list, null)
             }
         }
@@ -314,15 +316,16 @@ class FilesSession(
     private fun partly(done: Int, all: Int, code: String, w: Where): Words =
         j(if (all > 1) t(R.string.files_partly, core.num(done), core.num(all)) else null, core.why(code, w.root))
 
-    private suspend fun removeNow(w: Where, list: List<FEntry>, forever: Boolean, confirm: String?) {
+    /** [may]: as root it may be deleted for good without a bin, with the rights of the account. */
+    private suspend fun removeNow(w: Where, list: List<FEntry>, forever: Boolean, confirm: String?, may: Boolean = false) {
         val of = list.associateBy { it.id }
         val r = inPieces(w, "remove", list.map { it.id }, "forever" to forever, "confirm" to confirm)
         fun with(code: String) = r.failed.filter { it.second == code }.mapNotNull { of[it.first] }
         unpick(w)
         after(w)
         val system = with("system")
-        // as administrator nothing is deleted without the bin: there is nothing to ask
-        val asks = !forever && !w.root
+        // as administrator nothing is deleted without the bin (but over the rights of an account): there is nothing to ask
+        val asks = !forever && (!w.root || may)
         val noBin = if (asks) with("no_trash") else emptyList()
         val rest = r.failed.filter { it.second != "system" && (!asks || it.second != "no_trash") }
         if (r.done.isNotEmpty()) core.say(n(if (forever && r.kept.isEmpty()) R.plurals.files_deleted else R.plurals.files_put_away, r.done.size))
@@ -334,7 +337,7 @@ class FilesSession(
         if (noBin.isNotEmpty()) noBin(w, noBin, confirm)
         system.firstOrNull()?.takeIf { confirm == null || list.size > 1 }?.let { e ->
             val typed = typeName(e.name, t(R.string.files_system_title, e.name), t(R.string.files_delete)) ?: return
-            removeNow(w, listOf(e), forever, typed)
+            removeNow(w, listOf(e), forever, typed, may)
         }
     }
 
@@ -506,8 +509,8 @@ class FilesSession(
         val w = core.here()
         core.set { copy(busy = true, picked = emptySet()) }
         try {
-            val items = FilesJson.bin(core.act(w, "bin")) ?: throw FilesFault("other")
-            if (core.shows(w)) core.set { copy(bin = items, fault = null) }
+            val b = FilesJson.binList(core.act(w, "bin")) ?: throw FilesFault("other")
+            if (core.shows(w)) core.set { copy(bin = b.items, unread = b.unread, fault = null) }
         } catch (e: FilesFault) {
             if (!s.over && core.shows(w)) core.set { copy(fault = Fault(e.code, dir), bin = null) }
         } finally {

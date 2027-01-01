@@ -207,4 +207,37 @@ class SshDevicesViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf("neu"), vm.devices.value.map { it.name })
     }
+
+    @Test
+    fun `a late refusal of the server before does not lock the same number on the new one`() = runTest(dispatcher) {
+        fun changed() {
+            access = RemoteAccess("https://zwei.beispiel/", "zwei")
+        }
+        coEvery { api.termTicket(any(), any(), any(), any(), any(), any()) } coAnswers {
+            changed()
+            RemoteResult.Failed("host_key_mismatch", 409)
+        }
+        val vm = model()
+        vm.select(device)
+        advanceUntilIdle()
+        vm.connect(null, false)
+        advanceUntilIdle()
+        assertEquals(emptySet<Long>(), vm.locked.value)
+
+        // the same while the tmux sessions are asked for
+        access = RemoteAccess("https://eins.beispiel/", "eins")
+        coEvery { api.tmuxSessions(2) } coAnswers {
+            changed()
+            RemoteResult.Failed("host_key_mismatch", 409)
+        }
+        vm.select(device)
+        advanceUntilIdle()
+        assertEquals(emptySet<Long>(), vm.locked.value)
+
+        // from the server of now it locks
+        coEvery { api.tmuxSessions(2) } returns RemoteResult.Failed("host_key_mismatch", 409)
+        vm.select(device)
+        advanceUntilIdle()
+        assertEquals(setOf(2L), vm.locked.value)
+    }
 }

@@ -153,8 +153,11 @@ class SshDevicesViewModel @Inject constructor(
     private fun loadTmux(device: SshDevice, quiet: Boolean = false) {
         tmuxJob?.cancel()
         if (!quiet) _sheet.value = _sheet.value?.copy(tmux = TmuxState.Loading)
+        val access = api.access() ?: return
         tmuxJob = viewModelScope.launch {
-            val state = when (val r = api.tmuxSessions(device.id)) {
+            val r = api.tmuxSessions(device.id)
+            if (!api.still(access)) return@launch
+            val state = when (r) {
                 is RemoteResult.Ok -> stateOf(r.value)
                 is RemoteResult.Failed -> when (r.code) {
                     "tmux_unavailable" -> TmuxState.Missing
@@ -186,6 +189,7 @@ class SshDevicesViewModel @Inject constructor(
         val s = _sheet.value ?: return
         if (s.killing || s.connecting || (s.tmux as? TmuxState.Loaded)?.list?.kill != true) return
         val device = s.device
+        val access = api.access() ?: return
         _sheet.value = s.copy(killing = true, killError = null)
         tmuxJob?.cancel()
         viewModelScope.launch {
@@ -194,7 +198,7 @@ class SshDevicesViewModel @Inject constructor(
                 is TmuxKill.Window -> api.tmuxKill(device.id, k.session, k.window)
                 is TmuxKill.Detached -> api.tmuxKillDetached(device.id, k.sessions)
             }
-            if (_sheet.value?.device?.id != device.id) return@launch
+            if (_sheet.value?.device?.id != device.id || !api.still(access)) return@launch
             when (r) {
                 is RemoteResult.Ok -> {
                     val list = r.value.list
@@ -241,7 +245,10 @@ class SshDevicesViewModel @Inject constructor(
         val access = api.access() ?: return
         _sheet.value = s.copy(connecting = true, error = null, confirm = null)
         viewModelScope.launch {
-            when (val r = api.termTicket(s.device.id, choice, s.device.recording, record, files = s.device.files != null, confirm = confirmed)) {
+            val r = api.termTicket(s.device.id, choice, s.device.recording, record, files = s.device.files != null, confirm = confirmed)
+            // a refusal of the server of before says nothing about the device with this number on the new one
+            if (r !is RemoteResult.Ok && !api.still(access)) return@launch
+            when (r) {
                 is RemoteResult.Ok -> {
                     val started = sessions.start(r.value, s.device.name, access, window.takeIf { choice is TmuxChoice.Attach })
                     _sheet.value = null

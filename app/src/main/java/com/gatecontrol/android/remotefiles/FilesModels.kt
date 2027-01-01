@@ -68,10 +68,19 @@ data class Listing(
 
 data class Started(val dir: String, val home: String, val write: Boolean, val account: String?, val sudo: Boolean)
 
-/** An entry of the bin; [at] in milliseconds. */
-data class BinItem(val id: String, val name: String, val from: String?, val at: Long?, val type: String, val size: Long?) {
+/**
+ * An entry of the bin; [at] in milliseconds. [whose]: as administrator in the folder of an account there are two bins, this
+ * says which one it lies in (GateControl from #761 on; null: there is only one).
+ */
+data class BinItem(val id: String, val name: String, val from: String?, val at: Long?, val type: String, val size: Long?, val whose: String? = null) {
     val entry: FEntry get() = FEntry(id, name, type, size)
 }
+
+/** What lies in the bin; [unread]: why that of the account cannot be read just now. */
+data class BinList(val items: List<BinItem>, val unread: String?)
+
+/** Does what is deleted go into a bin? [whose]: into that of this account. [forever]: may it be deleted for good here? null: an older server does not say. */
+data class HasBin(val bin: Boolean, val whose: String?, val forever: Boolean?)
 
 data class Rights(val type: String, val mode: Int, val owner: String, val group: String, val mine: Boolean)
 
@@ -182,9 +191,13 @@ object FilesJson {
         )
     }
 
-    fun bin(b: JsonObject): List<BinItem>? = b.arr("items")?.objects()?.mapNotNull { o ->
+    fun hasBin(b: JsonObject): HasBin = HasBin(b.bool("bin") == true, b.str("whose")?.take(100)?.takeIf { it.isNotBlank() }, b.bool("forever"))
+
+    fun binList(b: JsonObject): BinList? = bin(b)?.let { BinList(it, b.str("unread")?.take(40)) }
+
+    private fun bin(b: JsonObject): List<BinItem>? = b.arr("items")?.objects()?.mapNotNull { o ->
         val id = o.str("id")?.takeIf { it.length in 1..24_000 } ?: return@mapNotNull null
-        BinItem(id, o.name("name") ?: return@mapNotNull null, o.name("from"), o.long("at"), o.str("type")?.takeIf { it in TYPES } ?: "other", o.long("size"))
+        BinItem(id, o.name("name") ?: return@mapNotNull null, o.name("from"), o.long("at"), o.str("type")?.takeIf { it in TYPES } ?: "other", o.long("size"), o.str("whose")?.take(100)?.takeIf { it.isNotBlank() })
     }?.distinctBy { it.id }?.toList()
 
     fun rights(b: JsonObject): Rights? {

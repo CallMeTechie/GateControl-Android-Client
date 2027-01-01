@@ -82,6 +82,8 @@ data class FilesState(
     val hidden: Boolean = false,
     val picked: Set<String> = emptySet(),
     val bin: List<BinItem>? = null,
+    /** Why the bin of the account cannot be read; what is shown is not all then. */
+    val unread: String? = null,
     val find: FindUi? = null,
     val transfers: List<TransferUi> = emptyList(),
     val asks: List<FilesAsk> = emptyList(),
@@ -137,8 +139,8 @@ sealed class FilesAsk {
     /** Something of the system: its name has to be typed. */
     class TypeName(val title: Words, val name: String, val label: Words) : FilesAsk()
 
-    /** Answer: true = for good. */
-    class Delete(val title: Words, val names: List<FEntry>) : FilesAsk()
+    /** Answer: true = for good. [whose]: it goes into the bin of this account. */
+    class Delete(val title: Words, val names: List<FEntry>, val whose: String? = null, /** Is „for good“ offered? */ val mayForever: Boolean = true) : FilesAsk()
 
     class Taken(val name: String, val many: Boolean) : FilesAsk()
 
