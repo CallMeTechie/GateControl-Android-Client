@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.183.0] - 2027-01-01
+
+### Features
+- Dateien auf SSH-Geräten ansehen, übertragen und ändern (#360)
+
+---
+
 ## [1.182.1] - 2026-12-30
 
 ### Fixes
