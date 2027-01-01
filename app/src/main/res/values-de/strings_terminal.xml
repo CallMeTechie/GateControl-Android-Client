@@ -54,7 +54,7 @@
     <string name="term_status_ended">Beendet</string>
     <string name="term_status_recording">Wird aufgezeichnet</string>
     <string name="term_status_view">Nur ansehen</string>
-    <string name="term_connecting_again">Verbinde neu … Das Bild ist noch von vorhin. Eingaben kommen erst an, wenn die Verbindung steht.</string>
+    <string name="term_connecting_again">Verbinde neu … Das Bild ist noch von vorhin. Was du jetzt tippst, wird nicht gesendet.</string>
     <string name="term_connecting_to">Verbinde mit %1$s …</string>
     <string name="term_recording_dot">Diese Sitzung wird aufgezeichnet</string>
     <string name="term_lost_title">Verbindung unterbrochen</string>
