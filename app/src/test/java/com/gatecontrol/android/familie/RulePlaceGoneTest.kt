@@ -11,6 +11,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 
 /** The server answers 404 to the event of a place: the list is fetched at once, but that never turns in circles. */
@@ -28,7 +29,7 @@ class RulePlaceGoneTest {
         // a server that lists the place and does not know it either: registering it reports it again
         coEvery { api.presenceWatch() } coAnswers { FamilieResult.Ok(RuleWatch(emptyList(), "v")) }
         coEvery { registrar.applyRules(any()) } coAnswers { watcher.placeGone() }
-        watcher.placeGone()
+        withTimeout(10_000) { watcher.placeGone() }
         coVerify(exactly = 1) { api.presenceWatch() }
         coVerify(exactly = 1) { registrar.applyRules(emptyList()) }
         now += 9 * 60_000

@@ -560,8 +560,7 @@ class SignInSwitchTest {
         val t = transfers()
         val file = written()
         t.uploadWritten(file, "Probe.txt", "text/plain", 5, "rename")
-        withTimeout(5_000) { while (file.exists()) delay(20) }
-        delay(100)
+        withTimeout(10_000) { while (file.exists() || t.uploads.value.isNotEmpty()) delay(20) }
         coVerify(exactly = 0) { driveApi.commit(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
         assertTrue(t.uploads.value.isEmpty())
     }

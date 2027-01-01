@@ -442,11 +442,6 @@ class DriveTransfers @Inject constructor(
         val (sending, rests) = mutex.withLock { (queue + listOfNotNull(current)).any { it.kept != null } to resting.any { it.kept != null } }
         if (!sending && !rests || setup.isExpired() || _paused.value) return unplan()
         val longest = longest()
-        // a scan came into a long silence: it does not wait for its end
-        if (offlineUntil - now > longest) {
-            offlineUntil = now + longest
-            written.offline = silent to offlineUntil
-        }
         val wanted = when {
             sending && network.waitsForWifi() -> 0
             sending && offlineWait?.isActive == true -> offlineUntil - now
