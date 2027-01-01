@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.185.0] - 2027-01-01
+
+### Features
+- Uploads gehen weiter, auch wenn Android die App beendet hat, große Dateien dort, wo sie aufhörten (#365)
+
+---
+
 ## [1.184.0] - 2027-01-01
 
 ### Features
