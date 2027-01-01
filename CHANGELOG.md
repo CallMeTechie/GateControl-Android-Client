@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.183.1] - 2027-01-01
+
+### Fixes
+- Aktionen, die erst unterwegs sind, nicht als erledigt anzeigen; Regelprotokoll mit nachgereichtem Ergebnis (#361)
+
+---
+
 ## [1.183.0] - 2027-01-01
 
 ### Features
