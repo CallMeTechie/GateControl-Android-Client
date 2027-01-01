@@ -240,6 +240,9 @@
     <string name="mail_attachment_loading">Loading …</string>
     <string name="mail_attachment_still_loading">The attachment is still being loaded from the provider – please open it again in a moment.</string>
     <string name="mail_pictures_loading">Embedded pictures are loading …</string>
+    <string name="mail_attachment_gone_title">Attachment is gone</string>
+    <string name="mail_attachment_gone">The attachment “%1$s” is no longer there because its mail was deleted. Remove it and send again.</string>
+    <string name="mail_err_attachment_gone">An attachment is no longer there because its mail was deleted. Remove it and send again.</string>
     <string name="mail_err_busy">The provider is busy right now – please try again in a moment.</string>
     <string name="mail_err_microsoft_off">Microsoft sign-in is not set up on the server.</string>
     <string name="mail_err_attachments_unsupported">Microsoft accounts cannot send files from the device or from another account’s mail. Attach them from Drive (as a link) or remove them.</string>

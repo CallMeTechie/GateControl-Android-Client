@@ -439,6 +439,16 @@ object MailLogic {
     fun withDraftScanWarnings(kept: List<MWarning>, fresh: List<MWarning>): List<MWarning> =
         kept.filter { it.kind != MediaScanJson.ATTACHMENT_BLOCKED } + fresh.filter { it.kind == MediaScanJson.ATTACHMENT_BLOCKED }
 
+    /** Mail 1.20.1: an attachment of the draft is gone, the mail it came from was deleted. */
+    const val ATTACHMENT_GONE = "attachment_gone"
+
+    /** The attachment `409 attachment_gone { attachmentId, name }` ([error]) speaks of; null when the draft has none such. */
+    fun goneAttachment(error: com.google.gson.JsonObject?, attachments: List<MDraftAttachment>): MDraftAttachment? {
+        val id = error?.get("attachmentId")?.takeIf { it.isJsonPrimitive }?.asString?.toLongOrNull()
+        val name = error?.get("name")?.takeIf { it.isJsonPrimitive }?.asString
+        return attachments.firstOrNull { it.id == id } ?: attachments.singleOrNull { it.name == name }
+    }
+
     /** The attachment of an embedded picture's path `cid/<mail>/<attachment>`; null for anything else. */
     fun cidAttachment(path: String): Long? {
         val parts = path.split('/')

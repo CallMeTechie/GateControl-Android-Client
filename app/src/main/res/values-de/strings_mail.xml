@@ -240,6 +240,9 @@
     <string name="mail_attachment_loading">Wird gerade geladen …</string>
     <string name="mail_attachment_still_loading">Der Anhang wird noch vom Anbieter geladen – bitte gleich noch einmal öffnen.</string>
     <string name="mail_pictures_loading">Eingebettete Bilder werden gerade geladen …</string>
+    <string name="mail_attachment_gone_title">Anhang nicht mehr da</string>
+    <string name="mail_attachment_gone">Der Anhang „%1$s“ ist nicht mehr da, weil die Mail dazu gelöscht wurde. Entferne ihn und sende neu.</string>
+    <string name="mail_err_attachment_gone">Ein Anhang ist nicht mehr da, weil die Mail dazu gelöscht wurde. Entferne ihn und sende neu.</string>
     <string name="mail_err_busy">Der Anbieter ist gerade beschäftigt – bitte gleich noch einmal versuchen.</string>
     <string name="mail_err_microsoft_off">Die Microsoft-Anmeldung ist auf dem Server nicht eingerichtet.</string>
     <string name="mail_err_attachments_unsupported">Microsoft-Konten können keine Dateien vom Gerät oder aus Mails anderer Konten senden. Hänge sie aus Drive an (als Link) oder entferne sie.</string>
