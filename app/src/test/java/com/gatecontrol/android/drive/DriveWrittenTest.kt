@@ -62,7 +62,7 @@ class DriveWrittenTest {
     }
 
     private suspend fun DriveTransfers.until(what: (DriveTransfers.Upload) -> Boolean) =
-        withTimeout(5_000) { while (uploads.value.none(what)) delay(20) }
+        withTimeout(5_000) { while (uploads.value.none(what)) { kotlinx.coroutines.yield(); if (uploads.value.none(what)) delay(1) } }
 
     private fun there() { coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Ok(DUploadCheck(exists = false, same = true, node = null)) }
 
@@ -306,6 +306,28 @@ class DriveWrittenTest {
         there()
         better.value++
         t.until { it.state == DriveTransfers.State.SAME }
+    }
+
+    @Test
+    fun `back just when the queue stops - the nudge is not lost`() = runBlocking {
+        val t = transfers()
+        t.nudgeMs = 0
+        var online = true
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } answers {
+            if (online) DResult.Ok(DUploadCheck(exists = false, same = true, node = null)) else DResult.Offline
+        }
+        // the moment between the last look of the queue and its end is short: many tries, each a little later
+        repeat(400) { n ->
+            online = false
+            t.scan()
+            t.until { it.code == "network_wait" }
+            online = true
+            val until = System.nanoTime() + n * 500L
+            while (System.nanoTime() < until) Unit
+            better.value++
+            withTimeout(5_000) { while (t.uploads.value.any { it.state != DriveTransfers.State.SAME }) kotlinx.coroutines.yield() }
+            t.clearFinished()
+        }
     }
 
     @Test

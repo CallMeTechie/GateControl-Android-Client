@@ -4,6 +4,8 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -167,21 +169,23 @@ class SignInTest {
 
     @Test
     fun `the sign-in and its number change together`() {
-        val seen = java.util.concurrent.ConcurrentHashMap<Long, String>()
-        val odd = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-        var run = true
-        val readers = List(3) {
-            thread {
-                while (run) {
-                    val (n, owner) = setup.atOneMoment { revision.value to readSignIn()?.owner.orEmpty() }
-                    seen.putIfAbsent(n, owner)?.let { if (it != owner) odd += "$n" }
-                }
+        var early = 0
+        // called where the number changes: whoever looks at both then has to wait until the change is through
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            setup.revision.drop(1).collect {
+                val reader = thread { setup.atOneMoment { revision.value to readSignIn() } }
+                reader.join(150)
+                if (!reader.isAlive) early++
             }
         }
-        repeat(3_000) { setup.save("https://one.example", "t$it", 1) }
-        run = false
-        readers.forEach { it.join(5_000) }
-        assertEquals(emptySet<String>(), odd.toSet())
+        setup.save("https://two.example", "t2", 1)
+        setup.expire()
+        setup.save("https://two.example", "t3", 1)
+        stored.remove("server_url")
+        setup.restoreServerUrl("https://two.example")
+        setup.clear()
+        job.cancel()
+        assertEquals(0, early)
     }
 
     @Test
