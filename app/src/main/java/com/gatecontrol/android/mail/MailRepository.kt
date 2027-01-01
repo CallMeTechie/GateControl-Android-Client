@@ -6,6 +6,10 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import com.gatecontrol.android.MailSigninActivity
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.readSignIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.support.CrashReports
 import com.google.gson.JsonElement
@@ -164,16 +168,18 @@ class MailRepository @Inject constructor(
     }
 
     /** `GET me` (and the folders) now. */
-    suspend fun refresh(): MResult<MMe> {
+    suspend fun refresh(): MResult<MMe> = cache.setupRepository.withSignIn(changed = { MResult.Offline }) { load(it) }
+
+    private suspend fun load(signIn: SignIn): MResult<MMe> {
         val r = api.me()
         when (r) {
             is MResult.Ok -> {
-                _me.value = r.value.first
+                cache.setupRepository.keep(signIn) { _me.value = r.value.first }
                 _meError.value = null
                 meAt = SystemClock.elapsedRealtime()
                 cache.putMe(r.value.second)
                 api.folders().valueOrNull()?.let { (f, raw) ->
-                    _folders.value = f
+                    cache.setupRepository.keep(signIn) { _folders.value = f }
                     cache.putFolders(raw)
                 }
             }
@@ -284,7 +290,14 @@ class MailStartup @Inject constructor(
             }
         }
         scope.launch {
-            setupRepository.revision.drop(1).collect { if (cache.hasData()) repository.get().forget() }
+            // the same sign-in saved again keeps its copy
+            var before = setupRepository.readSignIn()?.owner
+            setupRepository.revision.drop(1).collect {
+                val now = setupRepository.readSignIn()?.owner ?: return@collect
+                // also when the server signed the app out: there is nothing unsent in this copy
+                if ((now != before || setupRepository.isExpired()) && cache.hasData()) repository.get().forget()
+                before = now
+            }
         }
         scope.launch {
             api.unauthorized.collect { if (cache.hasData()) repository.get().forget() }

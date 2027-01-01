@@ -39,7 +39,7 @@ class LocationShareRepositoryTest {
         coEvery { setLocationSharing(any()) } coAnswers { enabled.value = firstArg() }
         coEvery { setLocationLastSent(any()) } coAnswers { lastSent.value = firstArg() }
     }
-    private val setup = mockk<SetupRepository> { every { getServerUrl() } returns "https://gc.example.com" }
+    private val setup = mockk<SetupRepository> { every { getServerUrl() } returns "https://gc.example.com"; every { getApiToken() } returns "token" }
     private val api = mockk<ApiClient>()
     private val provider = mockk<ApiClientProvider> { every { getClient(any()) } returns api }
     private val context = mockk<Context>(relaxed = true)

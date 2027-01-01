@@ -11,7 +11,10 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.drive.DMe
 import com.gatecontrol.android.drive.DNode
 import com.gatecontrol.android.drive.DResult
@@ -21,7 +24,6 @@ import com.gatecontrol.android.drive.DriveLive
 import com.gatecontrol.android.drive.DriveLogic
 import com.gatecontrol.android.drive.DriveSettings
 import com.gatecontrol.android.drive.work.DriveWorkLabeler
-import com.gatecontrol.android.familie.PluginDirectory
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -50,11 +52,11 @@ class DrivePhotoLabels @Inject constructor(
     private val live: DriveLive,
     private val labeler: DriveWorkLabeler,
     private val setup: SetupRepository,
-) {
+) : KeepsSignInData {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val lock = Mutex()
 
-    private fun owner() = PluginDirectory.ownerKey(setup.getServerUrl(), setup.getApiToken())
+    private fun owner() = setup.signIn().owner
 
     /** The prefs of this login (another login starts afresh). */
     private fun mine() {
@@ -63,6 +65,10 @@ class DrivePhotoLabels @Inject constructor(
             clear()
             putString(KEY_OWNER, owner())
         }
+    }
+
+    override suspend fun dropFormer(owner: String) {
+        if (prefs.getString(KEY_OWNER, null).let { it != null && it != owner }) prefs.edit { clear() }
     }
 
     private suspend fun enabled(): Boolean = live.supports(DMe.FEATURE_PHOTO_SEARCH)
@@ -89,7 +95,9 @@ class DrivePhotoLabels @Inject constructor(
      * Labels up to [budget] photos Drive lists as without labels, from their previews, going on where the last run
      * stopped; a whole pass comes at most once a day.
      */
-    suspend fun backfill(budget: Int = BUDGET): Outcome {
+    suspend fun backfill(budget: Int = BUDGET): Outcome = setup.withSignIn(changed = { Outcome.DONE }) { fill(budget) }
+
+    private suspend fun fill(budget: Int): Outcome {
         if (!enabled()) return Outcome.DONE
         mine()
         var cursor = prefs.getString(KEY_CURSOR, null)

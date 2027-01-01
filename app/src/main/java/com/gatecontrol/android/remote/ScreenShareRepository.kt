@@ -7,6 +7,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.gatecontrol.android.BuildConfig
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.support.CrashReports
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -73,7 +74,7 @@ class ScreenShareRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val api: RemoteApi,
     private val notifier: ScreenShareNotifier,
-) {
+) : KeepsSignInData {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
     private val mutex = Mutex()
@@ -334,6 +335,20 @@ class ScreenShareRepository @Inject constructor(
         runCatching { context.startService(Intent(context, ScreenShareService::class.java).setAction(ScreenShareService.ACTION_STOP)) }
             .onFailure { Timber.d("Fernzugriff: stop not delivered (%s)", it.javaClass.simpleName) }
     }
+
+    /** Signed out, or another sign-in: nobody of the former one goes on watching this phone. */
+    override suspend fun changed() {
+        if (!_state.value.enabled && _state.value.live == null && _state.value.pending == null) return
+        stopService()
+        prefs.edit { putBoolean(KEY_ON, false) }
+        ScreenShareHeartbeat.keepUp(context, false)
+        notifier.cancelRequest()
+        _state.update { it.copy(enabled = false, code = null, request = null, pending = null, live = null, ended = null) }
+    }
+
+    override suspend fun signedOut() = changed()
+
+    override suspend fun dropFormer(owner: String) = Unit
 
     fun clearEnded() {
         _state.update { it.copy(ended = null) }

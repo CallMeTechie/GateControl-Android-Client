@@ -1,5 +1,9 @@
 package com.gatecontrol.android.familie.emergency
 
+import com.gatecontrol.android.data.KeepsSignInData
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieApi
 import com.gatecontrol.android.familie.FamilieJson
 import com.gatecontrol.android.familie.FamilieResult
@@ -41,10 +45,12 @@ class EmergencyRepository @Inject constructor(
     private val api: FamilieApi,
     private val cache: EmergencyCacheStore,
     private val storage: FamilieStorage,
-) {
+) : KeepsSignInData {
     private val mutex = Mutex()
     private val _state = MutableStateFlow(EmergencyState())
     val state: StateFlow<EmergencyState> = _state.asStateFlow()
+
+    private val setup get() = storage.setupRepository
 
     /** Login the state in memory belongs to. */
     @Volatile private var owner: String? = null
@@ -65,27 +71,22 @@ class EmergencyRepository @Inject constructor(
         _state.update { it.copy(card = FamilieJson.emergency(entry.data), savedAtMs = entry.savedAtMs, stale = true, offlineCopy = true) }
     }
 
-    suspend fun refresh(): FamilieResult<EmergencyCard> {
+    override suspend fun signedOut() = mutex.withLock {
+        withContext(Dispatchers.IO) { cache.clear() }
+        _state.value = EmergencyState()
+    }
+
+    override suspend fun dropFormer(owner: String) {
+        mutex.withLock { ensureOwner() }
+        withContext(Dispatchers.IO) { cache.read() }
+    }
+
+    suspend fun refresh(): FamilieResult<EmergencyCard> = setup.withSignIn(changed = { FamilieResult.Offline }) { signIn ->
         loadCached()
         _state.update { it.copy(loading = true) }
         val r = api.emergency()
-        mutex.withLock {
-            when (r) {
-                is FamilieResult.Ok -> {
-                    val now = System.currentTimeMillis()
-                    val saved = withContext(Dispatchers.IO) { cache.write(r.value.raw, now) }
-                    _state.value = EmergencyState(card = r.value.card, savedAtMs = now, stale = false, offlineCopy = saved)
-                }
-                is FamilieResult.Failed -> if (r.code == "not_member" || r.code == "module_off" || r.http == 404) {
-                    withContext(Dispatchers.IO) { cache.clear() }
-                    _state.value = EmergencyState(error = r.code)
-                } else {
-                    _state.update { it.copy(loading = false, stale = it.card != null, error = r.code) }
-                }
-                else -> _state.update { it.copy(loading = false, stale = it.card != null, error = r.errorCode()) }
-            }
-        }
-        return when (r) {
+        mutex.withLock { withContext(Dispatchers.IO) { setup.keep(signIn) { take(r, signIn) } } }
+        when (r) {
             is FamilieResult.Ok -> FamilieResult.Ok(r.value.card)
             is FamilieResult.Failed -> r
             FamilieResult.Offline -> FamilieResult.Offline
@@ -93,9 +94,30 @@ class EmergencyRepository @Inject constructor(
         }
     }
 
+    private fun take(r: FamilieResult<FamilieApi.EmergencyFetch>, signIn: SignIn) {
+        when (r) {
+            is FamilieResult.Ok -> {
+                val now = System.currentTimeMillis()
+                val saved = cache.write(signIn.owner, r.value.raw, now)
+                _state.value = EmergencyState(card = r.value.card, savedAtMs = now, stale = false, offlineCopy = saved)
+            }
+            is FamilieResult.Failed -> if (r.code == "not_member" || r.code == "module_off" || r.http == 404) {
+                cache.clear()
+                _state.value = EmergencyState(error = r.code)
+            } else {
+                _state.update { it.copy(loading = false, stale = it.card != null, error = r.code) }
+            }
+            else -> _state.update { it.copy(loading = false, stale = it.card != null, error = r.errorCode()) }
+        }
+    }
+
     suspend fun saveMember(userId: Int, draft: EmergencyMemberDraft): FamilieResult<Unit> =
-        api.putEmergencyMember(userId, draft).also { if (it is FamilieResult.Ok) refresh() }
+        setup.withSignIn(changed = { FamilieResult.Offline }) {
+            api.putEmergencyMember(userId, draft).also { if (it is FamilieResult.Ok) refresh() }
+        }
 
     suspend fun saveContacts(contacts: List<EmergencyContact>): FamilieResult<Unit> =
-        api.putEmergencyContacts(contacts).also { if (it is FamilieResult.Ok) refresh() }
+        setup.withSignIn(changed = { FamilieResult.Offline }) {
+            api.putEmergencyContacts(contacts).also { if (it is FamilieResult.Ok) refresh() }
+        }
 }

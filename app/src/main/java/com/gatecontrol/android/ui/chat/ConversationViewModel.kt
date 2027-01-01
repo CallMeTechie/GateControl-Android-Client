@@ -28,6 +28,7 @@ import com.gatecontrol.android.chat.SharePayload
 import com.gatecontrol.android.chat.TimelineItem
 import com.gatecontrol.android.chat.VoicePlayer
 import com.gatecontrol.android.chat.VoiceRecorder
+import com.gatecontrol.android.data.asContext
 import com.gatecontrol.android.familie.FamilieGeocoder
 import com.gatecontrol.android.location.DeviceLocator
 import com.gatecontrol.android.location.LocateResult
@@ -139,6 +140,9 @@ class ConversationViewModel @Inject constructor(
     private val bridgeHints: com.gatecontrol.android.chat.ChatBridgeHints,
     private val calendars: com.gatecontrol.android.chat.ChatCalendarTargets,
 ) : ViewModel() {
+    /** Everything done here — a picture still being prepared, a message — belongs to the sign-in the chat was opened under. */
+    private val signIn = repository.signInNow().asContext()
+
 
     /** Messenger 1.4: home actions, Familie places and this device's chat settings. */
     val homeActions: StateFlow<List<com.gatecontrol.android.chat.ChatHomeAction>?> = extras.actions
@@ -259,14 +263,14 @@ class ConversationViewModel @Inject constructor(
     private fun Flow<ChatConversation?>.stateInNull(): StateFlow<ChatConversation?> = stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             while (isActive) {
                 delay(1_000)
                 now.value = System.currentTimeMillis()
             }
         }
         // Messenger 1.21: this chat is a person (now): each way catches up, which of them have older messages
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             wayIds.collect { w ->
                 if (w == null) {
                     older.value = emptySet()
@@ -297,7 +301,7 @@ class ConversationViewModel @Inject constructor(
         editing.value = null
         search.value = null
         loaded.value = false
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             hasOlder.value = repository.hasOlder(conversationId)
             val cached = repository.cachedConversation(conversationId)
             when {
@@ -332,7 +336,7 @@ class ConversationViewModel @Inject constructor(
         if (visible) {
             repository.opened(cid)
             if (p != null) repository.setActivePerson(cid, p.wayIds) else repository.setActive(cid)
-            viewModelScope.launch { if (p != null) markPersonRead() else repository.markRead(cid) }
+            viewModelScope.launch(signIn) { if (p != null) markPersonRead() else repository.markRead(cid) }
         } else if (repository.activeConversation.value == cid) {
             repository.setActive(null)
         }
@@ -351,7 +355,7 @@ class ConversationViewModel @Inject constructor(
         val cid = id.value ?: return
         if (repository.activeConversation.value != cid) return
         val c = uiState.value.conversation ?: return
-        if (c.unread > 0) viewModelScope.launch { if (uiState.value.person != null) markPersonRead() else repository.markRead(cid) }
+        if (c.unread > 0) viewModelScope.launch(signIn) { if (uiState.value.person != null) markPersonRead() else repository.markRead(cid) }
     }
 
     fun loadOlder() {
@@ -360,7 +364,7 @@ class ConversationViewModel @Inject constructor(
         val st = uiState.value
         val p = st.person
         loadingOlder.value = true
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             if (p != null) {
                 // Messenger 1.21: the way whose oldest cached message is the newest loads its older page
                 val only = com.gatecontrol.android.chat.ChatPeople.waysOf(p, st.source)
@@ -386,7 +390,7 @@ class ConversationViewModel @Inject constructor(
         val cid = id.value ?: return
         if (fillingGap.value != null) return
         fillingGap.value = gap
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             try {
                 val r = repository.fillGap(cid, gap)
                 if (r !is ChatResult.Ok) notices.trySend(ConversationNotice.Error(codeOf(r)))
@@ -455,7 +459,7 @@ class ConversationViewModel @Inject constructor(
         if (edit != null) {
             if (text.isBlank() && edit.kind == ChatMessage.KIND_TEXT) return false
             editing.value = null
-            viewModelScope.launch {
+            viewModelScope.launch(signIn) {
                 val r = repository.edit(edit, text)
                 if (r !is ChatResult.Ok) notices.trySend(ConversationNotice.Error(codeOf(r)))
             }
@@ -465,7 +469,7 @@ class ConversationViewModel @Inject constructor(
         val to = target() ?: cid
         val reply = replyTo.value?.id
         replyTo.value = null
-        viewModelScope.launch { repository.sendText(to, text, reply) }
+        viewModelScope.launch(signIn) { repository.sendText(to, text, reply) }
         return true
     }
 
@@ -497,7 +501,7 @@ class ConversationViewModel @Inject constructor(
         val limits = uiState.value.profile?.limits?.let { l -> side?.let { l.copy(imageMaxSide = it) } ?: l }
         val reply = replyTo.value?.id
         replyTo.value = null
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             busy.value = true
             uris.forEachIndexed { i, uri ->
                 val clientId = repository.newClientId()
@@ -533,7 +537,7 @@ class ConversationViewModel @Inject constructor(
         }
         val reply = replyTo.value?.id
         replyTo.value = null
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             busy.value = true
             try {
                 val clientId = repository.newClientId()
@@ -571,7 +575,7 @@ class ConversationViewModel @Inject constructor(
         val features = profile?.features
         val reply = replyTo.value?.id
         replyTo.value = null
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             busy.value = true
             uris.forEachIndexed { i, uri ->
                 val clientId = repository.newClientId()
@@ -639,7 +643,7 @@ class ConversationViewModel @Inject constructor(
         }
         val reply = replyTo.value?.id
         replyTo.value = null
-        viewModelScope.launch { repository.sendVoice(cid, take.file, take.mime, take.durationMs, take.waveform, reply, clientId) }
+        viewModelScope.launch(signIn) { repository.sendVoice(cid, take.file, take.mime, take.durationMs, take.waveform, reply, clientId) }
     }
 
     /** A file of [kind] and [mime] may go into this chat (a chat over a bridge: what the service takes, Messenger 1.15). */
@@ -654,7 +658,7 @@ class ConversationViewModel @Inject constructor(
     /** Plays (or pauses) the voice message [m]. */
     fun togglePlay(m: ChatMessage) {
         val mediaId = m.media?.takeIf { !it.blocked }?.id ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             val f = media.file(mediaId)
             if (f == null) notices.trySend(ConversationNotice.Error("offline")) else player.toggle("m:${m.id}", f)
         }
@@ -671,7 +675,7 @@ class ConversationViewModel @Inject constructor(
     fun sendLocation(to: Long? = null) {
         val cid = to ?: target() ?: return
         val reply = replyTo.value?.id
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             busy.value = true
             when (val r = DeviceLocator.locate(context)) {
                 is LocateResult.Fix -> {
@@ -694,7 +698,7 @@ class ConversationViewModel @Inject constructor(
 
     fun react(m: ChatMessage, emoji: String) {
         val mine = m.reactions.firstOrNull { r -> uiState.value.myId?.let { it in r.userIds } == true }?.emoji
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             val r = repository.react(m, if (mine == emoji) null else emoji)
             when {
                 r is ChatResult.Ok -> Unit
@@ -707,7 +711,7 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun delete(m: ChatMessage, forAll: Boolean) {
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             val r = repository.delete(m, forAll)
             if (r !is ChatResult.Ok) notices.trySend(ConversationNotice.Error(codeOf(r)))
         }
@@ -719,7 +723,7 @@ class ConversationViewModel @Inject constructor(
      */
     fun resend(m: ChatMessage) {
         if (!resending.add(m.id)) return
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             try {
                 when (val r = repository.resend(m)) {
                     is ChatResult.Ok -> r.value.bridge?.takeIf { it.failed }?.let { notices.trySend(ConversationNotice.NotSent(it.reason)) }
@@ -741,7 +745,7 @@ class ConversationViewModel @Inject constructor(
         // Messenger 1.19: also „Erneut versuchen“ of a file that failed with `retry`
         val ph = m.bridge?.placeholder
         if ((ph?.onRequest != true && ph?.retryable != true) || !fetching.add(m.id)) return done()
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             try {
                 val r = repository.fetchBridged(m)
                 if (r !is ChatResult.Ok) notices.trySend(ConversationNotice.FetchFailed(codeOf(r)))
@@ -760,7 +764,7 @@ class ConversationViewModel @Inject constructor(
      */
     fun setChannelPush(on: Boolean) {
         val cid = id.value ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             val r = repository.patch(cid, com.gatecontrol.android.chat.ChatPatches.notify(on))
             if (r !is ChatResult.Ok) notices.trySend(ConversationNotice.Error(codeOf(r)))
         }
@@ -801,7 +805,7 @@ class ConversationViewModel @Inject constructor(
         }
         searching.value = true
         val p = uiState.value.person
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             // Messenger 1.21: a person's chat searches all its ways
             when (val r = if (p != null) repository.searchPerson(p.id, query) else repository.search(cid, query)) {
                 is ChatResult.Ok -> search.value = r.value.results
@@ -821,11 +825,11 @@ class ConversationViewModel @Inject constructor(
     // ─── Messenger 1.4 ──────────────────────────────────────────────
 
     fun loadExtras() {
-        viewModelScope.launch { if (uiState.value.profile?.features?.actions == true) extras.refreshActions() }
+        viewModelScope.launch(signIn) { if (uiState.value.profile?.features?.actions == true) extras.refreshActions() }
         // Familie places only when Familie offers them (`integrations.familie.places`).
-        viewModelScope.launch { if (uiState.value.profile?.familie?.places != false) extras.refreshPlaces() }
+        viewModelScope.launch(signIn) { if (uiState.value.profile?.familie?.places != false) extras.refreshPlaces() }
         // Messenger 1.28: „Meine Orte“ for the arrival's choice
-        viewModelScope.launch { if (extras.profilePlaces) extras.refreshPickPlaces() }
+        viewModelScope.launch(signIn) { if (extras.profilePlaces) extras.refreshPickPlaces() }
     }
 
     private fun after(r: ChatResult<*>, done: Int? = null) {
@@ -836,7 +840,7 @@ class ConversationViewModel @Inject constructor(
     private fun richSend(block: suspend () -> ChatResult<ChatMessage>, onOk: (ChatMessage) -> Unit = {}) {
         if (_richBusy.value) return
         _richBusy.value = true
-        viewModelScope.launch {
+        viewModelScope.launch(signIn) {
             try {
                 val r = block()
                 if (r is ChatResult.Ok) onOk(r.value) else notices.trySend(ConversationNotice.Error(codeOf(r)))
@@ -875,14 +879,14 @@ class ConversationViewModel @Inject constructor(
         richSend({ extras.sendAction(cid, mode, action, grantTo, untilMs?.let { java.time.Instant.ofEpochMilli(it).toString() }) }) { onDone() }
     }
 
-    fun vote(m: ChatMessage, optionIds: List<String>) = viewModelScope.launch { after(extras.vote(m, optionIds)) }
-    fun addOption(m: ChatMessage, text: String) = viewModelScope.launch { after(extras.addOption(m, text)) }
-    fun closePoll(m: ChatMessage) = viewModelScope.launch { after(extras.closePoll(m)) }
-    fun nudge(m: ChatMessage) = viewModelScope.launch { after(extras.nudge(m), com.gatecontrol.android.R.string.chat_poll_nudged) }
-    fun rsvp(m: ChatMessage, answer: String?, guests: Int?) = viewModelScope.launch { after(extras.rsvp(m, answer, guests)) }
-    fun checklist(m: ChatMessage, itemId: String, done: Boolean) = viewModelScope.launch { after(extras.checklist(m, itemId, done)) }
-    fun cancelEvent(m: ChatMessage) = viewModelScope.launch { after(extras.cancelEvent(m)) }
-    fun stopArrival(m: ChatMessage) = viewModelScope.launch { after(extras.arrivalStop(m.conversationId, m.id)) }
+    fun vote(m: ChatMessage, optionIds: List<String>) = viewModelScope.launch(signIn) { after(extras.vote(m, optionIds)) }
+    fun addOption(m: ChatMessage, text: String) = viewModelScope.launch(signIn) { after(extras.addOption(m, text)) }
+    fun closePoll(m: ChatMessage) = viewModelScope.launch(signIn) { after(extras.closePoll(m)) }
+    fun nudge(m: ChatMessage) = viewModelScope.launch(signIn) { after(extras.nudge(m), com.gatecontrol.android.R.string.chat_poll_nudged) }
+    fun rsvp(m: ChatMessage, answer: String?, guests: Int?) = viewModelScope.launch(signIn) { after(extras.rsvp(m, answer, guests)) }
+    fun checklist(m: ChatMessage, itemId: String, done: Boolean) = viewModelScope.launch(signIn) { after(extras.checklist(m, itemId, done)) }
+    fun cancelEvent(m: ChatMessage) = viewModelScope.launch(signIn) { after(extras.cancelEvent(m)) }
+    fun stopArrival(m: ChatMessage) = viewModelScope.launch(signIn) { after(extras.arrivalStop(m.conversationId, m.id)) }
     /** A run that answered `result.ok: false` shows the target's message. */
     private fun afterRun(r: ChatResult<com.gatecontrol.android.chat.ChatRunResult>) {
         if (r is ChatResult.Ok) {
@@ -892,23 +896,23 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
-    fun actionRun(m: ChatMessage) = viewModelScope.launch { afterRun(extras.actionRun(m)) }
-    fun actionApprove(m: ChatMessage) = viewModelScope.launch { afterRun(extras.actionApprove(m)) }
-    fun actionDeny(m: ChatMessage) = viewModelScope.launch { afterRun(extras.actionDeny(m)) }
-    fun cardButton(m: ChatMessage, b: com.gatecontrol.android.chat.ChatCardButton) = viewModelScope.launch { afterRun(extras.actionRun(m, b.actionId, b.plugin)) }
+    fun actionRun(m: ChatMessage) = viewModelScope.launch(signIn) { afterRun(extras.actionRun(m)) }
+    fun actionApprove(m: ChatMessage) = viewModelScope.launch(signIn) { afterRun(extras.actionApprove(m)) }
+    fun actionDeny(m: ChatMessage) = viewModelScope.launch(signIn) { afterRun(extras.actionDeny(m)) }
+    fun cardButton(m: ChatMessage, b: com.gatecontrol.android.chat.ChatCardButton) = viewModelScope.launch(signIn) { afterRun(extras.actionRun(m, b.actionId, b.plugin)) }
 
     /** A plugin card's picture. */
     suspend fun cardImage(m: ChatMessage): String? = extras.cardImage(m.id)
 
-    fun pin(m: ChatMessage, pin: Boolean) = viewModelScope.launch { after(extras.pin(m.conversationId, m.id, pin)) }
+    fun pin(m: ChatMessage, pin: Boolean) = viewModelScope.launch(signIn) { after(extras.pin(m.conversationId, m.id, pin)) }
 
-    fun remind(m: ChatMessage, atMs: Long) = viewModelScope.launch {
+    fun remind(m: ChatMessage, atMs: Long) = viewModelScope.launch(signIn) {
         after(extras.remind(m.id, java.time.Instant.ofEpochMilli(atMs).toString()), com.gatecontrol.android.R.string.chat_remind_done)
     }
 
     suspend fun suggest(m: ChatMessage): com.gatecontrol.android.chat.ChatSuggestion? = (extras.suggest(m.id) as? ChatResult.Ok)?.value
 
-    fun toList(m: ChatMessage, items: List<String>) = viewModelScope.launch { after(extras.toList(m.id, items), com.gatecontrol.android.R.string.chat_suggest_list_done) }
+    fun toList(m: ChatMessage, items: List<String>) = viewModelScope.launch(signIn) { after(extras.toList(m.id, items), com.gatecontrol.android.R.string.chat_suggest_list_done) }
 
     /** Whether the Mail plugin is there: its calendars are offered by „Termin anlegen“. */
     val mailCalendars: Boolean get() = calendars.mailAvailable
@@ -930,7 +934,7 @@ class ConversationViewModel @Inject constructor(
         d: com.gatecontrol.android.chat.ChatSuggestedEventDraft,
         target: com.gatecontrol.android.chat.ChatCalendarTarget,
         onDone: (Boolean) -> Unit,
-    ) = viewModelScope.launch {
+    ) = viewModelScope.launch(signIn) {
         val mailId = target.mailCalendarId
         val code: String? = if (mailId != null) {
             when (val r = calendars.saveMail(d, mailId)) {
@@ -958,7 +962,7 @@ class ConversationViewModel @Inject constructor(
      * Messenger 1.10: the file of [m] into the person's Drive folder [folderId]; the notice names where it went — or,
      * held back by the virus scan (1.11), why not ("Nicht in Drive gespeichert: Gesperrt – Schadsoftware").
      */
-    fun toDrive(m: ChatMessage, folderId: Long) = viewModelScope.launch {
+    fun toDrive(m: ChatMessage, folderId: Long) = viewModelScope.launch(signIn) {
         val r = extras.toDrive(m, folderId)
         val refusal = com.gatecontrol.android.chat.ChatToolsLogic.driveRefusal(r, m.media)
         when {
@@ -974,7 +978,7 @@ class ConversationViewModel @Inject constructor(
     /** Loads a file ahead (automatic download "Alle Medien"). */
     fun prefetch(mediaId: String) {
         if (media.cached(mediaId) != null) return
-        viewModelScope.launch { media.file(mediaId) }
+        viewModelScope.launch(signIn) { media.file(mediaId) }
     }
 
     /** Sounds in the open chat (this device's setting). */

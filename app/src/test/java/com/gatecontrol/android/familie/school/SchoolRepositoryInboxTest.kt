@@ -21,7 +21,8 @@ class SchoolRepositoryInboxTest {
 
     private val api = mockk<FamilieApi>()
     private val storage = mockk<FamilieStorage> {
-        every { ownerKey() } returns "owner"
+        every { setupRepository } returns mockk<com.gatecontrol.android.data.SetupRepository> { every { getServerUrl() } returns "https://gc.example.com"; every { getApiToken() } returns "token" }
+        every { ownerKey() } returns com.gatecontrol.android.common.LoginOwner.key("https://gc.example.com", "token")
         every { read<Any?>(any(), any()) } returns null
         every { write(any(), any()) } just runs
         every { delete(any()) } just runs

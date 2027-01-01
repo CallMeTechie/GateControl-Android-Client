@@ -1,5 +1,6 @@
 package com.gatecontrol.android.drive
 
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.support.CrashReports
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,7 @@ class DriveFiling @Inject constructor(
     private val api: DriveApi,
     private val live: DriveLive,
     transfers: DriveTransfers,
-) {
+) : KeepsSignInData {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
 
     /** The bar for [node]: what Drive suggests. */
@@ -43,6 +44,16 @@ class DriveFiling @Inject constructor(
     init {
         scope.launch { transfers.committed.collect { watch(it.node, it.scan) } }
     }
+
+    override suspend fun changed() {
+        synchronized(watching) {
+            watching.values.forEach { it.cancel() }
+            watching.clear()
+        }
+        _proposal.value = null
+    }
+
+    override suspend fun dropFormer(owner: String) = Unit
 
     /** Waits for the insight of [node] (a new upload); the newest file's suggestion wins. */
     fun watch(node: DNode, scan: Boolean) {

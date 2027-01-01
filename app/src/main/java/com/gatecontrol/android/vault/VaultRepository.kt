@@ -3,6 +3,10 @@ package com.gatecontrol.android.vault
 import android.content.Context
 import android.os.Build
 import com.gatecontrol.android.R
+import com.gatecontrol.android.data.HoldsUnsent
+import com.gatecontrol.android.data.KeepsSignInData
+import com.gatecontrol.android.data.readSignIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.support.CrashReports
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -30,7 +34,7 @@ class VaultRepository @Inject constructor(
     private val api: VaultApi,
     private val store: VaultStore,
     private val session: VaultSession,
-) {
+) : KeepsSignInData, HoldsUnsent {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
     /** One change of the state (and one network write sequence) at a time. */
     private val mutex = Mutex()
@@ -94,7 +98,8 @@ class VaultRepository @Inject constructor(
 
     /** Loads this login's copy (once per login; again after another server or token). */
     fun ensureLoaded() {
-        val owner = store.owner()
+        // Android cannot read the sign-in for a moment: nothing has changed
+        val owner = (store.setupRepository.readSignIn() ?: return).owner
         if (owner == loadedOwner) return
         loadedOwner = owner
         session.lock()
@@ -103,9 +108,19 @@ class VaultRepository @Inject constructor(
         rebuild()
     }
 
+    override suspend fun dropFormer(owner: String) = ensureLoaded()
+
+    /** Signed out by the server: locked. Its copy is encrypted and holds what is unsent, so it stays. */
+    override suspend fun signedOut() = session.lock()
+
+    override suspend fun unsent(): Int {
+        ensureLoaded()
+        return _state.value.outbox.size
+    }
+
     private fun setState(s: VaultState) {
         _state.value = s
-        store.save(s)
+        loadedOwner?.let { store.save(s, it) }
     }
 
     fun notice(text: String) {
@@ -343,7 +358,13 @@ class VaultRepository @Inject constructor(
         if (_sync.value == Sync.Running) return Sync.Running
         _sync.value = Sync.Running
         val result = try {
-            mutex.withLock { syncLocked() }
+            mutex.withLock {
+                // What waits belongs to this sign-in: nothing of it is sent under another.
+                store.setupRepository.withSignIn(changed = { Sync.Offline }) { s ->
+                    ensureLoaded()
+                    if (loadedOwner == s.owner) syncLocked() else Sync.Offline
+                }
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

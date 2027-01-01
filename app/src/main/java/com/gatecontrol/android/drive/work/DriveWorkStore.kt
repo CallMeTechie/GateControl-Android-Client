@@ -2,14 +2,17 @@ package com.gatecontrol.android.drive.work
 
 import android.content.Context
 import androidx.core.content.edit
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.drive.DNode
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.util.UUID
@@ -45,7 +48,7 @@ data class WorkSettings(
  * waiting to be removed from the phone.
  */
 @Singleton
-class DriveWorkStore @Inject constructor(@ApplicationContext private val context: Context) {
+class DriveWorkStore @Inject constructor(@ApplicationContext private val context: Context) : KeepsSignInData {
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val dir: File get() = context.noBackupFilesDir
@@ -79,6 +82,31 @@ class DriveWorkStore @Inject constructor(@ApplicationContext private val context
     private val _suggested = MutableStateFlow(prefs.getInt(KEY_SUGGESTED, 0))
     /** How many photos "Aufräumen" suggested the last time it looked (for the hint in the Photos tab). */
     val suggested: StateFlow<Int> = _suggested.asStateFlow()
+
+    /** Another sign-in: the work folder, where this person was and what was learned from their photos go. */
+    override suspend fun changed() = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            prefs.edit { clear() }
+            dir.listFiles { f -> f.name.removeSuffix(".tmp") in FILES }?.forEach { it.delete() }
+            examplesRead = false
+            _settings.value = readSettings()
+            _examples.value = emptyList()
+            _learned.value = DriveWorkLogic.Learned()
+            _localReview.value = emptyMap()
+            _ask.value = null
+            _removals.value = emptyList()
+            _suggested.value = 0
+            _oldPrivate.value = 0
+            _places.value = emptyList()
+            timeline = null
+            book = null
+            decisions = null
+            featuresRead = false
+            features.clear()
+        }
+    }
+
+    override suspend fun dropFormer(owner: String) = Unit
 
     // ─── settings ───────────────────────────────────────────────────
 
@@ -395,6 +423,7 @@ class DriveWorkStore @Inject constructor(@ApplicationContext private val context
         const val FILE_FEATURES = "drive-work-features.json"
         const val FILE_PLACES = "drive-work-places.json"
         const val FILE_DECIDED = "drive-work-decided.json"
+        val FILES = setOf(FILE_WIFI, FILE_AI, FILE_FEATURES, FILE_PLACES, FILE_DECIDED)
         const val KEY_SINCE = "since"
         const val KEY_OLD_PRIVATE = "old_private"
         const val KEY_STOCK_AT = "stock_at"

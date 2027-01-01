@@ -2,7 +2,8 @@ package com.gatecontrol.android.notizen
 
 import android.content.Context
 import com.gatecontrol.android.data.SetupRepository
-import com.gatecontrol.android.familie.PluginDirectory
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.readSignIn
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,15 +25,19 @@ import javax.inject.Singleton
 @Singleton
 class NotizenCache @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val setupRepository: SetupRepository,
+    /** The sign-in the copy belongs to (`withSignIn`). */
+    val setupRepository: SetupRepository,
 ) {
     private val mutex = Mutex()
 
     private fun root(): File = File(context.noBackupFilesDir, DIR)
 
+    /** The directory of the sign-in the work began under; null once it changed (nothing is read or stored) or cannot be read. */
     private fun ownerDir(): File? {
-        val key = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken()).takeIf { it.isNotEmpty() } ?: return null
-        return File(root(), key)
+        val now = setupRepository.readSignIn() ?: return null
+        val mine = SignIn.bound() ?: now
+        if (mine.owner != now.owner) return null
+        return mine.owner.takeIf { it.isNotEmpty() }?.let { File(root(), it) }
     }
 
     private fun name(key: String): String = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
@@ -85,10 +90,10 @@ class NotizenCache @Inject constructor(
     // ── the outbox ──────────────────────────────────────────
 
     /** The outbox ([NotizenOutbox.State]: what waits, the ids the server gave things made offline). */
-    suspend fun outbox(): NotizenOutbox.State = io { dir -> read(File(dir, "outbox.json"))?.let { NotizenOutbox.stateFromJson(it) } } ?: NotizenOutbox.State()
+    suspend fun outbox(): NotizenOutbox.State = io { dir -> read(File(dir, OUTBOX))?.let { NotizenOutbox.stateFromJson(it) } } ?: NotizenOutbox.State()
 
     suspend fun putOutbox(state: NotizenOutbox.State) {
-        io { dir -> write(File(dir, "outbox.json"), NotizenOutbox.stateToJson(state)) }
+        io { dir -> write(File(dir, OUTBOX), NotizenOutbox.stateToJson(state)) }
     }
 
     /** The reminders the phone rings for by itself ([ReminderState]: `GET reminders` as kept, the alarms set, the tags seen). */
@@ -113,6 +118,11 @@ class NotizenCache @Inject constructor(
     }
 
     /** Everything of this plugin on the phone goes (another login, the plugin gone). */
+    /** The server no longer takes the token: the copies go, the outbox stays (the same person may sign in again). */
+    suspend fun wipeCopies() {
+        io { dir -> dir.listFiles()?.filter { it.name != OUTBOX }?.forEach { it.deleteRecursively() } }
+    }
+
     suspend fun wipe() {
         withContext(Dispatchers.IO) { mutex.withLock { runCatching { root().deleteRecursively() } } }
     }
@@ -120,5 +130,6 @@ class NotizenCache @Inject constructor(
     private companion object {
         const val DIR = "notizen-cache"
         const val MAX_FILES = 400
+        const val OUTBOX = "outbox.json"
     }
 }

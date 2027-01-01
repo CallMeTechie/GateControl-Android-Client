@@ -9,7 +9,12 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.drive.DResult
 import com.gatecontrol.android.drive.DriveApi
 import com.gatecontrol.android.drive.DriveLive
@@ -19,7 +24,6 @@ import com.gatecontrol.android.drive.DrivePreviews
 import com.gatecontrol.android.drive.DriveSource
 import com.gatecontrol.android.drive.DriveTakenAt
 import com.gatecontrol.android.drive.DMe
-import com.gatecontrol.android.familie.PluginDirectory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +62,7 @@ class DriveBackup @Inject constructor(
     private val wifi: com.gatecontrol.android.drive.work.DriveWorkWifi,
     private val labels: DrivePhotoLabels,
     private val places: com.gatecontrol.android.drive.DrivePlacesPrefs,
-) {
+) : KeepsSignInData {
     /**
      * The run in progress: [done] of [total] photos, [current] the one going up; [videos]: the older videos are being
      * caught up ("Ältere Videos …", after the new photos).
@@ -98,7 +102,19 @@ class DriveBackup @Inject constructor(
 
     // ─── settings ───────────────────────────────────────────────────
 
-    private fun owner() = PluginDirectory.ownerKey(setup.getServerUrl(), setup.getApiToken())
+    private fun owner() = setup.signIn().owner
+
+    /** Another sign-in: this phone's photos are only backed up there once it is switched on there. */
+    override suspend fun dropFormer(owner: String) {
+        if (prefs.getString(KEY_OWNER, null).let { it != null && it != owner }) {
+            prefs.edit { clear() }
+            _config.value = readConfig()
+            _stats.value = readStats()
+            _skipped.value = readSkipped()
+            _sent.value = readSent()
+            DriveBackupWork.apply(context, _config.value)
+        }
+    }
 
     private fun readConfig(): DriveBackupConfig {
         if (prefs.getString(KEY_OWNER, null) != owner()) return DriveBackupConfig()
@@ -345,7 +361,8 @@ class DriveBackup @Inject constructor(
     suspend fun run(onProgress: (Status) -> Unit = {}): Outcome = runLock.withLock {
         withContext(Dispatchers.IO) {
             try {
-                pass(onProgress)
+                // One sign-in for the whole pass: after a change no photo goes up, and the marks stay as they are.
+                setup.withSignIn(changed = { Outcome.DONE }) { pass(onProgress) }
             } finally {
                 _status.value = Status()
             }
@@ -462,6 +479,8 @@ class DriveBackup @Inject constructor(
     private suspend fun handle(item: Item, countThere: Boolean = false, force: Boolean = false, again: Boolean = false, after: (saved: Boolean) -> Unit): Outcome? {
         currentCoroutineContext().ensureActive()
         val r = one(item, force)
+        // another sign-in meanwhile (also when the photo could not be read): nothing more is noted
+        SignIn.bound()?.let { setup.keep(it) {} }
         val code = (r as? One.Failed)?.code
         if (code == null) {
             remember(item)
@@ -758,7 +777,8 @@ class DriveBackup @Inject constructor(
     }
 
     private fun code(r: DResult<*>): String = when (r) {
-        is DResult.Failed -> r.code
+        // signed out by the server: the pass stops, no photo counts as tried
+        is DResult.Failed -> if (r.http == 401) "login_required" else r.code
         DResult.Offline -> "offline"
         DResult.NotConfigured -> "not_configured"
         is DResult.Ok -> "invalid"

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_unsent_title">Not sent yet</string>
+    <string name="account_unsent_question">This is lost when you switch. Switch anyway?</string>
+    <string name="account_unsent_switch">Switch</string>
+    <string name="account_person_unknown">The server does not say right now whether this is still your account. If you try again later and it is yours, everything stays.</string>
+    <string name="account_later">Try again later</string>
+    <string name="account_switch_anyway">Switch anyway</string>
+    <string name="account_unreadable">Android does not hand out the stored sign-in right now. Nothing was changed. Try again in a moment.</string>
+    <plurals name="account_unsent_messages_only">
+        <item quantity="one">%d message has not been sent yet. It is lost when you switch. Switch anyway?</item>
+        <item quantity="other">%d messages have not been sent yet. They are lost when you switch. Switch anyway?</item>
+    </plurals>
+    <plurals name="account_unsent_messages">
+        <item quantity="one">%d message</item>
+        <item quantity="other">%d messages</item>
+    </plurals>
+    <plurals name="account_unsent_shopping">
+        <item quantity="one">%d change to shopping lists</item>
+        <item quantity="other">%d changes to shopping lists</item>
+    </plurals>
+    <plurals name="account_unsent_notes">
+        <item quantity="one">%d change in notes and tasks</item>
+        <item quantity="other">%d changes in notes and tasks</item>
+    </plurals>
+    <plurals name="account_unsent_vault">
+        <item quantity="one">%d change in the vault</item>
+        <item quantity="other">%d changes in the vault</item>
+    </plurals>
+    <plurals name="account_unsent_transfers">
+        <item quantity="one">%d transfer</item>
+        <item quantity="other">%d transfers</item>
+    </plurals>
+</resources>

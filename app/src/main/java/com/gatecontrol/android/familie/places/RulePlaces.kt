@@ -11,6 +11,11 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.forOwner
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieApi
 import com.gatecontrol.android.familie.FamilieRepository
 import com.gatecontrol.android.familie.FamilieResult
@@ -82,6 +87,7 @@ class RulePlaceWatcher @Inject constructor(
     private val repository: FamilieRepository,
     private val store: PresenceStore,
     private val registrar: GeofenceRegistrar,
+    private val setup: SetupRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
     private val syncLock = Mutex()
@@ -120,10 +126,10 @@ class RulePlaceWatcher @Inject constructor(
     }
 
     /** "Orte für Regeln teilen" on / off (`PUT presence/consent { places }`); stored only when the server took it. */
-    suspend fun setShare(share: Boolean): FamilieResult<Unit> {
+    suspend fun setShare(share: Boolean): FamilieResult<Unit> = setup.withSignIn(changed = { FamilieResult.Offline }) { signIn ->
         val r = api.presenceConsent(places = share)
-        if (r is FamilieResult.Ok) store.setPlaces(share)
-        return r
+        if (r is FamilieResult.Ok) setup.keep(signIn) { store.setPlaces(share) }
+        r
     }
 
     /** The server knows the place consent (Familie 1.5+): only then is the switch offered. */
@@ -146,23 +152,25 @@ class RulePlaceWatcher @Inject constructor(
     }
 
     /** `GET presence/watch` and register what it lists (nothing without my consent or with the module off). */
-    suspend fun sync(): FamilieResult<RuleWatch>? = syncLock.withLock {
+    suspend fun sync(): FamilieResult<RuleWatch>? = syncLock.withLock { setup.withSignIn(changed = { null }) { load(it) } }
+
+    private suspend fun load(signIn: SignIn): FamilieResult<RuleWatch>? {
         val profile = repository.profile.value ?: repository.cachedProfile()
         if (!store.places.value || profile?.modules?.presence != true) {
             registrar.applyRules(emptyList())
-            return@withLock null
+            return null
         }
         val r = api.presenceWatch()
         when {
             r is FamilieResult.Ok -> {
                 registrar.applyRules(r.value.places)
-                store.setWatchVersion(r.value.version)
+                setup.keep(signIn) { store.setWatchVersion(r.value.version) }
             }
             // The server does not have my consent (withdrawn in the portal or on another phone): the switch goes off.
-            r is FamilieResult.Failed && r.code == "no_consent" -> store.setPlaces(false)
+            r is FamilieResult.Failed && r.code == "no_consent" -> setup.keep(signIn) { store.setPlaces(false) }
             r is FamilieResult.Failed && (r.code == "module_off" || r.code == "not_member" || r.http == 404) -> registrar.applyRules(emptyList())
         }
-        r
+        return r
     }
 
     /** After the location permission changed: register the stored rule places again. */
@@ -218,9 +226,15 @@ class RulePlaceEventWorker(appContext: Context, params: WorkerParameters) : Coro
     interface Deps {
         fun familieApi(): FamilieApi
         fun presenceStore(): PresenceStore
+        fun setupRepository(): SetupRepository
     }
 
     override suspend fun doWork(): Result {
+        val setup = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java).setupRepository()
+        return setup.forOwner(inputData.getString(KEY_OWNER), later = { Result.retry() }, former = { Result.success() }) { report() }
+    }
+
+    private suspend fun report(): Result {
         val placeId = inputData.getInt(KEY_PLACE, -1).takeIf { it > 0 } ?: return Result.failure()
         val transition = inputData.getString(KEY_TRANSITION)?.takeIf { it == RuleFence.ENTER || it == RuleFence.EXIT } ?: return Result.failure()
         val at = inputData.getString(KEY_AT) ?: return Result.failure()
@@ -246,12 +260,13 @@ class RulePlaceEventWorker(appContext: Context, params: WorkerParameters) : Coro
         private const val KEY_PLACE = "place"
         private const val KEY_TRANSITION = "transition"
         private const val KEY_AT = "at"
+        private const val KEY_OWNER = "owner"
 
-        fun enqueue(context: Context, placeId: Int, transition: String, at: String) {
+        fun enqueue(context: Context, placeId: Int, transition: String, at: String, owner: String) {
             runCatching {
                 val request = OneTimeWorkRequestBuilder<RulePlaceEventWorker>()
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .setInputData(workDataOf(KEY_PLACE to placeId, KEY_TRANSITION to transition, KEY_AT to at))
+                    .setInputData(workDataOf(KEY_PLACE to placeId, KEY_TRANSITION to transition, KEY_AT to at, KEY_OWNER to owner))
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
                     .build()
                 WorkManager.getInstance(context).enqueue(request)

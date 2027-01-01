@@ -13,6 +13,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.forOwner
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieApi
 import com.gatecontrol.android.familie.FamilieRepository
 import com.gatecontrol.android.familie.FamilieResult
@@ -258,27 +262,29 @@ class PresenceReporter @Inject constructor(
      * "Anwesenheit teilen" on / off (`PUT presence/consent`, only for
      * oneself). Stored locally only when the server took it.
      */
-    suspend fun setShare(share: Boolean): FamilieResult<Unit> {
+    suspend fun setShare(share: Boolean): FamilieResult<Unit> = setupRepository.withSignIn(changed = { FamilieResult.Offline }) { signIn ->
         val r = api.presenceConsent(share)
         if (r is FamilieResult.Ok) {
-            store.setShare(share)
+            setupRepository.keep(signIn) { store.setShare(share) }
             if (!share) cancelReport()
         }
-        return r
+        r
     }
 
     /** `GET presence`; my consents from the answer replace the stored ones. */
-    suspend fun fetch(): FamilieResult<FamilieApi.PresenceFetch> {
+    suspend fun fetch(): FamilieResult<FamilieApi.PresenceFetch> = setupRepository.withSignIn(changed = { FamilieResult.Offline }) { signIn ->
         val me = (repository.profile.value ?: repository.cachedProfile())?.me?.userId
-            ?: return FamilieResult.Failed("not_member", 403)
+            ?: return@withSignIn FamilieResult.Failed("not_member", 403)
         val r = api.presence(me)
         if (r is FamilieResult.Ok) {
-            r.value.myConsent?.let { if (it != store.share.value) store.setShare(it) }
-            // Familie 1.5: the place consent and the rule places to watch.
-            rulePlaces.consentSeen(r.value.myPlaces)
+            setupRepository.keep(signIn) {
+                r.value.myConsent?.let { if (it != store.share.value) store.setShare(it) }
+                // Familie 1.5: the place consent and the rule places to watch.
+                rulePlaces.consentSeen(r.value.myPlaces)
+            }
             rulePlaces.versionSeen(r.value.watchVersion)
         }
-        return r
+        r
     }
 
     private fun enqueue(home: Boolean, sinceMs: Long) {
@@ -286,7 +292,7 @@ class PresenceReporter @Inject constructor(
         runCatching {
             val request = OneTimeWorkRequestBuilder<PresenceReportWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setInputData(workDataOf(PresenceReportWorker.KEY_HOME to home, PresenceReportWorker.KEY_AT to at))
+                .setInputData(workDataOf(PresenceReportWorker.KEY_HOME to home, PresenceReportWorker.KEY_AT to at, PresenceReportWorker.KEY_OWNER to setupRepository.signIn().owner))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 60, TimeUnit.SECONDS)
                 .build()
             // The newest state wins; an older one still waiting is dropped.
@@ -357,9 +363,15 @@ class PresenceReportWorker(appContext: Context, params: WorkerParameters) : Coro
         fun familieRepository(): FamilieRepository
         fun presenceStore(): PresenceStore
         fun rulePlaceWatcher(): RulePlaceWatcher
+        fun setupRepository(): SetupRepository
     }
 
     override suspend fun doWork(): Result {
+        val setup = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java).setupRepository()
+        return setup.forOwner(inputData.getString(KEY_OWNER), later = { Result.retry() }, former = { Result.success() }) { report() }
+    }
+
+    private suspend fun report(): Result {
         if (!inputData.keyValueMap.containsKey(KEY_HOME)) return Result.failure()
         val home = inputData.getBoolean(KEY_HOME, false)
         val at = inputData.getString(KEY_AT) ?: return Result.failure()
@@ -395,5 +407,6 @@ class PresenceReportWorker(appContext: Context, params: WorkerParameters) : Coro
     companion object {
         const val KEY_HOME = "home"
         const val KEY_AT = "at"
+        const val KEY_OWNER = "owner"
     }
 }

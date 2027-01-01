@@ -153,6 +153,37 @@ class DriveBackupVideosTest {
         assertNull("caught up", b.pendingVideos())
     }
 
+    /** From the next look on, the app is signed in on another server. */
+    private fun signInElsewhere() {
+        every { setup.getServerUrl() } returns "https://other.example"
+        every { setup.getApiToken() } returns "token-2"
+    }
+
+    @Test
+    fun `another sign-in during a pass - no photo goes up there, nothing is noted, the backup is off there`() = runBlocking {
+        grant(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        FakeMedia.add(1, image = true, added = nowS - 300, file = file("IMG_1.jpg"))
+        FakeMedia.add(2, image = true, added = nowS - 200, file = file("IMG_2.jpg"))
+        on(DriveBackupMark.ALL, videos = false)
+        val b = backup()
+        coEvery { api.upload(any<com.gatecontrol.android.drive.DriveSource>(), any(), any()) } answers {
+            if (committed.isNotEmpty()) signInElsewhere()
+            DResult.Ok("m1")
+        }
+        val before = context.getSharedPreferences("drive_backup", Context.MODE_PRIVATE).getString("owner", null)
+        // (without the guard the pass would start over and over: the mark is the former sign-in's)
+        kotlinx.coroutines.withTimeout(20_000) { b.run() }
+        assertEquals("the mark stays at what went up before", nowS - 300, context.getSharedPreferences("drive_backup", Context.MODE_PRIVATE).getLong("mark_added", 0))
+        assertEquals(before, context.getSharedPreferences("drive_backup", Context.MODE_PRIVATE).getString("owner", null))
+
+        b.dropFormer(com.gatecontrol.android.common.LoginOwner.key("https://other.example", "token-2"))
+        assertEquals(false, b.config.value.enabled)
+        assertNull(b.mark())
+        committed.clear()
+        b.run()
+        assertEquals(emptyList<String>(), committed)
+    }
+
     @Test
     fun `a video still recording (pending) when a later photo moved the mark goes up once it is finished`() = runBlocking {
         grant(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)

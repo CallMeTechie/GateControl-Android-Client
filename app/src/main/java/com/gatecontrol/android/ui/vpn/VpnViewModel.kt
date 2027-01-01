@@ -109,7 +109,7 @@ class VpnViewModel @Inject constructor(
     fun validateToken() {
         val serverUrl = setupRepository.getServerUrl()
         val token = setupRepository.getApiToken()
-        if (serverUrl.isEmpty() || token.isEmpty()) return
+        if (serverUrl.isEmpty() || token.isEmpty() || setupRepository.isExpired()) return
 
         viewModelScope.launch {
             try {
@@ -119,7 +119,8 @@ class VpnViewModel @Inject constructor(
             } catch (e: retrofit2.HttpException) {
                 if (e.code() == 401) {
                     Timber.w("Token invalid (HTTP ${e.code()}) — clearing config, redirecting to setup")
-                    setupRepository.clear()
+                    // what is not sent yet waits for the next sign-in: the same person's goes on
+                    setupRepository.expire()
                     apiClientProvider.invalidate()
                     _tokenInvalid.value = true
                 } else {

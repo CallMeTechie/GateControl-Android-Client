@@ -2,8 +2,9 @@ package com.gatecontrol.android.drive
 
 import android.content.Context
 import androidx.core.content.edit
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
-import com.gatecontrol.android.familie.PluginDirectory
+import com.gatecontrol.android.data.signIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,10 +37,10 @@ data class PlacesSettings(
 class DrivePlacesPrefs @Inject constructor(
     @ApplicationContext context: Context,
     private val setup: SetupRepository,
-) {
+) : KeepsSignInData {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun owner() = PluginDirectory.ownerKey(setup.getServerUrl(), setup.getApiToken())
+    private fun owner() = setup.signIn().owner
 
     private fun mine() {
         if (prefs.getString(KEY_OWNER, null) == owner()) return
@@ -75,6 +76,13 @@ class DrivePlacesPrefs @Inject constructor(
         located = prefs.getInt(KEY_GEO_LOCATED, 0),
         lastRunAt = prefs.getLong(KEY_GEO_LAST, 0L),
     )
+
+    override suspend fun dropFormer(owner: String) {
+        if (prefs.getString(KEY_OWNER, null).let { it != null && it != owner }) {
+            prefs.edit { clear() }
+            reload()
+        }
+    }
 
     /** Another login since: the values of this one. */
     fun reload() {

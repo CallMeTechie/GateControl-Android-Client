@@ -5,6 +5,11 @@ import androidx.core.content.edit
 import com.gatecontrol.android.common.LoginOwner
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.readSignIn
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.network.ClientPlugin
 import com.gatecontrol.android.support.CrashReports
@@ -158,6 +163,7 @@ class PluginDirectory @Inject constructor(
         // Another server or token: forget what the old one offered.
         scope.launch {
             setupRepository.revision.collect {
+                setupRepository.readSignIn()?.let { now -> if (prefs.getString(KEY_OWNER, null).let { it != null && it != now.owner }) prefs.edit { clear() } }
                 val cached = readCache()
                 if (cached != _state.value) _state.value = cached
                 lastRefreshMs = 0L
@@ -174,9 +180,9 @@ class PluginDirectory @Inject constructor(
             ?: PluginAvailability.NONE
     }
 
-    private fun writeCache(value: PluginAvailability) {
+    private fun writeCache(owner: String, value: PluginAvailability) {
         prefs.edit {
-            putString(KEY_OWNER, ownerKey())
+            putString(KEY_OWNER, owner)
             putString(KEY_STATE, gson.toJson(value))
         }
     }
@@ -188,26 +194,30 @@ class PluginDirectory @Inject constructor(
         _settled.value = true
     }
 
-    private suspend fun refreshLocked(): Boolean = mutex.withLock {
+    private suspend fun refreshLocked(): Boolean = mutex.withLock { setupRepository.withSignIn(changed = { false }) { refresh(it) } }
+
+    private suspend fun refresh(signIn: SignIn): Boolean {
         lastAttemptMs = System.currentTimeMillis()
         val url = setupRepository.getServerUrl()
         if (url.isBlank() || !setupRepository.isConfigured()) {
             _state.value = PluginAvailability.NONE
-            return@withLock false
+            return false
         }
-        try {
+        return try {
             val lang = runCatching { settingsRepository.getLocale().first() }.getOrNull()?.takeIf { it == "de" || it == "en" } ?: "de"
             val response = withTimeoutOrNull(TIMEOUT_MS) { apiClientProvider.getClient(url).getClientPlugins(lang) }
-                ?: return@withLock false
+                ?: return false
             val next = when {
                 response.isSuccessful -> PluginAvailability.from(response.body()?.plugins.orEmpty())
                 // Older server, no owner or scope: no plugins for this app.
                 response.code() == 404 || response.code() == 401 || response.code() == 403 -> PluginAvailability.NONE
-                else -> return@withLock false
+                else -> return false
             }
-            lastRefreshMs = System.currentTimeMillis()
-            writeCache(next)
-            _state.value = next
+            setupRepository.keep(signIn) {
+                lastRefreshMs = System.currentTimeMillis()
+                writeCache(signIn.owner, next)
+                _state.value = next
+            }
             true
         } catch (e: CancellationException) {
             throw e

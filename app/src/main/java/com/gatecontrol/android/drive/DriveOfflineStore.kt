@@ -12,6 +12,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.atOneMoment
+import com.gatecontrol.android.data.signIn
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -116,6 +118,8 @@ object DriveOfflineStoreLogic {
         val serverStored: Boolean,
         /** A token is stored, even if it could not be read just now. */
         val tokenStored: Boolean,
+        /** Whose it is ([SignIn.owner][com.gatecontrol.android.data.SignIn.owner]). */
+        val owner: String = "$serverUrl\n$token",
     ) {
         /** Really signed out (reset / account removed): neither address nor token is stored. */
         val signedOut: Boolean get() = !serverStored && !tokenStored
@@ -127,13 +131,13 @@ object DriveOfflineStoreLogic {
         val known: Boolean get() = serverUrl.isNotBlank() && token.isNotBlank()
     }
 
-    enum class AccountAction { KEEP, WIPE, FORGET_VAULTS }
+    enum class AccountAction { KEEP, WIPE }
 
     /**
      * What a change of the login means for the offline copies. They only go when
      * the user really signed out (nothing stored any more) or a readable login
-     * points to another server; another token on the same server forgets the
-     * vaults. A login that is merely unreadable for a moment, or a lost address
+     * points to another server or another person ([Login.owner]; a new token of
+     * the same one keeps everything, the vaults too). A login that is merely unreadable for a moment, or a lost address
      * with the token still kept (it may be restored), keeps everything. Without a
      * known login before, [indexServer] (the server the copies were made for)
      * decides whether they belong to the login now.
@@ -144,7 +148,8 @@ object DriveOfflineStoreLogic {
         before == null || !before.known ->
             if (indexServer.isNotEmpty() && indexServer != now.serverUrl) AccountAction.WIPE else AccountAction.KEEP
         before.serverUrl != now.serverUrl -> AccountAction.WIPE
-        before.token != now.token -> AccountAction.FORGET_VAULTS
+        // the same server with another token: the same person keeps everything, somebody else gets nothing of it
+        before.owner != now.owner -> AccountAction.WIPE
         else -> AccountAction.KEEP
     }
     /** At most this many files are kept for the marks (a marked folder with very many files stops there). */
@@ -506,11 +511,15 @@ class DriveOfflineStore @Inject constructor(
             // Only a real sign-out empties the store at start — not a login unreadable for a moment.
             if (account?.signedOut == true && (_copies.value.isNotEmpty() || vaultCache.vaultIds().isNotEmpty())) wipe()
             setup.revision.drop(1).collect {
+                // Signed out by the server (a lost phone, a person removed): nothing of Drive stays here.
+                if (setup.isExpired()) {
+                    wipe()
+                    return@collect
+                }
                 val now = login()
                 val before = account
                 when (DriveOfflineStoreLogic.accountChange(before, now, server)) {
                     DriveOfflineStoreLogic.AccountAction.WIPE -> wipe()
-                    DriveOfflineStoreLogic.AccountAction.FORGET_VAULTS -> forgetVaults()
                     DriveOfflineStoreLogic.AccountAction.KEEP -> Unit
                 }
                 // Remember the last known login; an unreadable one does not replace it.
@@ -519,17 +528,15 @@ class DriveOfflineStore @Inject constructor(
         }
     }
 
-    private fun login() = DriveOfflineStoreLogic.Login(
-        serverUrl = setup.getServerUrl(),
-        token = setup.getApiToken(),
-        serverStored = setup.hasStoredServerUrl(),
-        tokenStored = setup.hasStoredApiToken(),
-    )
-
-    /** Every vault's copies and entries (another login on the same server). */
-    private suspend fun forgetVaults() = lock.withLock {
-        vaultCache.forgetAll()
-        DriveVaultOfflineLogic.keep(_copies.value.values).forEach { forgetVaultLocked(it) }
+    /** Looked at as a whole: in the middle of a change nothing may seem to be signed out. */
+    private fun login() = setup.atOneMoment {
+        DriveOfflineStoreLogic.Login(
+            serverUrl = getServerUrl(),
+            token = getApiToken(),
+            serverStored = hasStoredServerUrl(),
+            tokenStored = hasStoredApiToken(),
+            owner = signIn().owner,
+        )
     }
 
     /** A run soon (in the background); the regular run takes the settings over ("nur im WLAN"). */

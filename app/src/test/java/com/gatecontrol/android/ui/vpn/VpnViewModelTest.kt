@@ -144,7 +144,7 @@ class VpnViewModelTest {
         viewModel.validateToken()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        verify { setupRepository.clear() }
+        verify { setupRepository.expire() }
         assertTrue(viewModel.tokenInvalid.value)
     }
 
@@ -156,7 +156,7 @@ class VpnViewModelTest {
         viewModel.validateToken()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        verify(exactly = 0) { setupRepository.clear() }
+        verify(exactly = 0) { setupRepository.expire() }
         assertFalse(viewModel.tokenInvalid.value)
     }
 
@@ -168,7 +168,7 @@ class VpnViewModelTest {
         viewModel.validateToken()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        verify(exactly = 0) { setupRepository.clear() }
+        verify(exactly = 0) { setupRepository.expire() }
         assertFalse(viewModel.tokenInvalid.value)
     }
 

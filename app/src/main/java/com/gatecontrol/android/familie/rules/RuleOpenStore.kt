@@ -1,5 +1,9 @@
 package com.gatecontrol.android.familie.rules
 
+import com.gatecontrol.android.data.KeepsSignInData
+import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieApi
 import com.gatecontrol.android.familie.FamilieRepository
 import com.gatecontrol.android.familie.FamilieResult
@@ -23,7 +27,8 @@ class RuleOpenStore @Inject constructor(
     private val api: FamilieApi,
     private val familie: FamilieRepository,
     private val plugins: PluginDirectory,
-) {
+    private val setup: SetupRepository,
+) : KeepsSignInData {
     private val _open = MutableStateFlow<List<RuleOpen>>(emptyList())
     val open: StateFlow<List<RuleOpen>> = _open.asStateFlow()
 
@@ -44,6 +49,12 @@ class RuleOpenStore @Inject constructor(
         _rules.value = _rules.value.map { if (it.id == id) it.copy(active = active) else it }
     }
 
+    override suspend fun dropFormer(owner: String) = lock.withLock {
+        _open.value = emptyList()
+        _rules.value = emptyList()
+        fetchedAt = 0L
+    }
+
     /** Without the module `rules` (or Familie) nothing is open; at most every [MIN_GAP_MS] unless [force]. */
     suspend fun refresh(force: Boolean = false) = lock.withLock {
         val profile = familie.profile.value ?: familie.cachedProfile()
@@ -53,8 +64,10 @@ class RuleOpenStore @Inject constructor(
             return@withLock
         }
         if (!force && System.currentTimeMillis() - fetchedAt < MIN_GAP_MS) return@withLock
-        val r = api.rules()
-        if (r is FamilieResult.Ok) update(r.value)
+        setup.withSignIn(changed = {}) { signIn ->
+            val r = api.rules()
+            if (r is FamilieResult.Ok) setup.keep(signIn) { update(r.value) }
+        }
     }
 
     companion object {

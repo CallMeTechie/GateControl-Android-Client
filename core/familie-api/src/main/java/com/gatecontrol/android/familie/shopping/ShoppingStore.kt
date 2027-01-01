@@ -1,5 +1,10 @@
 package com.gatecontrol.android.familie.shopping
 
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.readSignIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieResult
 import com.gatecontrol.android.familie.FamilieStorage
 import com.google.gson.reflect.TypeToken
@@ -52,8 +57,17 @@ class ShoppingStore(
     interface Files {
         /** Login (server + token) the stored data belongs to. */
         fun ownerKey(): String
+
+        /** The same, or null while it cannot be read (Android's key store may fail for a moment): nothing is given up then. */
+        fun ownerNow(): String? = ownerKey()
         fun read(): ShoppingData?
         fun write(data: ShoppingData)
+
+        /** One sign-in for all of [block] (requests and what they store), [changed] after a change of it. */
+        suspend fun <T> signedIn(changed: () -> T, block: suspend () -> T): T = block()
+
+        /** [store] only while the sign-in of [signedIn] is the app's. */
+        fun <T> keep(store: () -> T): T = store()
     }
 
     private val mutex = Mutex()
@@ -74,13 +88,16 @@ class ShoppingStore(
     }
 
     private suspend fun load(): ShoppingData = mutex.withLock {
+        val owner = files.ownerNow() ?: return@withLock _data.value
         if (!loaded) {
             val stored = files.read()
-            _data.value = stored?.takeIf { it.owner == files.ownerKey() && valid(it) } ?: ShoppingData(owner = files.ownerKey())
+            _data.value = stored?.takeIf { it.owner == owner && valid(it) } ?: ShoppingData(owner = owner)
+            // another sign-in's lists and unsent changes do not stay on the phone
+            if (stored != null && stored.owner != owner) files.write(_data.value)
             loaded = true
-        } else if (_data.value.owner != files.ownerKey()) {
+        } else if (_data.value.owner != owner) {
             // Another login: its lists are not ours.
-            _data.value = ShoppingData(owner = files.ownerKey())
+            _data.value = ShoppingData(owner = owner)
             files.write(_data.value)
         }
         _data.value
@@ -96,13 +113,17 @@ class ShoppingStore(
     private suspend fun update(transform: (ShoppingData) -> ShoppingData) {
         load()
         mutex.withLock {
-            _data.value = transform(_data.value)
-            files.write(_data.value)
+            files.keep {
+                _data.value = transform(_data.value)
+                files.write(_data.value)
+            }
         }
     }
 
     /** Queues [op]; sent after a short pause so a burst of edits goes in one call. */
-    suspend fun edit(op: ShoppingOp) {
+    suspend fun edit(op: ShoppingOp) = files.signedIn(changed = {}) { queue(op) }
+
+    private suspend fun queue(op: ShoppingOp) {
         update { ShoppingLogic.enqueue(it, op) }
         debounceJob?.cancel()
         debounceJob = scope.launch {
@@ -113,6 +134,11 @@ class ShoppingStore(
 
     /** Sends the outbox, then loads what changed on the server. */
     suspend fun sync(): ShoppingSync = syncMutex.withLock {
+        // The lists of the former sign-in and their unsent changes never reach the present one's server.
+        files.signedIn(changed = { ShoppingSync.Idle.also { _sync.value = it } }) { round() }
+    }
+
+    private suspend fun round(): ShoppingSync {
         load()
         _sync.value = ShoppingSync.Syncing
         val result = ShoppingSyncEngine.run(
@@ -126,7 +152,7 @@ class ShoppingStore(
         )
         _sync.value = result
         if (result == ShoppingSync.Offline && _data.value.outbox.isNotEmpty()) onWaiting()
-        result
+        return result
     }
 
     /** The stored state, loaded if needed (background work, e.g. a geofence notification). */
@@ -157,6 +183,9 @@ class ShoppingStore(
             override fun ownerKey(): String = storage.ownerKey()
             override fun read(): ShoppingData? = storage.read<ShoppingData>(name, object : TypeToken<ShoppingData>() {}.type)
             override fun write(data: ShoppingData) = storage.write(name, data)
+            override fun ownerNow(): String? = storage.setupRepository.readSignIn()?.owner
+            override suspend fun <T> signedIn(changed: () -> T, block: suspend () -> T): T = storage.setupRepository.withSignIn(changed) { block() }
+            override fun <T> keep(store: () -> T): T = storage.setupRepository.keep(SignIn.bound() ?: storage.setupRepository.signIn(), store)
         }
     }
 }

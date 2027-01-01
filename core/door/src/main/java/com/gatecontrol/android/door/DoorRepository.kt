@@ -2,8 +2,11 @@ package com.gatecontrol.android.door
 
 import android.content.Context
 import android.util.AtomicFile
-import com.gatecontrol.android.common.LoginOwner
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.notify.model.PushMessage
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -31,7 +34,7 @@ class DoorRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val setupRepository: SetupRepository,
     private val api: DoorApi,
-) {
+) : KeepsSignInData {
     private val _overview = MutableStateFlow<DoorOverview?>(null)
     val overview: StateFlow<DoorOverview?> = _overview.asStateFlow()
 
@@ -44,12 +47,12 @@ class DoorRepository @Inject constructor(
 
     private val file: AtomicFile get() = AtomicFile(File(File(context.filesDir, "door").apply { mkdirs() }, CACHE_FILE))
 
-    private fun ownerKey(): String = LoginOwner.key(setupRepository.getServerUrl(), setupRepository.getApiToken())
+    private fun ownerKey(): String = setupRepository.signIn().owner
 
     /** The stored `me` of this login, shown until the server answers. */
     suspend fun loadCached(): DoorOverview? {
         _overview.value?.let { return it }
-        val cached = withContext(Dispatchers.IO) { readCache() } ?: return null
+        val cached = withContext(Dispatchers.IO) { readCache(ownerKey()) } ?: return null
         if (_overview.value == null) {
             _overview.value = cached
             _fromCache.value = true
@@ -58,13 +61,17 @@ class DoorRepository @Inject constructor(
     }
 
     /** Asks the server; on success the answer is shown and stored. */
-    suspend fun refresh(): DoorResult<DoorOverview> {
-        return when (val r = api.meRaw()) {
+    suspend fun refresh(): DoorResult<DoorOverview> = setupRepository.withSignIn(changed = { DoorResult.Offline }) { signIn ->
+        when (val r = api.meRaw()) {
             is DoorResult.Ok -> {
                 val (overview, raw) = r.value
-                _overview.value = overview
-                _fromCache.value = false
-                withContext(Dispatchers.IO) { writeCache(raw) }
+                withContext(Dispatchers.IO) {
+                    setupRepository.keep(signIn) {
+                        _overview.value = overview
+                        _fromCache.value = false
+                        writeCache(signIn.owner, raw)
+                    }
+                }
                 DoorResult.Ok(overview)
             }
             is DoorResult.Failed -> {
@@ -104,24 +111,31 @@ class DoorRepository @Inject constructor(
         withContext(Dispatchers.IO) { runCatching { file.delete() } }
     }
 
-    private fun readCache(): DoorOverview? = try {
+    /** The house of another sign-in (its doors and cameras) is neither shown nor kept. */
+    override suspend fun dropFormer(owner: String) {
+        if (withContext(Dispatchers.IO) { readCache(owner) } == null) clear()
+    }
+
+    override suspend fun signedOut() = clear()
+
+    private fun readCache(owner: String): DoorOverview? = try {
         val f = file
         if (!f.baseFile.exists()) null
         else {
             val root = JsonParser.parseString(String(f.readFully(), Charsets.UTF_8)).asJsonObject
-            if (root.get("owner")?.asString != ownerKey()) null
+            if (root.get("owner")?.asString != owner) null
             else root.getAsJsonObject("me")?.let(DoorJson::overview)
         }
     } catch (e: Exception) {
         null
     }
 
-    private fun writeCache(raw: JsonObject) {
+    private fun writeCache(owner: String, raw: JsonObject) {
         val f = file
         val out = f.startWrite()
         try {
             val root = JsonObject().apply {
-                addProperty("owner", ownerKey())
+                addProperty("owner", owner)
                 // Only what `GET me` returns: rights, locks, states, cameras — no pictures.
                 add("me", raw)
             }

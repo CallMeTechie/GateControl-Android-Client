@@ -2,7 +2,12 @@ package com.gatecontrol.android.places
 
 import com.gatecontrol.android.data.EncryptedStorage
 import com.gatecontrol.android.data.SetupRepository
-import com.gatecontrol.android.familie.PluginDirectory
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.launchSignedIn
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.readSignIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.network.ApiClient
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.profile.ProfileRepository
@@ -111,21 +116,31 @@ class PlacesRepository @Inject constructor(
         }
     }
 
-    private fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
+    private fun owner(): String = setupRepository.signIn().owner
 
     private suspend fun loadCache() {
-        val cached = withContext(Dispatchers.IO) { MyPlaces.decodeCache(runCatching { secureStorage.getString(KEY_CACHE, "") }.getOrNull(), owner()) }
+        val cached = withContext(Dispatchers.IO) {
+            val raw = runCatching { secureStorage.getString(KEY_CACHE, "") }.getOrNull()
+            val present = setupRepository.readSignIn()
+            MyPlaces.decodeCache(raw, present?.owner ?: owner()).also {
+                // the addresses of another sign-in do not stay on the phone
+                if (it == null && !raw.isNullOrEmpty() && present != null) runCatching { secureStorage.remove(KEY_CACHE) }
+            }
+        }
         _state.value = if (cached != null) PlacesState(cached, PlacesSupport.SUPPORTED, offline = true) else PlacesState()
     }
 
     private suspend fun store(list: PlacesList?, support: PlacesSupport, offline: Boolean = false) {
         val before = _state.value.list
+        val signIn = SignIn.bound() ?: setupRepository.signIn()
         withContext(Dispatchers.IO) {
-            runCatching {
-                if (list == null) secureStorage.remove(KEY_CACHE) else secureStorage.putString(KEY_CACHE, MyPlaces.encodeCache(list, owner()))
+            setupRepository.keep(signIn) {
+                runCatching {
+                    if (list == null) secureStorage.remove(KEY_CACHE) else secureStorage.putString(KEY_CACHE, MyPlaces.encodeCache(list, signIn.owner))
+                }
+                _state.value = PlacesState(list, support, offline)
             }
         }
-        _state.value = PlacesState(list, support, offline)
         if (before?.places != list?.places) PlacesSignals.notifyReloaded()
     }
 
@@ -140,11 +155,13 @@ class PlacesRepository @Inject constructor(
     fun current(): PlacesList? = _state.value.list
 
     /** `GET profile/places`; keeps the copy when the server cannot be reached. */
-    suspend fun refresh(): PlacesState = mutex.withLock {
+    suspend fun refresh(): PlacesState = mutex.withLock { setupRepository.withSignIn(changed = { PlacesState() }) { load() } }
+
+    private suspend fun load(): PlacesState {
         val url = setupRepository.getServerUrl()
         if (url.isBlank() || !setupRepository.isConfigured()) {
             _state.value = PlacesState()
-            return@withLock _state.value
+            return _state.value
         }
         // the copy first (a refresh before start() loaded it): without a network it is what the choice shows
         if (_state.value.list == null && _state.value.support == PlacesSupport.UNKNOWN) loadCache()
@@ -152,7 +169,7 @@ class PlacesRepository @Inject constructor(
             val response = withTimeoutOrNull(TIMEOUT_MS) { apiClientProvider.getClient(url).getMyPlaces() }
             if (response == null) {
                 _state.value = _state.value.copy(offline = true)
-                return@withLock _state.value
+                return _state.value
             }
             val body = response.body()
             when {
@@ -172,7 +189,7 @@ class PlacesRepository @Inject constructor(
             Timber.d("Places unavailable (%s)", e.javaClass.simpleName)
             _state.value = _state.value.copy(offline = true)
         }
-        _state.value
+        return _state.value
     }
 
     // ─── changes ────────────────────────────────────────────────────
@@ -196,14 +213,17 @@ class PlacesRepository @Inject constructor(
 
     /** The place was chosen in a form: its `lastUsedAt` (the order of „Zuletzt genutzt“). Best effort, no answer awaited. */
     fun markUsed(id: Long) {
-        scope.launch {
+        scope.launchSignedIn(setupRepository) {
             edit { it.markMyPlaceUsed(id) }
         }
     }
 
     private fun JsonObject.toBody() = toString().toRequestBody(JSON)
 
-    private suspend fun edit(removes: Long? = null, call: suspend (ApiClient) -> Response<JsonObject>): PlaceEdit {
+    private suspend fun edit(removes: Long? = null, call: suspend (ApiClient) -> Response<JsonObject>): PlaceEdit =
+        setupRepository.withSignIn(changed = { PlaceEdit.Refused(CODE_OFFLINE) }) { send(removes, call) }
+
+    private suspend fun send(removes: Long?, call: suspend (ApiClient) -> Response<JsonObject>): PlaceEdit {
         val url = setupRepository.getServerUrl()
         if (url.isBlank()) return PlaceEdit.Refused(CODE_OFFLINE)
         return try {
@@ -237,7 +257,10 @@ class PlacesRepository @Inject constructor(
     // ─── the address search ─────────────────────────────────────────
 
     /** `GET places/search` — only on an explicit „Suchen“, never per key. [near]: the phone's position (rounded here). */
-    suspend fun search(q: String, near: Pair<Double, Double>?): PlaceSearch {
+    suspend fun search(q: String, near: Pair<Double, Double>?): PlaceSearch =
+        setupRepository.withSignIn(changed = { PlaceSearch.Refused(CODE_OFFLINE) }) { ask(q, near) }
+
+    private suspend fun ask(q: String, near: Pair<Double, Double>?): PlaceSearch {
         val query = q.trim()
         if (!PlacePicking.searchable(query)) return PlaceSearch.Refused(CODE_INVALID)
         if (_state.value.list?.search == MyPlaces.SEARCH_OFF) return PlaceSearch.Refused(CODE_SEARCH_OFF)

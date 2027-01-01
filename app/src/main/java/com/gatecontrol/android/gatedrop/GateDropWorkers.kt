@@ -12,6 +12,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -55,6 +56,10 @@ class GateDropSendWorker(appContext: Context, params: WorkerParameters) : Corout
         val repo = d.gateDropRepository()
         val notifier = d.gateDropNotifier()
         val job = repo.store.loadJob(jobId) ?: return Result.failure()
+        // Android cannot read the sign-in for a moment: later
+        val owner = repo.store.ownerNow() ?: return Result.retry()
+        // made under another sign-in: its files never go to those recipients in this one's name
+        if (job.owner != null && job.owner != owner) return former(repo, notifier)
         val cancel = WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
         val names = job.files.take(2).joinToString(", ") { it.name }.ifBlank { null }
         var lastPercent: Int? = -1
@@ -73,15 +78,18 @@ class GateDropSendWorker(appContext: Context, params: WorkerParameters) : Corout
         val outcome = try {
             coroutineScope {
                 val ticker = launch { progress.collect { foreground(it) } }
-                repo.runJob(job) { _, p -> progress.value = p }.also { ticker.cancel() }
+                repo.store.signedIn<GdJobOutcome?>(changed = { null }) { repo.runJob(job) { _, p -> progress.value = p } }.also { ticker.cancel() }
             }
         } catch (e: CancellationException) {
             repo.setJobState(jobId, GdJobState.Failed("cancelled"))
+            // „Abbrechen“ (not Android pausing the job): nothing of it waits any more
+            if (stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) repo.store.dropJob(jobId)
             // an earlier run's "will try again" notice must not stay behind
             notifier.cancel(GateDropNotifier.resultId(jobId))
             throw e
         }
         return when (outcome) {
+            null -> former(repo, notifier)
             is GdJobOutcome.Done -> {
                 repo.setJobState(jobId, GdJobState.Done(outcome.sendId, outcome.link))
                 repo.store.dropJob(jobId)
@@ -89,7 +97,13 @@ class GateDropSendWorker(appContext: Context, params: WorkerParameters) : Corout
                 if (outcome.link != null) notifier.linkReady(jobId, outcome.link) else notifier.sent(jobId, inputData.getString(KEY_NAMES))
                 Result.success()
             }
-            is GdJobOutcome.Retry -> if (runAttemptCount >= MAX_RUNS) {
+            is GdJobOutcome.Retry -> if (outcome.code == GdJobOutcome.SIGNED_OUT && (repo.store.signedOutNow() || runAttemptCount >= MAX_RUNS)) {
+                // kept on the phone; [GateDropStartup] queues it again after the next sign-in or start
+                repo.store.park(jobId)
+                repo.setJobState(jobId, GdJobState.Retrying)
+                notifier.sendWaiting(jobId, inputData.getString(KEY_NAMES))
+                Result.success()
+            } else if (runAttemptCount >= MAX_RUNS) {
                 giveUp(repo, notifier, outcome.code, null)
             } else {
                 Timber.i("GateDrop: send not through yet (%s), tried again later", outcome.code)
@@ -100,6 +114,15 @@ class GateDropSendWorker(appContext: Context, params: WorkerParameters) : Corout
             }
             is GdJobOutcome.Failed -> giveUp(repo, notifier, outcome.code, outcome.name)
         }
+    }
+
+    /** The sign-in it was made under is gone: the job and its copies go, quietly. */
+    private fun former(repo: GateDropRepository, notifier: GateDropNotifier): Result {
+        repo.store.dropJob(jobId)
+        repo.setJobState(jobId, GdJobState.Failed("cancelled"))
+        notifier.cancel(GateDropNotifier.progressId(jobId))
+        notifier.cancel(GateDropNotifier.resultId(jobId))
+        return Result.failure()
     }
 
     private suspend fun giveUp(repo: GateDropRepository, notifier: GateDropNotifier, code: String, name: String?): Result {

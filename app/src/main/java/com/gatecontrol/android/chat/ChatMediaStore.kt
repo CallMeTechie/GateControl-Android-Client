@@ -174,6 +174,12 @@ class ChatMediaStore @Inject constructor(
         ChatStorageUsage(photos, videos, voice, files, outbox)
     }
 
+    /** Another sign-in: its pictures and the files waiting to be sent go. */
+    suspend fun forgetAll() {
+        clearCache()
+        withContext(Dispatchers.IO) { outboxDir.listFiles()?.forEach { it.delete() } }
+    }
+
     /** Removes every downloaded file (they load again when shown). */
     suspend fun clearCache() = withContext(Dispatchers.IO) {
         cacheDir.listFiles()?.forEach { it.delete() }

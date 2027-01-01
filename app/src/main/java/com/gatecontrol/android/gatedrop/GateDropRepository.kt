@@ -56,6 +56,11 @@ sealed interface GdJobOutcome {
 
     /** Will not work (refused, files gone); [name] the file a virus-scan refusal names. */
     data class Failed(val code: String, val name: String? = null) : GdJobOutcome
+
+    companion object {
+        /** [Retry]: the server does not take the sign-in (any more). */
+        const val SIGNED_OUT = "signed_out"
+    }
 }
 
 /**
@@ -157,8 +162,9 @@ class GateDropRepository @Inject constructor(
         fun uploadedItems(ids: List<String>) = job.files.mapIndexed { i, f -> GdSendItem(f.name, f.mime, f.size, mediaId = ids[i]) }
 
         fun failure(r: GdResult<*>): GdJobOutcome = when (r) {
-            is GdResult.Failed -> if (r.http >= 500 || r.http == 429) GdJobOutcome.Retry(r.code) else GdJobOutcome.Failed(r.code, r.name)
-            GdResult.NotConfigured -> GdJobOutcome.Failed("not_configured")
+            // signed out (by the server): the job waits for the next sign-in of the same person
+            is GdResult.Failed -> if (r.http == 401) GdJobOutcome.Retry(GdJobOutcome.SIGNED_OUT) else if (r.http >= 500 || r.http == 429) GdJobOutcome.Retry(r.code) else GdJobOutcome.Failed(r.code, r.name)
+            GdResult.NotConfigured -> GdJobOutcome.Retry(GdJobOutcome.SIGNED_OUT)
             else -> GdJobOutcome.Retry("offline")
         }
 

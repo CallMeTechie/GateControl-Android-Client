@@ -5,7 +5,12 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.core.content.edit
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.drive.DMe
 import com.gatecontrol.android.drive.DResult
 import com.gatecontrol.android.drive.DriveApi
@@ -20,7 +25,6 @@ import com.gatecontrol.android.drive.backup.DriveFolderBackupLogic.Base
 import com.gatecontrol.android.drive.backup.DriveFolderBackupLogic.Local
 import com.gatecontrol.android.drive.backup.DriveFolderBackupLogic.Pending
 import com.gatecontrol.android.drive.backup.DriveFolderBackupLogic.State
-import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.support.CrashReports
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -70,7 +74,7 @@ class DriveFolderBackup @Inject constructor(
     private val previews: DrivePreviews,
     private val live: DriveLive,
     private val dates: DriveTakenAt,
-) {
+) : KeepsSignInData {
     /** The run in progress: folder [folder], [done] of [total] files, [current] the one going up. */
     data class Status(val running: Boolean = false, val folder: String? = null, val done: Int = 0, val total: Int = 0, val current: String? = null)
 
@@ -93,7 +97,7 @@ class DriveFolderBackup @Inject constructor(
 
     // ─── settings ───────────────────────────────────────────────────
 
-    private fun owner() = PluginDirectory.ownerKey(setup.getServerUrl(), setup.getApiToken())
+    private fun owner() = setup.signIn().owner
 
     private fun mine() = prefs.getString(KEY_OWNER, null) == owner()
 
@@ -123,6 +127,8 @@ class DriveFolderBackup @Inject constructor(
     }
 
     private fun change(id: String, f: (DriveBackupFolder) -> DriveBackupFolder) = synchronized(this) {
+        // a pass of the former sign-in notes nothing in the present one's list
+        SignIn.bound()?.let { setup.keep(it) {} }
         write(readFolders().map { if (it.id == id) f(it) else it })
     }
 
@@ -225,21 +231,40 @@ class DriveFolderBackup @Inject constructor(
     suspend fun run(onProgress: (Status) -> Unit = {}): Outcome = runLock.withLock {
         withContext(Dispatchers.IO) {
             try {
-                var outcome = Outcome.DONE
-                _folders.value = readFolders()
-                for (f in _folders.value.filter { !it.paused }) {
-                    currentCoroutineContext().ensureActive()
-                    when (pass(f, onProgress)) {
-                        Outcome.RETRY -> outcome = Outcome.RETRY
-                        Outcome.STOPPED -> if (outcome == Outcome.DONE) outcome = Outcome.STOPPED
-                        Outcome.DONE -> Unit
-                    }
-                }
-                outcome
+                // One sign-in for the whole pass: after a change nothing is uploaded, marked or noted any more.
+                setup.withSignIn(changed = { Outcome.DONE }) { passes(onProgress) }
             } finally {
                 _status.value = Status()
             }
         }
+    }
+
+    private suspend fun passes(onProgress: (Status) -> Unit): Outcome {
+        var outcome = Outcome.DONE
+        _folders.value = readFolders()
+        for (f in _folders.value.filter { !it.paused }) {
+            currentCoroutineContext().ensureActive()
+            when (pass(f, onProgress)) {
+                Outcome.RETRY -> outcome = Outcome.RETRY
+                Outcome.STOPPED -> if (outcome == Outcome.DONE) outcome = Outcome.STOPPED
+                Outcome.DONE -> Unit
+            }
+        }
+        return outcome
+    }
+
+    /** Another sign-in: these phone folders are not backed up there, and Android's leave to read them ends. */
+    override suspend fun dropFormer(owner: String) {
+        if (prefs.getString(KEY_OWNER, null).let { it == null || it == owner }) return
+        val trees = runCatching { JsonParser.parseString(prefs.getString(KEY_FOLDERS, null)).asJsonArray.mapNotNull { folderOf(it as? JsonObject)?.treeUri } }
+            .getOrDefault(emptyList())
+        prefs.edit { clear() }
+        _folders.value = emptyList()
+        _settings.value = readSettings()
+        answers.clear()
+        DriveFolderBackupWork.apply(context, false, _settings.value)
+        runLock.withLock { File(context.filesDir, "drive-folders").listFiles()?.forEach { it.delete() } }
+        trees.forEach { t -> runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(t), Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
     }
 
     /** What stops a folder's run: a code for the person ([STOP]), or try again later ([RETRY]). */
@@ -428,7 +453,7 @@ class DriveFolderBackup @Inject constructor(
     /** A failed call: stop or retry the run, or leave the file out (as the photo backup does). */
     private fun fail(r: DResult<*>): Nothing {
         val code = when (r) {
-            is DResult.Failed -> r.code
+            is DResult.Failed -> if (r.http == 401) "login_required" else r.code
             DResult.Offline -> "offline"
             DResult.NotConfigured -> "not_configured"
             is DResult.Ok -> "invalid"
@@ -576,6 +601,7 @@ class DriveFolderBackup @Inject constructor(
     }
 
     private fun writeState(id: String, state: State) {
+        SignIn.bound()?.let { setup.keep(it) {} }
         runCatching {
             val o = JsonObject()
             o.addProperty("v", 1)

@@ -259,7 +259,8 @@ class ApiClientProvider @Inject constructor(
 
         return Retrofit.Builder()
             .baseUrl(baseUrl)
-            .client(okHttpClient)
+            // the sign-in a call is made under goes with it (AuthInterceptor)
+            .callFactory { request -> okHttpClient.newCall(authInterceptor.mark(request)) }
             .addConverterFactory(GsonConverterFactory.create(gson))
             .build()
             .create(ApiClient::class.java)

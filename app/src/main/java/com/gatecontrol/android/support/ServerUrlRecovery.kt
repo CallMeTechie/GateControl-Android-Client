@@ -46,6 +46,7 @@ class ServerUrlRecovery @Inject constructor(
             wireGuardConfig = setup.getWireGuardConfig(),
         )
         val owners = buildSet {
+            setup.keptLogin()?.let(::add)
             runCatching { context.getSharedPreferences(PLUGINS_PREFS, Context.MODE_PRIVATE).getString(KEY_OWNER, null) }
                 .getOrNull()?.let(::add)
             runCatching { StoredTabLayout.decode(settings.getTabLayout().first()).owner }.getOrNull()?.let(::add)
@@ -94,7 +95,7 @@ object ServerUrlRecoveryLogic {
         if (token.isBlank()) return null
         val known = owners.filter { it.isNotBlank() }.toSet()
         if (known.isEmpty()) return null
-        return candidates.firstOrNull { LoginOwner.key(it, token) in known }
+        return candidates.firstOrNull { LoginOwner.raw(it, token) in known }
     }
 
     private fun origin(url: String): String? = runCatching {

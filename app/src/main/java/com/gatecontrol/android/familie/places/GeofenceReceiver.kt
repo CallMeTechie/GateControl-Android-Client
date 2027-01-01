@@ -10,6 +10,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.forOwner
 import com.gatecontrol.android.familie.FamilieApi
 import com.gatecontrol.android.familie.FamilieDest
 import com.gatecontrol.android.familie.FamiliePlace
@@ -82,13 +84,13 @@ class GeofenceReceiver : BroadcastReceiver() {
                             emptyList()
                         }
                         notifier.showPlace(fence, transition, openItems)
-                        PlaceTriggerWorker.enqueue(context, placeId, transition, at)
+                        PlaceTriggerWorker.enqueue(context, placeId, transition, at, registrar.owner())
                         if (fence.repeat == "once") registrar.removeLocal(placeId)
                     }
                     // Rule places (Familie 1.5): only the transition goes to the server, no notification here.
                     for (placeId in rulePlaceIds) {
                         val rule = registrar.storedRule(placeId) ?: continue
-                        if (rule.watches(transition)) RulePlaceEventWorker.enqueue(context, placeId, transition, at)
+                        if (rule.watches(transition)) RulePlaceEventWorker.enqueue(context, placeId, transition, at, registrar.owner())
                     }
                 }
             } catch (e: Exception) {
@@ -113,9 +115,15 @@ class PlaceTriggerWorker(appContext: Context, params: WorkerParameters) : Corout
     @InstallIn(SingletonComponent::class)
     interface Deps {
         fun familieApi(): FamilieApi
+        fun setupRepository(): SetupRepository
     }
 
     override suspend fun doWork(): Result {
+        val setup = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java).setupRepository()
+        return setup.forOwner(inputData.getString(KEY_OWNER), later = { Result.retry() }, former = { Result.success() }) { report() }
+    }
+
+    private suspend fun report(): Result {
         val placeId = inputData.getInt(KEY_PLACE, -1).takeIf { it > 0 } ?: return Result.failure()
         val transition = inputData.getString(KEY_TRANSITION) ?: return Result.failure()
         val at = inputData.getString(KEY_AT) ?: return Result.failure()
@@ -132,12 +140,13 @@ class PlaceTriggerWorker(appContext: Context, params: WorkerParameters) : Corout
         private const val KEY_PLACE = "place"
         private const val KEY_TRANSITION = "transition"
         private const val KEY_AT = "at"
+        private const val KEY_OWNER = "owner"
 
-        fun enqueue(context: Context, placeId: Int, transition: String, at: String) {
+        fun enqueue(context: Context, placeId: Int, transition: String, at: String, owner: String) {
             runCatching {
                 val request = OneTimeWorkRequestBuilder<PlaceTriggerWorker>()
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .setInputData(workDataOf(KEY_PLACE to placeId, KEY_TRANSITION to transition, KEY_AT to at))
+                    .setInputData(workDataOf(KEY_PLACE to placeId, KEY_TRANSITION to transition, KEY_AT to at, KEY_OWNER to owner))
                     .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                     .build()
                 WorkManager.getInstance(context).enqueue(request)

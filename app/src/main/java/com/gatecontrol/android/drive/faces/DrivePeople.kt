@@ -11,6 +11,8 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.drive.DMe
 import com.gatecontrol.android.drive.DNode
 import com.gatecontrol.android.drive.DPhotoFilter
@@ -58,6 +60,7 @@ class DrivePeople @Inject constructor(
     private val resolver: DriveNodeResolver,
     private val geo: DriveWorkGeo,
     private val model: DriveFaceModel,
+    private val setup: SetupRepository,
 ) {
     private val lock = Mutex()
 
@@ -74,8 +77,10 @@ class DrivePeople @Inject constructor(
     }
 
     /** One run: the photos just backed up, then up to [budget] older ones. */
-    suspend fun run(budget: Int = BUDGET): Outcome = lock.withLock {
-        withContext(Dispatchers.Default) {
+    suspend fun run(budget: Int = BUDGET): Outcome = lock.withLock { setup.withSignIn(changed = { Outcome.DONE }) { runNow(budget) } }
+
+    private suspend fun runNow(budget: Int): Outcome {
+        return withContext(Dispatchers.Default) {
             if (!refresh()) return@withContext Outcome.DONE
             // the feature model first (loaded once; its job starts this one again when it is here)
             if (!model.ready()) return@withContext Outcome.DONE.also { DriveFaceModelWork.start(context) }

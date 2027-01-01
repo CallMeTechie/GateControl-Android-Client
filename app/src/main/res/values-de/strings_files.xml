@@ -55,6 +55,7 @@
     <string name="files_err_account_lost">Die Verbindung mit den Rechten dieses Kontos ist abgebrochen. Zur Sicherheit wird in seinen Ordnern nichts mehr geändert. Schließe „Dateien“ und öffne es neu.</string>
     <string name="files_err_account_lost_root">Die Verbindung mit den Rechten dieses Kontos ist abgebrochen. Zur Sicherheit wird in seinen Ordnern nichts mehr geändert. Beende „Als Administrator“ und starte es neu.</string>
     <string name="files_err_account_unclear">Es ließ sich nicht sicher prüfen, welchem Konto dieser Ordner gehört. Deshalb wurde nichts geändert. Versuche es noch einmal.</string>
+    <string name="files_err_account_trash">Der Papierkorb dieses Kontos hat unsichere Rechte, oder etwas anderes liegt an seiner Stelle. Deshalb wird er hier nicht angezeigt und nicht geleert. Einträge von root kannst du einzeln löschen.</string>
     <string name="files_err_areas">Es sind schon zu viele Dateibereiche offen. Schließe einen und versuche es noch einmal.</string>
     <string name="files_err_auth_failed">Die Anmeldung am Gerät hat nicht geklappt.</string>
     <string name="files_err_busy">Es laufen schon zwei Übertragungen. Warte, bis eine fertig ist.</string>

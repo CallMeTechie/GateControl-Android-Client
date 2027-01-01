@@ -1,6 +1,7 @@
 package com.gatecontrol.android.drive
 
 import android.os.SystemClock
+import com.gatecontrol.android.data.KeepsSignInData
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,7 +16,7 @@ import javax.inject.Singleton
  * the gateway). [ids] marks the rows (a folder's content is marked through the folder only).
  */
 @Singleton
-class DriveOffline @Inject constructor(private val api: DriveApi, private val store: DriveOfflineStore) {
+class DriveOffline @Inject constructor(private val api: DriveApi, private val store: DriveOfflineStore) : KeepsSignInData {
 
     private val _ids = MutableStateFlow<Set<Long>>(emptySet())
     /** The marked nodes as far as known (after [list] or [refresh]). */
@@ -23,6 +24,13 @@ class DriveOffline @Inject constructor(private val api: DriveApi, private val st
 
     @Volatile
     private var loadedAt = 0L
+
+    override suspend fun changed() {
+        _ids.value = emptySet()
+        loadedAt = 0L
+    }
+
+    override suspend fun dropFormer(owner: String) = Unit
 
     /** The marked nodes, newest first; [ids] follows. */
     suspend fun list(): DResult<List<DNode>> = api.offline().also { r ->

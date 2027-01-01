@@ -1,8 +1,12 @@
 package com.gatecontrol.android.quickactions
 
 import com.gatecontrol.android.common.BackgroundErrors
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.layout.StartLayout
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.network.QuickAction
@@ -196,7 +200,7 @@ class QuickActionRepository @Inject constructor(
     private val apiClientProvider: ApiClientProvider,
     private val settingsRepository: SettingsRepository,
     private val surfaces: QuickActionSurfacesHook,
-) {
+) : KeepsSignInData {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.coroutineHandler)
 
     private val _actions = MutableStateFlow<List<QuickActionItem>>(emptyList())
@@ -220,7 +224,22 @@ class QuickActionRepository @Inject constructor(
 
     suspend fun currentWidgets(): List<StartWidgetPin> = StartWidgetPin.decode(settingsRepository.getStartWidgets().first())
 
-    suspend fun refresh(): QuickActionsLoad {
+    suspend fun refresh(): QuickActionsLoad = setupRepository.withSignIn(changed = { QuickActionsLoad.Idle }) { load(it) }
+
+    /** The actions of another sign-in's house are not offered any more, … */
+    override suspend fun dropFormer(owner: String) {
+        _actions.value = emptyList()
+        _load.value = QuickActionsLoad.Idle
+    }
+
+    /** … nor named on the start page, tiles, shortcuts and widget. */
+    override suspend fun changed() {
+        settingsRepository.updateQuickActionPins { encodePins(emptyList()) }
+        settingsRepository.updateStartWidgets { StartWidgetPin.encode(emptyList()) }
+        surfaces.pinsChanged(emptyList())
+    }
+
+    private suspend fun load(signIn: SignIn): QuickActionsLoad {
         val serverUrl = setupRepository.getServerUrl()
         if (serverUrl.isBlank()) return QuickActionsLoad.NotConfigured.also { _load.value = it }
         _load.value = QuickActionsLoad.Loading
@@ -233,7 +252,7 @@ class QuickActionRepository @Inject constructor(
                 else -> {
                     val raw = response.body()?.actions.orEmpty()
                     val items = sanitize(raw)
-                    _actions.value = items
+                    setupRepository.keep(signIn) { _actions.value = items }
                     moveReplaced(renames(raw, items))
                     migrateWidgetPins()
                     syncPins(items)

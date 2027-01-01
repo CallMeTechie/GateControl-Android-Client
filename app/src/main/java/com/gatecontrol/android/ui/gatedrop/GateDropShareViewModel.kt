@@ -123,6 +123,8 @@ class GateDropShareViewModel @Inject constructor(
         val targets = s.targets ?: return
         if (!s.canSend || s.stage != GdShareStage.EDIT) return
         _ui.update { it.copy(stage = GdShareStage.PREPARING) }
+        // whoever is signed in at this tap sends it
+        val owner = repository.store.ownerNow()
         viewModelScope.launch {
             val jobId = newId()
             val files = withContext(Dispatchers.IO) { copyAll(jobId, s.sources) }
@@ -143,6 +145,7 @@ class GateDropShareViewModel @Inject constructor(
                 note = s.note.trim().ifBlank { null },
                 to = to,
                 directDevices = targets.allDevices.filter { it.id in to.devices && it.online && it.direct }.map { it.id },
+                owner = owner,
             )
             repository.store.saveJob(job)
             repository.setJobState(jobId, GdJobState.Preparing)

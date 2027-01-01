@@ -162,7 +162,7 @@ class SetupViewModelTest {
 
         coVerify { apiClient.pingWithToken("gc_typo") }
         coVerify(exactly = 0) { apiClient.ping() }
-        verify(exactly = 0) { setupRepository.save(any(), any(), any()) }
+        verify(exactly = 0) { setupRepository.save(any(), any(), any(), any()) }
         verify(exactly = 0) { setupRepository.clear() }
         assertEquals(StatusType.ERROR, viewModel.uiState.value.statusType)
     }
@@ -178,7 +178,7 @@ class SetupViewModelTest {
 
         coVerify { apiClient.pingWithToken("gc_new") }
         verify { apiClientProvider.getClient("https://gate.example.com") }
-        verify(exactly = 0) { setupRepository.save(any(), any(), any()) }
+        verify(exactly = 0) { setupRepository.save(any(), any(), any(), any()) }
         assertEquals(StatusType.SUCCESS, viewModel.uiState.value.statusType)
     }
 
@@ -204,8 +204,8 @@ class SetupViewModelTest {
 
     @Test
     fun `saveAndRegister calls API and stores peerId`() = runTest {
-        coEvery { apiClient.ping() } returns PingResponse(ok = true, version = "1.0", timestamp = "2024-01-01")
-        coEvery { apiClient.register(any()) } returns RegisterResponse(
+        coEvery { apiClient.pingWithToken(any()) } returns PingResponse(ok = true, version = "1.0", timestamp = "2024-01-01")
+        coEvery { apiClient.registerWithToken(any(), any()) } returns RegisterResponse(
             ok = true,
             peerId = 42,
             peerName = "android-test",
@@ -221,8 +221,8 @@ class SetupViewModelTest {
         // Advance coroutines multiple times to ensure all nested launches complete
         // UnconfinedTestDispatcher executes coroutines eagerly
 
-        coVerify { apiClient.ping() }
-        coVerify { apiClient.register(match { it.hostname.isNotEmpty() }) }
+        coVerify { apiClient.pingWithToken(any()) }
+        coVerify { apiClient.registerWithToken("gc_testtoken", match { it.hostname.isNotEmpty() }) }
         verify { setupRepository.save("https://example.com", "gc_testtoken", 42) }
     }
 
@@ -238,7 +238,7 @@ class SetupViewModelTest {
 
             val state = awaitItem()
             assertEquals(StatusType.ERROR, state.statusType)
-            coVerify(exactly = 0) { apiClient.register(any()) }
+            coVerify(exactly = 0) { apiClient.registerWithToken(any(), any()) }
 
             cancelAndIgnoreRemainingEvents()
         }
@@ -256,7 +256,7 @@ class SetupViewModelTest {
 
             val state = awaitItem()
             assertEquals(StatusType.ERROR, state.statusType)
-            coVerify(exactly = 0) { apiClient.register(any()) }
+            coVerify(exactly = 0) { apiClient.registerWithToken(any(), any()) }
 
             cancelAndIgnoreRemainingEvents()
         }
@@ -273,15 +273,15 @@ class SetupViewModelTest {
         val pending = viewModel.uiState.value.pendingTokenSetup
         assertEquals(TokenSetupLink("https://gate.example.com", "gc_deeptoken"), pending)
         assertEquals("gate.example.com", pending?.displayHost)
-        coVerify(exactly = 0) { apiClient.ping() }
-        coVerify(exactly = 0) { apiClient.register(any()) }
-        verify(exactly = 0) { setupRepository.save(any(), any(), any()) }
+        coVerify(exactly = 0) { apiClient.pingWithToken(any()) }
+        coVerify(exactly = 0) { apiClient.registerWithToken(any(), any()) }
+        verify(exactly = 0) { setupRepository.save(any(), any(), any(), any()) }
         verify(exactly = 0) { setupRepository.clear() }
 
         viewModel.cancelTokenSetup()
         assertNull(viewModel.uiState.value.pendingTokenSetup)
-        coVerify(exactly = 0) { apiClient.register(any()) }
-        verify(exactly = 0) { setupRepository.save(any(), any(), any()) }
+        coVerify(exactly = 0) { apiClient.registerWithToken(any(), any()) }
+        verify(exactly = 0) { setupRepository.save(any(), any(), any(), any()) }
     }
 
     @Test
@@ -297,14 +297,14 @@ class SetupViewModelTest {
         assertNull(viewModel.uiState.value.pendingTokenSetup)
 
         viewModel.confirmTokenSetup()
-        coVerify(exactly = 0) { apiClient.register(any()) }
-        verify(exactly = 0) { setupRepository.save(any(), any(), any()) }
+        coVerify(exactly = 0) { apiClient.registerWithToken(any(), any()) }
+        verify(exactly = 0) { setupRepository.save(any(), any(), any(), any()) }
     }
 
     @Test
     fun `confirmed legacy setup link registers and stores the peer`() = runTest {
-        coEvery { apiClient.ping() } returns PingResponse(ok = true, version = "1.0", timestamp = "2024-01-01")
-        coEvery { apiClient.register(any()) } returns RegisterResponse(
+        coEvery { apiClient.pingWithToken(any()) } returns PingResponse(ok = true, version = "1.0", timestamp = "2024-01-01")
+        coEvery { apiClient.registerWithToken(any(), any()) } returns RegisterResponse(
             ok = true, peerId = 99, peerName = "deep-link-device", config = null, hash = null,
         )
 
@@ -312,38 +312,38 @@ class SetupViewModelTest {
         viewModel.confirmTokenSetup()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify { apiClient.register(any()) }
+        coVerify { apiClient.registerWithToken(any(), any()) }
         verify { setupRepository.save("https://example.com", "gc_deeptoken", 99) }
         assertNull(viewModel.uiState.value.pendingTokenSetup)
         assertTrue(viewModel.uiState.value.completedNow)
     }
 
     @Test
-    fun `failed legacy setup restores the previous configuration instead of clearing it`() = runTest {
+    fun `failed legacy setup leaves the previous configuration as it is`() = runTest {
         every { setupRepository.getServerUrl() } returns "https://old.example.com"
         every { setupRepository.getApiToken() } returns "gc_old"
         every { setupRepository.getPeerId() } returns 3
-        coEvery { apiClient.ping() } returns PingResponse(ok = true, version = "1.0", timestamp = "2024-01-01")
-        coEvery { apiClient.register(any()) } throws RuntimeException("boom")
+        coEvery { apiClient.pingWithToken(any()) } returns PingResponse(ok = true, version = "1.0", timestamp = "2024-01-01")
+        coEvery { apiClient.registerWithToken(any(), any()) } throws RuntimeException("boom")
 
         viewModel.handleDeepLink("https://evil.example.com", "gc_foreign")
         viewModel.confirmTokenSetup()
         testDispatcher.scheduler.advanceUntilIdle()
 
         verify(exactly = 0) { setupRepository.clear() }
-        verify { setupRepository.save("https://old.example.com", "gc_old", 3) }
+        verify(exactly = 0) { setupRepository.save(any(), any(), any(), any()) }
         verify(exactly = 0) { setupRepository.saveWireGuardConfig(any()) }
         assertEquals(StatusType.ERROR, viewModel.uiState.value.statusType)
         assertFalse(viewModel.uiState.value.completedNow)
     }
 
     @Test
-    fun `rejected registration restores the previous configuration`() = runTest {
+    fun `rejected registration leaves the previous configuration as it is`() = runTest {
         every { setupRepository.getServerUrl() } returns "https://old.example.com"
         every { setupRepository.getApiToken() } returns "gc_old"
         every { setupRepository.getPeerId() } returns 3
-        coEvery { apiClient.ping() } returns PingResponse(ok = true, version = "1.0", timestamp = "2024-01-01")
-        coEvery { apiClient.register(any()) } returns RegisterResponse(
+        coEvery { apiClient.pingWithToken(any()) } returns PingResponse(ok = true, version = "1.0", timestamp = "2024-01-01")
+        coEvery { apiClient.registerWithToken(any(), any()) } returns RegisterResponse(
             ok = false, peerId = 0, peerName = null, config = null, hash = null,
         )
 
@@ -353,7 +353,7 @@ class SetupViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         verify(exactly = 0) { setupRepository.clear() }
-        verify { setupRepository.save("https://old.example.com", "gc_old", 3) }
+        verify(exactly = 0) { setupRepository.save(any(), any(), any(), any()) }
         assertEquals(StatusType.ERROR, viewModel.uiState.value.statusType)
     }
 
@@ -484,7 +484,7 @@ class SetupViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         verify(exactly = 0) { setupRepository.clear() }
-        verify(exactly = 0) { setupRepository.save(any(), any(), any()) }
+        verify(exactly = 0) { setupRepository.save(any(), any(), any(), any()) }
         val state = viewModel.uiState.value
         assertEquals(StatusType.ERROR, state.statusType)
         assertEquals(com.gatecontrol.android.ui.UiText.Res(com.gatecontrol.android.R.string.setup_enroll_invalid), state.statusMessage)
@@ -514,8 +514,8 @@ class SetupViewModelTest {
 
     @Test
     fun `register on a token bound to another device shows the binding mismatch`() = runTest {
-        coEvery { apiClient.ping() } returns PingResponse(ok = true, version = "1.0", timestamp = "t")
-        coEvery { apiClient.register(any()) } throws
+        coEvery { apiClient.pingWithToken(any()) } returns PingResponse(ok = true, version = "1.0", timestamp = "t")
+        coEvery { apiClient.registerWithToken(any(), any()) } throws
             httpError(403, "{\"ok\":false,\"error\":\"Token is bound to a different machine\"}")
 
         viewModel.onServerUrlChanged("https://gate.example.com")
@@ -541,7 +541,7 @@ class SetupViewModelTest {
         viewModel.saveAndRegister()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify(exactly = 0) { apiClient.register(any()) }
+        coVerify(exactly = 0) { apiClient.registerWithToken(any(), any()) }
         coVerify { apiClient.enroll(match { it.code == "AB12-CD34-EF56-7890" }) }
         verify { setupRepository.save("https://gate.example.com", "gc_typed", 7) }
         assertNotNull(viewModel.uiState.value.statusMessage)
@@ -550,7 +550,7 @@ class SetupViewModelTest {
     @Test
     fun `token code without peer registers with the new token`() = runTest {
         coEvery { apiClient.enroll(any()) } returns EnrollResponse(ok = true, token = "gc_wizard", peerId = null, config = null)
-        coEvery { apiClient.register(any()) } returns RegisterResponse(
+        coEvery { apiClient.registerWithToken(any(), any()) } returns RegisterResponse(
             ok = true, peerId = 12, peerName = "pixel", config = enrollConfig, hash = "rh",
         )
 
@@ -558,7 +558,7 @@ class SetupViewModelTest {
         viewModel.confirmEnrollment()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify { apiClient.register(any()) }
+        coVerify { apiClient.registerWithToken(any(), any()) }
         verify { setupRepository.save("https://gate.example.com", "gc_wizard", 12) }
         verify { setupRepository.saveWireGuardConfig(enrollConfig) }
         verify { setupRepository.saveConfigHash("rh") }
@@ -571,13 +571,13 @@ class SetupViewModelTest {
         every { setupRepository.getApiToken() } returns "gc_old"
         every { setupRepository.getPeerId() } returns 3
         coEvery { apiClient.enroll(any()) } returns EnrollResponse(ok = true, token = "gc_wizard", peerId = null)
-        coEvery { apiClient.register(any()) } throws RuntimeException("boom")
+        coEvery { apiClient.registerWithToken(any(), any()) } throws RuntimeException("boom")
 
         viewModel.onEnrollmentLink(link)
         viewModel.confirmEnrollment()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        verify { setupRepository.save("https://old.example.com", "gc_old", 3) }
+        verify(exactly = 0) { setupRepository.save(any(), any(), any(), any()) }
         assertEquals(StatusType.ERROR, viewModel.uiState.value.statusType)
         assertFalse(viewModel.uiState.value.completedNow)
     }
@@ -732,7 +732,7 @@ class SetupViewModelTest {
         assertEquals("", viewModel.uiState.value.signin.password)
         assertFalse(viewModel.uiState.value.signin.busy)
         coVerify(exactly = 0) { apiClient.enroll(any()) }
-        verify(exactly = 0) { setupRepository.save(any(), any(), any()) }
+        verify(exactly = 0) { setupRepository.save(any(), any(), any(), any()) }
     }
 
     @Test
