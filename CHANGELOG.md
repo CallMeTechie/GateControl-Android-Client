@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.183.3] - 2027-01-01
+
+### Fixes
+- Scans, Einkaufsliste und Notizen gehen nicht mehr verloren. Vor dem Update bitte wartende Uploads in Drive abschließen lassen (#363)
+
+---
+
 ## [1.183.2] - 2027-01-01
 
 ### Fixes
