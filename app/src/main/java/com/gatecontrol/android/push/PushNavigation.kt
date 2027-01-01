@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Where a tapped notification (or one of its actions) wants to go in the app. */
 sealed interface PushNavTarget {
     data object Inbox : PushNavTarget
+
+    /** The settings of the notifications. */
+    data object Settings : PushNavTarget
     data class Detail(val id: Long) : PushNavTarget
     data object Vpn : PushNavTarget
     data object Services : PushNavTarget

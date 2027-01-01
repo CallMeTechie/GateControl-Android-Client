@@ -141,9 +141,9 @@ class ShoppingHubSyncTest {
 
     @Test
     fun `a batch a reader may never send leaves the outbox, a failing server keeps it`() {
-        val refuse = { code: Int ->
+        fun refuse(code: Int, why: String = "forbidden") = run {
             object : ShoppingSyncEngine.Remote {
-                override suspend fun ops(ops: List<ShoppingOp>) = FamilieResult.Failed("forbidden", code)
+                override suspend fun ops(ops: List<ShoppingOp>) = FamilieResult.Failed(why, code)
                 override suspend fun fetch(since: String?) = FamilieResult.Ok(server.copy(serverTime = "t2"))
             }
         }
@@ -155,6 +155,11 @@ class ShoppingHubSyncTest {
         val (r500, a500) = sync(start, refuse(500), dropOn = ShoppingSyncEngine.DROP_ON + 403)
         assertEquals(ShoppingSync.Failed("forbidden"), r500)
         assertEquals(1, a500.outbox.size)
+        // the access of this device is refused, nobody said anything about the list: it waits
+        for (why in listOf("http_403", "token_required", "scope_required")) {
+            val (_, access) = sync(start, refuse(403, why), dropOn = ShoppingSyncEngine.DROP_ON + 403)
+            assertEquals(1, access.outbox.size, why)
+        }
         // an older plugin without the route (404): nothing is thrown away
         val (r404, a404) = sync(start, refuse(404), dropOn = ShoppingSyncEngine.DROP_ON + 403)
         assertEquals(ShoppingSync.Failed("forbidden"), r404)

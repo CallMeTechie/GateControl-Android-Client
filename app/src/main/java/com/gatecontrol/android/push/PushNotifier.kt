@@ -32,6 +32,7 @@ import com.gatecontrol.android.notify.ChannelSpec
 import com.gatecontrol.android.notify.PushChannels
 import com.gatecontrol.android.notify.PushPresenter
 import com.gatecontrol.android.notify.PushStatus
+import com.gatecontrol.android.notify.WaitReason
 import com.gatecontrol.android.notify.model.PushAction
 import com.gatecontrol.android.notify.model.PushActionType
 import com.gatecontrol.android.notify.model.PushMessage
@@ -430,19 +431,24 @@ class PushNotifier @Inject constructor(
             when (status) {
                 is PushStatus.Connected -> R.string.push_ongoing_ready
                 is PushStatus.Blocked -> R.string.push_ongoing_blocked
-                is PushStatus.Waiting -> R.string.push_ongoing_waiting
+                is PushStatus.Waiting -> when (status.reason) {
+                    WaitReason.ADDRESS_BLOCKED -> if (vpnConnected) R.string.push_ongoing_address_vpn else R.string.push_ongoing_address
+                    WaitReason.REFUSED -> R.string.push_ongoing_refused
+                    else -> R.string.push_ongoing_waiting
+                }
                 else -> R.string.push_ongoing_connecting
             },
         )
         return "$vpn · $push"
     }
 
-    suspend fun ongoing(text: String): Notification {
+    /** [refused]: a tap opens the settings of the notifications, with the reason and "Erneut versuchen". */
+    suspend fun ongoing(text: String, refused: Boolean = false): Notification {
         val ctx = localized()
         createChannels(ctx, PushChannels.fixed())
         val tap = PendingIntent.getActivity(
             context, 0,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            if (refused) PushOpenActivity.settingsIntent(context) else Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(ctx, PushChannels.CONNECTION)
@@ -459,6 +465,10 @@ class PushNotifier @Inject constructor(
             .setContentIntent(tap)
             .build()
     }
+
+    /** The server, or something on the way to it, does not let this device in. */
+    fun refused(status: PushStatus): Boolean =
+        status is PushStatus.Blocked || status is PushStatus.Waiting && (status.reason == WaitReason.ADDRESS_BLOCKED || status.reason == WaitReason.REFUSED)
 
     /** Last ongoing notification that could not be posted (no permission yet); see [repostOngoing]. */
     @Volatile

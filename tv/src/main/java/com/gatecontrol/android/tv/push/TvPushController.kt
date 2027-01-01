@@ -90,6 +90,6 @@ class TvPushController @Inject constructor(
     suspend fun onForeground() {
         if (!started) return
         if (!TvPushPlan.run(setupRepository.isConfigured(), store.current())) return
-        if (!TvPushService.running) TvPushService.start(context) else client.kick("foreground")
+        if (!TvPushService.running) TvPushService.start(context) else client.kick(PushClient.FOREGROUND)
     }
 }

@@ -7,6 +7,7 @@ import android.os.IBinder
 import androidx.core.content.ContextCompat
 import com.gatecontrol.android.notify.PushClient
 import com.gatecontrol.android.notify.PushStatus
+import com.gatecontrol.android.notify.WaitReason
 import com.gatecontrol.android.tunnel.TunnelManager
 import com.gatecontrol.android.tunnel.TunnelState
 import com.gatecontrol.android.tv.R
@@ -70,7 +71,7 @@ class TvPushService : Service() {
             when (status) {
                 is PushStatus.Connected -> R.string.tv_ongoing_ready
                 is PushStatus.Blocked -> R.string.tv_ongoing_blocked
-                is PushStatus.Waiting -> R.string.tv_ongoing_waiting
+                is PushStatus.Waiting -> if (status.reason == WaitReason.ADDRESS_BLOCKED) R.string.tv_ongoing_address else R.string.tv_ongoing_waiting
                 else -> R.string.tv_ongoing_connecting
             },
         )

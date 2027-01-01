@@ -260,7 +260,8 @@ object ShoppingSyncEngine {
                     onAnswer(r.value)
                 }
                 is FamilieResult.Failed -> {
-                    if (r.http in dropOn) {
+                    // a 403 about the access of this device says nothing about what waits
+                    if (r.http in dropOn && !(r.http == 403 && com.gatecontrol.android.network.ServerAnswers.aboutAccess(r.code))) {
                         update { ShoppingLogic.afterSend(it, sent) }
                         continue
                     }

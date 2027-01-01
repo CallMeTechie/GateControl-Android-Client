@@ -63,7 +63,7 @@ class LogbookRepository @Inject constructor(
             }
             is LogbookResult.Failed -> {
                 // No right (any more) or plugin gone: forget what this run kept.
-                if (r.http == 403 || r.http == 404) setupRepository.keep(signIn) { clear() }
+                if (r.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(r.http, r.code)) setupRepository.keep(signIn) { clear() }
             }
             else -> Unit
         }

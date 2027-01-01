@@ -16,6 +16,7 @@ import com.gatecontrol.android.data.keepSuspending
 import com.gatecontrol.android.data.launchSignedIn
 import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
+import com.gatecontrol.android.network.ServerAnswers
 import com.gatecontrol.android.support.CrashReports
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -753,7 +754,8 @@ class NotizenRepository @Inject constructor(
             }
             val r = send(op, id, body)
             // 401: signed out by the server — like no network, it waits for the next sign-in of the same person
-            if (r is NResult.Offline || r is NResult.NotConfigured || (r is NResult.Failed && r.http == 401)) {
+            // (the same for a 403 about the access of this device: it says nothing about what waits)
+            if (r is NResult.Offline || r is NResult.NotConfigured || (r is NResult.Failed && (r.http == 401 || r.http == 403 && ServerAnswers.aboutAccess(r.code)))) {
                 outboxLock.withLock { sending = null }
                 if (changed) _changed.tryEmit(emptySet())
                 return false
