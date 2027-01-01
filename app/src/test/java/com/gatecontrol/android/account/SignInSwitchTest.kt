@@ -734,8 +734,9 @@ class SignInSwitchTest {
     fun `somebody else signed in on the other page while the question was open - the answer does not count for theirs`() = runBlocking {
         val app = App()
         val vm = app.asked()
+        // whom the server names for that token
+        coEvery { client.getMyProfileWithToken("gc_third") } returns person(9, "Carla Muster")
         setup.save(one, "gc_third", 5)
-        keepProfile(9)
         app.cleanup.clean()
         app.shopping.addList("Liste von C")
         val first = vm.question()
