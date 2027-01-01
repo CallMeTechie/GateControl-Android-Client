@@ -91,7 +91,7 @@ fun NotificationDetailScreen(
                     val text = effect.text ?: resources.getString(
                         when (effect.refusal) {
                             NotificationQuickActions.Decision.EXPIRED -> R.string.push_quick_action_expired
-                            null -> if (effect.ok) R.string.push_quick_action_done else R.string.push_quick_action_failed
+                            null -> PushText.quickActionResult(effect.ok, effect.pending)
                             else -> R.string.push_quick_action_unavailable
                         },
                     )

@@ -51,7 +51,7 @@ sealed interface DetailEffect {
     data object Done : DetailEffect
 
     /** A quick_action ran (or was refused): [text] the plugin's message, else a generic one. */
-    data class QuickResult(val ok: Boolean, val text: String?, val refusal: NotificationQuickActions.Decision? = null) : DetailEffect
+    data class QuickResult(val ok: Boolean, val text: String?, val refusal: NotificationQuickActions.Decision? = null, val pending: Boolean = false) : DetailEffect
 }
 
 @HiltViewModel
@@ -162,7 +162,7 @@ class NotificationDetailViewModel @Inject constructor(
                         } else {
                             val result = quickActions.runFromNotification(plugin, action.id)
                             if (result.ok) repository.markRead(listOf(id), action.id)
-                            effects.send(DetailEffect.QuickResult(result.ok, result.message))
+                            effects.send(DetailEffect.QuickResult(result.ok, result.message, pending = result.pending))
                         }
                     }
                     PushActionType.MUTE_1H -> {

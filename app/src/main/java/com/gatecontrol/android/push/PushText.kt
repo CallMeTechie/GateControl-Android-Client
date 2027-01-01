@@ -9,6 +9,14 @@ import com.gatecontrol.android.notify.model.PushTopic
 /** String resources of topics, priorities and channels (shade, inbox, settings). */
 object PushText {
 
+    /** What a quick action of a message says when the plugin sent no text; [pending]: taken, but only under way. */
+    @StringRes
+    fun quickActionResult(ok: Boolean, pending: Boolean): Int = when {
+        !ok -> R.string.push_quick_action_failed
+        pending -> R.string.push_quick_action_pending
+        else -> R.string.push_quick_action_done
+    }
+
     @StringRes
     fun topicLabel(topic: String): Int? = when (topic) {
         PushTopic.SECURITY -> R.string.push_topic_security

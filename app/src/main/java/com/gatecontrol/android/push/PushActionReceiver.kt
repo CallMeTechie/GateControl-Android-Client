@@ -94,7 +94,7 @@ class PushActionReceiver : BroadcastReceiver() {
         }
         val result = quickActions.runFromNotification(plugin, actionId)
         if (result.ok) repository.markRead(listOf(id), actionId)
-        notifier.showQuickActionResult(message, result.ok, result.message)
+        notifier.showQuickActionResult(message, result.ok, result.message, pending = result.pending)
     }
 
     companion object {

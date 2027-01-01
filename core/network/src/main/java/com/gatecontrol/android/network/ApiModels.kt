@@ -682,6 +682,7 @@ data class QuickActionRunRequest(
 /**
  * Answer of `POST /client/actions/{plugin}/{id}`; [state] = the switch's new
  * state, [widget] = the widget after the run (core 1.171+, else null).
+ * [pending] (core 1.391+): under way, not done yet.
  */
 data class QuickActionRunResponse(
     val ok: Boolean = false,
@@ -689,6 +690,7 @@ data class QuickActionRunResponse(
     val state: String? = null,
     val error: String? = null,
     val widget: QuickActionWidget? = null,
+    val pending: Boolean? = null,
 )
 
 /**

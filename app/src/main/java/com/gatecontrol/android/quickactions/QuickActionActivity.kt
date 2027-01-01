@@ -126,10 +126,11 @@ class QuickActionActivity : ComponentActivity() {
             Toast.makeText(context, resultText(context, item, result), Toast.LENGTH_SHORT).show()
         }
 
-        /** The plugin's own text („„Abendlicht“ gestartet“), else one for the reason, else „erledigt“ / „fehlgeschlagen“. */
+        /** The plugin's own text („„Abendlicht“ gestartet“), else one for the reason, else „unterwegs“ / „erledigt“ / „fehlgeschlagen“. */
         internal fun resultText(context: Context, item: QuickActionItem, result: QuickActionResult): String {
             result.message?.takeIf { it.isNotBlank() }?.let { return it }
             val res = when {
+                result.ok && result.pending -> R.string.quick_action_pending
                 result.ok -> R.string.quick_action_done
                 result.reason == QuickActionResult.GONE -> R.string.quick_action_gone
                 result.reason == QuickActionResult.NO_USER -> R.string.quick_action_no_user

@@ -117,6 +117,7 @@
     <string name="door_auto_unlock_on">Automatisch aufsperren bei Ankunft ist an.</string>
     <string name="door_unofficial_hint">Ring ist über eine inoffizielle Schnittstelle angebunden, ohne Gewähr.</string>
     <string name="push_quick_action_done">Erledigt</string>
+    <string name="push_quick_action_pending">Unterwegs</string>
     <string name="push_quick_action_failed">Das hat nicht geklappt.</string>
     <string name="push_quick_action_running">Läuft noch – das Ergebnis siehst du in der App.</string>
     <string name="push_quick_action_expired">Diese Mitteilung ist abgelaufen.</string>

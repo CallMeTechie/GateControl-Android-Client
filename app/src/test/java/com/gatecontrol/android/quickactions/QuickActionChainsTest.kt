@@ -125,6 +125,17 @@ class QuickActionChainsTest {
     }
 
     @Test
+    fun `an action under way is not done, an older server never says so`() = runTest {
+        coEvery { api.runQuickAction(any(), any(), any(), any()) } returns Response.success(QuickActionRunResponse(ok = true, pending = true))
+        assertTrue(repo().run(chain()).pending)
+        coEvery { api.runQuickAction(any(), any(), any(), any()) } returns Response.success(QuickActionRunResponse(ok = true))
+        assertFalse(repo().run(chain()).pending)
+        assertEquals(com.gatecontrol.android.R.string.push_quick_action_pending, com.gatecontrol.android.push.PushText.quickActionResult(ok = true, pending = true))
+        assertEquals(com.gatecontrol.android.R.string.push_quick_action_done, com.gatecontrol.android.push.PushText.quickActionResult(ok = true, pending = false))
+        assertEquals(com.gatecontrol.android.R.string.push_quick_action_failed, com.gatecontrol.android.push.PushText.quickActionResult(ok = false, pending = true))
+    }
+
+    @Test
     fun `a chain whose Nur wenn does not hold is not ok and says why`() = runTest {
         coEvery { api.runQuickAction(any(), any(), any(), any()) } returns
             Response.success(QuickActionRunResponse(ok = false, message = "„Abendlicht“ nicht gestartet – „Nur wenn“ gilt gerade nicht"))

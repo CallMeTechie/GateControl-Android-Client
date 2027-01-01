@@ -104,6 +104,30 @@ internal fun rememberMyFamilieId(): Int? {
     return profile?.me?.userId
 }
 
+/** The protocol of the rules (newest first). */
+@Composable
+internal fun RuleLogCard(log: List<RuleLogEntry>) {
+    val extra = GateControlTheme.extraColors
+    GcCard(contentPadding = PaddingValues(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        log.take(30).forEachIndexed { i, e ->
+            if (i > 0) GcRowDivider()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(shortTime(e.at) ?: "–", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.width(72.dp))
+                Column {
+                    Text(
+                        e.text ?: stringResource(logText(e), e.ruleName),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (e.ok || e.open != null) extra.muted else MaterialTheme.colorScheme.error,
+                    )
+                    e.lateFailures.forEach { f ->
+                        Text(lateFailureText(f), style = MaterialTheme.typography.bodySmall, color = extra.muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** What a line of the protocol says; the rule's name goes in. */
 internal fun logText(e: RuleLogEntry): Int = when {
     !e.fired -> R.string.rules_log_not_fired
@@ -243,24 +267,7 @@ fun RulesListScreen(
                         rules.forEach { r -> RuleRow(r, options, myId, nameOf, onClick = { r.id?.let(onOpenRule) }, onActive = { viewModel.setActive(r, it) }) }
                         if (l.payload.log.isNotEmpty()) {
                             GcSectionLabel(stringResource(R.string.rules_log), Modifier.padding(start = 4.dp, top = 8.dp))
-                            GcCard(contentPadding = PaddingValues(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                                l.payload.log.take(30).forEachIndexed { i, e ->
-                                    if (i > 0) GcRowDivider()
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Text(shortTime(e.at) ?: "–", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.width(72.dp))
-                                        Column {
-                                            Text(
-                                                e.text ?: stringResource(logText(e), e.ruleName),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = if (e.ok || e.open != null) extra.muted else MaterialTheme.colorScheme.error,
-                                            )
-                                            e.lateFailures.forEach { f ->
-                                                Text(lateFailureText(f), style = MaterialTheme.typography.bodySmall, color = extra.muted)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            RuleLogCard(l.payload.log)
                         }
                     }
                 }
