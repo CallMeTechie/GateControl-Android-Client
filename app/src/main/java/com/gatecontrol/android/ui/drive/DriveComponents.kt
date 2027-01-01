@@ -381,6 +381,7 @@ internal fun driveText(context: Context, code: String): String = driveScanText(c
     "no_seat" -> context.getString(R.string.drive_no_seat)
     "exists", "conflict" -> context.getString(R.string.drive_code_exists)
     "forbidden", "login_required" -> context.getString(R.string.drive_code_forbidden)
+    com.gatecontrol.android.drive.DriveWritten.WHOSE -> context.getString(R.string.drive_code_whose)
     "quota" -> context.getString(R.string.drive_code_quota)
     "invalid" -> context.getString(R.string.drive_code_invalid)
     "not_found" -> context.getString(R.string.drive_code_not_found)
@@ -554,6 +555,7 @@ internal fun UploadsSheet(
     uploads: List<DriveTransfers.Upload>,
     onConflict: (DriveTransfers.Upload) -> Unit,
     onClear: () -> Unit,
+    onRetry: (DriveTransfers.Upload) -> Unit = {},
     jobs: List<DriveOps.Job> = emptyList(),
     onCancelJob: (String) -> Unit = {},
 ) {
@@ -588,7 +590,8 @@ internal fun UploadsSheet(
                     DriveTransfers.State.FAILED -> if (u.code == MediaScanJson.INFECTED) {
                         scanCodeText(LocalContext.current, u.code, name = u.name).orEmpty()
                     } else {
-                        stringResource(R.string.drive_upload_failed, driveMessage(u.code).orEmpty())
+                        stringResource(R.string.drive_upload_failed, driveMessage(u.code).orEmpty()) +
+                            if (u.kept) " " + stringResource(if (u.code == com.gatecontrol.android.drive.DriveWritten.WHOSE) R.string.drive_upload_kept_whose else R.string.drive_upload_kept) else ""
                     }
                 }
                 val tint = when {
@@ -600,7 +603,7 @@ internal fun UploadsSheet(
                     GcListRow(
                         title = u.name,
                         description = line,
-                        onClick = if (u.state == DriveTransfers.State.CONFLICT) ({ onConflict(u) }) else null,
+                        onClick = if (u.state == DriveTransfers.State.CONFLICT) ({ onConflict(u) }) else if (u.kept) ({ onRetry(u) }) else null,
                         titleColor = MaterialTheme.colorScheme.onSurface,
                     )
                     val p = when {

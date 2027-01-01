@@ -399,6 +399,7 @@ internal fun DriveFolderContent(
                 uploads,
                 onConflict = { uploadsOpen = false; conflict = it },
                 onClear = viewModel.transfers::clearFinished,
+                onRetry = { viewModel.transfers.retry(it.id) },
                 jobs = running,
                 onCancelJob = { id -> scope.launch { viewModel.ops.cancel(id) } },
             )

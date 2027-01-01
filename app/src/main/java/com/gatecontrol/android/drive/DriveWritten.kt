@@ -1,5 +1,7 @@
 package com.gatecontrol.android.drive
 
+import com.gatecontrol.android.common.LoginOwner
+import com.gatecontrol.android.data.SignIn
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import timber.log.Timber
@@ -30,7 +32,19 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
         val baseRev: Int? = null,
         /** The last request went out and its answer never came: it may be in Drive already. */
         val sent: Boolean = false,
-    )
+        /** The server stumbled over it: it rests ([rest]) also after a new start of the app. */
+        val stumbled: Boolean = false,
+        /** Without an [owner]: a hash of the token then, if that could be read; tells later whose it is. */
+        val token: String = "",
+    ) {
+        /** Is it the sign-in [now]'s? Without an [owner] only the token proves it; otherwise the person is asked. */
+        fun whose(now: SignIn): Whose = whose(owner, token, now)
+    }
+
+    enum class Whose { MINE, OTHER, UNCLEAR }
+
+    /** Why Drive did not take a file: since when it lies here for that, the last try. */
+    data class Refusal(val sinceMs: Long, val code: String, val triedMs: Long)
 
     fun newId(): String = UUID.randomUUID().toString()
 
@@ -70,22 +84,38 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
             addProperty("node", e.nodeId)
             addProperty("baseRev", e.baseRev)
             addProperty("sent", e.sent)
+            addProperty("stumbled", e.stumbled)
+            addProperty("token", e.token)
         }
         val tmp = File(dir, "${e.id}.tmp")
         tmp.writeText(o.toString())
         check(tmp.renameTo(json(e.id)))
     }
 
-    /** Drive does not take it: from now on its days are counted. */
-    fun refused(id: String) {
-        runCatching { File(dir, "$id.refused").createNewFile() }
+    /** Drive does not take it ([code]): from the first time its days are counted. True: that is new. */
+    fun refused(id: String, code: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val before = refusal(id)
+        runCatching { File(dir, "$id.refused").writeText("${before?.sinceMs ?: nowMs} $nowMs $code") }
+        return before?.code != code
     }
+
+    fun refusal(id: String): Refusal? = runCatching {
+        val (since, tried, code) = File(dir, "$id.refused").readText().split(' ', limit = 3)
+        Refusal(since.toLong(), code, tried.toLong())
+    }.getOrNull()
+
+    /** The pause while the server stumbles, also over a new start of the app: how often it did, until when (0, 0: none). */
+    var rest: Pair<Int, Long>
+        get() = runCatching { File(dir, REST).readText().split(' ').let { it[0].toInt() to it[1].toLong() } }.getOrNull() ?: (0 to 0L)
+        set(value) {
+            runCatching { if (value.first == 0) File(dir, REST).delete() else { dir.mkdirs(); File(dir, REST).writeText("${value.first} ${value.second}") } }
+        }
 
     /** Before the first use of a run: what was refused long ago and the remains of an interrupted [take] go. */
     fun tidy(nowMs: Long = System.currentTimeMillis()) {
         val files = dir.listFiles().orEmpty()
-        files.filter { it.extension == "refused" && nowMs - it.lastModified() > REFUSED_DAYS * DAY_MS }.forEach { drop(it.nameWithoutExtension) }
-        files.filter { it.extension != "json" && it.exists() && !json(it.nameWithoutExtension).isFile && nowMs - it.lastModified() > DAY_MS }.forEach { it.delete() }
+        files.filter { f -> f.extension == "refused" && refusal(f.nameWithoutExtension).let { it == null || nowMs - it.sinceMs > REFUSED_DAYS * DAY_MS } }.forEach { drop(it.nameWithoutExtension) }
+        files.filter { it.extension != "json" && it.name != REST && it.exists() && !json(it.nameWithoutExtension).isFile && nowMs - it.lastModified() > DAY_MS }.forEach { it.delete() }
     }
 
     fun drop(id: String) {
@@ -107,6 +137,7 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
             f.nameWithoutExtension, e("name")!!.asString, e("mime")?.asString, o.get("folder").asLong, o.get("mtime").asLong, e("onExists")!!.asString,
             e("text")?.asString, o.get("dropEmpty").asBoolean, o.get("scan").asBoolean, e("owner")!!.asString,
             nodeId = e("node")?.asLong, baseRev = e("baseRev")?.asInt, sent = e("sent")?.asBoolean == true,
+            stumbled = e("stumbled")?.asBoolean == true, token = e("token")?.asString.orEmpty(),
         )
     }.getOrNull()
 
@@ -119,6 +150,19 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
 
         const val REFUSED_DAYS = 30L
         const val MAX_BYTES = 500L * 1024 * 1024
+        private const val REST = "rest"
+
+        /** Nobody knows which account the file belongs to: only the person can say. */
+        const val WHOSE = "whose"
+
+        fun tokenKey(signIn: SignIn): String = signIn.header().takeIf { it.isNotEmpty() }?.let { LoginOwner.raw("token", it) }.orEmpty()
+
+        fun whose(owner: String, token: String, now: SignIn): Whose = when {
+            owner.isNotEmpty() -> if (owner == now.owner) Whose.MINE else Whose.OTHER
+            token.isNotEmpty() && token == tokenKey(now) -> Whose.MINE
+            else -> Whose.UNCLEAR
+        }
+
         private const val DAY_MS = 24 * 3600_000L
     }
 }

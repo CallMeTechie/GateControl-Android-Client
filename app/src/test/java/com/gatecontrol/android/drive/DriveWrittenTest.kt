@@ -29,8 +29,10 @@ import java.io.File
 class DriveWrittenTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val stored = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    /** Android does not give the stored sign-in away. */
+    @Volatile private var unreadable = false
     private val secure = mockk<EncryptedStorage> {
-        every { getString(any(), any()) } answers { stored[firstArg<String>()] as? String ?: secondArg() }
+        every { getString(any(), any()) } answers { if (unreadable) secondArg() else stored[firstArg<String>()] as? String ?: secondArg() }
         every { getInt(any(), any()) } answers { stored[firstArg<String>()] as? Int ?: secondArg() }
         every { contains(any()) } answers { stored.containsKey(firstArg<String>()) }
         every { putString(any(), any()) } answers { stored[firstArg()] = secondArg<String>() }
@@ -43,11 +45,13 @@ class DriveWrittenTest {
     private val api = mockk<DriveApi>(relaxed = true)
     private val dir get() = File(context.noBackupFilesDir, "drive-written")
 
+    @Volatile private var metered = false
+
     private fun transfers() = DriveTransfers(
         context, api, mockk(relaxed = true), mockk(relaxed = true),
         mockk<DriveLive>(relaxed = true) { every { locked } returns MutableStateFlow(false); coEvery { supports(any()) } returns false },
         mockk(relaxed = true),
-        mockk<DriveUploadNetwork>(relaxed = true) { every { allowed } returns MutableStateFlow(true); every { waitsForWifi() } returns false },
+        mockk<DriveUploadNetwork>(relaxed = true) { every { allowed } returns MutableStateFlow(true); every { waitsForWifi() } returns false; every { unmetered() } answers { !metered } },
         mockk(relaxed = true), setup,
     )
 
@@ -61,7 +65,7 @@ class DriveWrittenTest {
 
     private fun there() { coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Ok(DUploadCheck(exists = false, same = true, node = null)) }
 
-    private fun files() = dir.listFiles().orEmpty().map { it.extension }.sorted()
+    private fun files() = dir.listFiles().orEmpty().filter { it.name != "rest" }.map { it.extension }.sorted()
 
     @Test
     fun `without a connection it waits, and the next start of the app sends it`() = runBlocking {
@@ -132,8 +136,12 @@ class DriveWrittenTest {
         assertEquals(listOf("bin", "json", "refused"), files())
 
         coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Failed(com.gatecontrol.android.scan.MediaScanJson.INFECTED, 422)
+        // the app starts often: not tried again each time, but by hand
         val again = transfers()
-        again.until { it.state == DriveTransfers.State.FAILED }
+        again.until { it.state == DriveTransfers.State.FAILED && it.kept }
+        coVerify(exactly = 1) { api.uploadCheck(any(), any(), any(), any()) }
+        again.retry(again.uploads.value.single().id)
+        again.until { it.state == DriveTransfers.State.FAILED && !it.kept }
         assertEquals(emptyList<String>(), files())
     }
 
@@ -183,7 +191,7 @@ class DriveWrittenTest {
         assertEquals("no more room, it stays in the cache", null, w.take(f("2"), e("b", false)))
         assertTrue(File(context.cacheDir, "2").exists())
         assertTrue("a scan always", w.take(f("3"), e("c", true)) != null)
-        w.refused("c")
+        w.refused("c", "forbidden")
         File(dir, "d.bin").writeText("x")
         val day = 24 * 3600_000L
         w.tidy()
@@ -348,6 +356,149 @@ class DriveWrittenTest {
     fun `and when not even the last sign-in is known`() = lost("server_url", known = false)
 
     private fun written() = dir.listFiles().orEmpty().filter { it.extension == "bin" }
+
+    private fun DriveTransfers.save(text: String, name: String = "$text.txt") =
+        uploadWritten(File.createTempFile("save", ".txt", context.cacheDir).apply { writeText(text) }, name, "text/plain", 5, DriveLogic.ON_CONFLICT_RENAME)
+
+    /** How often [n] files went out within two seconds while the server answers each with a 500 (the first pause is 50 ms). */
+    private fun tries(n: Int): Int = runBlocking {
+        val count = java.util.concurrent.atomic.AtomicInteger()
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Ok(DUploadCheck(false, false, null))
+        coEvery { api.upload(any<File>(), any(), any()) } answers { count.incrementAndGet(); DResult.Failed("http_500", 500) }
+        val t = transfers()
+        t.retryMs = 50
+        repeat(n) { t.save("datei$it") }
+        withTimeout(5_000) { while (count.get() < n) delay(10) }
+        delay(2_000)
+        assertEquals(n, t.unsent())
+        count.get()
+    }
+
+    @Test
+    fun `a server that stumbles for long - one timer for all, one file at a time, longer and longer pauses`() {
+        // 50, 100, 200, 400, 800 ms: some five rounds, whatever the number of files
+        tries(2).let { assertTrue("$it", it in 4..9) }
+        dir.deleteRecursively()
+        tries(3).let { assertTrue("$it", it in 5..10) }
+    }
+
+    @Test
+    fun `where data costs money it is hardly tried after a few failures, also not by a new start`() = runBlocking {
+        metered = true
+        tries(3).let { assertTrue("$it", it in 4..6) }
+        delay(100)
+        io.mockk.clearMocks(api, answers = false)
+        transfers()
+        delay(300)
+        coVerify(exactly = 0) { api.upload(any<File>(), any(), any()) }
+    }
+
+    /** So many notifications, a moment after the list says it. */
+    private suspend fun org.robolectric.shadows.ShadowNotificationManager.becomes(n: Int) {
+        runCatching { withTimeout(5_000) { while (size() != n) delay(20) } }
+        assertEquals(allNotifications.map { it.extras.getCharSequence("android.title").toString() }.toString(), n, size())
+    }
+
+    @Test
+    fun `Drive is full - said, kept and not sent again and again`() = runBlocking {
+        org.robolectric.Shadows.shadowOf(context as Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val told = org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.NotificationManager::class.java))
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Ok(DUploadCheck(false, false, null))
+        for ((code, http) in listOf("quota" to 507, "quota_exceeded" to 413)) {
+            coEvery { api.upload(any<File>(), any(), any()) } returns DResult.Failed(code, http)
+            val t = transfers()
+            t.retryMs = 20
+            t.save("voll")
+            t.until { it.state == DriveTransfers.State.FAILED }
+            delay(300)
+            assertEquals("quota", t.uploads.value.last().code)
+            assertEquals(listOf("bin", "json", "refused"), files())
+            told.becomes(1)
+            // a start says it in the list, not once more as a notification, and does not send it
+            val again = transfers()
+            again.until { it.kept }
+            delay(100)
+            coVerify(exactly = 1) { api.upload(any<File>(), any(), any()) }
+            again.clearFinished()
+            assertEquals(emptyList<String>(), files())
+            told.becomes(0)
+            io.mockk.clearMocks(api, answers = false)
+        }
+    }
+
+    @Test
+    fun `a file saved through the Files app is kept like a scan, malware goes and is told`() = runBlocking {
+        org.robolectric.Shadows.shadowOf(context as Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val told = org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.NotificationManager::class.java))
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Failed("forbidden", 403)
+        val t = transfers()
+        t.save("eins")
+        t.until { it.kept }
+        told.becomes(1)
+        there()
+        val again = transfers()
+        again.until { it.kept }
+        again.retry(again.uploads.value.single().id)
+        again.until { it.state == DriveTransfers.State.SAME }
+        assertEquals(emptyList<String>(), files())
+
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Failed(com.gatecontrol.android.scan.MediaScanJson.INFECTED, 422)
+        again.save("zwei")
+        again.until { it.state == DriveTransfers.State.FAILED }
+        assertEquals(emptyList<String>(), files())
+        told.becomes(1)
+    }
+
+    /** A scan made while the sign-in cannot be read and no earlier one is known (the first start after the update). */
+    private suspend fun unknown(): DriveTransfers {
+        last.owner = null
+        unreadable = true
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } answers {
+            if (unreadable) DResult.NotConfigured else DResult.Ok(DUploadCheck(exists = false, same = true, node = null))
+        }
+        val t = transfers()
+        t.retryMs = 50
+        t.scan()
+        withTimeout(5_000) { while (files().size < 2) delay(20) }
+        delay(200)
+        return t
+    }
+
+    @Test
+    fun `nobody known, then readable again - it goes up, the clean-up of a start takes nothing`() = runBlocking {
+        val t = unknown()
+        unreadable = false
+        t.dropFormer(setup.signIn().owner)
+        t.until { it.state == DriveTransfers.State.SAME }
+    }
+
+    @Test
+    fun `nobody known, then another start - the person is asked`() = runBlocking {
+        // what an earlier run left: no owner, no token
+        val file = File(context.cacheDir, "s.pdf").apply { writeText("Probe") }
+        DriveWritten(dir).take(file, DriveWritten.Entry("a", "Scan.pdf", "application/pdf", 5, 1, "rename", null, false, true, owner = ""))
+        there()
+        val t = transfers()
+        t.until { it.code == DriveWritten.WHOSE && it.kept }
+        t.dropFormer(setup.signIn().owner)
+        t.changed()
+        assertEquals(listOf("bin", "json", "refused"), files())
+        t.retry(t.uploads.value.single().id)
+        t.until { it.state == DriveTransfers.State.SAME }
+    }
+
+    @Test
+    fun `nobody known, then another account - never sent by itself, never deleted silently`() = runBlocking {
+        val t = unknown()
+        setup.save("https://two.example", "gc_two", 1)
+        unreadable = false
+        t.dropFormer(setup.signIn().owner)
+        t.changed()
+        t.until { it.code == DriveWritten.WHOSE && it.kept }
+        delay(200)
+        assertEquals(1, t.unsent())
+        assertEquals(DriveTransfers.State.FAILED, t.uploads.value.single().state)
+    }
 
     @Test
     fun `half written entries are not taken for a file`() {
