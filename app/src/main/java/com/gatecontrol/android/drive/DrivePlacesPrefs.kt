@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
-import com.gatecontrol.android.familie.PluginDirectory
+import com.gatecontrol.android.data.signIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +40,7 @@ class DrivePlacesPrefs @Inject constructor(
 ) : KeepsSignInData {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun owner() = PluginDirectory.ownerKey(setup.getServerUrl(), setup.getApiToken())
+    private fun owner() = setup.signIn().owner
 
     private fun mine() {
         if (prefs.getString(KEY_OWNER, null) == owner()) return

@@ -63,14 +63,16 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
             // readable by AuthInterceptor when the next request goes out right
             // after save(). Separate apply() calls created a race condition
             // where getApiToken() returned stale data.
-            storage.commitBatch(
-                KEY_SERVER_URL to url,
-                KEY_API_TOKEN to apiToken,
-                KEY_PEER_ID to peerId,
-                *kept,
-            )
-            if (storage.contains(KEY_EXPIRED)) storage.remove(KEY_EXPIRED)
-            if (storage.contains(KEY_PERSON)) storage.remove(KEY_PERSON)
+            SignIn.changing {
+                storage.commitBatch(
+                    KEY_SERVER_URL to url,
+                    KEY_API_TOKEN to apiToken,
+                    KEY_PEER_ID to peerId,
+                    *kept,
+                )
+                if (storage.contains(KEY_EXPIRED)) storage.remove(KEY_EXPIRED)
+                if (storage.contains(KEY_PERSON)) storage.remove(KEY_PERSON)
+            }
             _revision.value += 1
         }
     }
@@ -90,7 +92,7 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
     fun expire() {
         synchronized(SignIn.lock) {
             storage.putString(KEY_EXPIRED, "1")
-            storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY, KEY_SERVER_URL, KEY_API_TOKEN, KEY_KEPT, KEY_EXPIRED))
+            SignIn.changing { storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY, KEY_SERVER_URL, KEY_API_TOKEN, KEY_KEPT, KEY_EXPIRED)) }
             _revision.value += 1
         }
     }
@@ -113,7 +115,7 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
     fun restoreServerUrl(serverUrl: String): Boolean {
         if (serverUrl.isBlank() || hasStoredServerUrl()) return false
         synchronized(SignIn.lock) {
-            storage.commitBatch(KEY_SERVER_URL to serverUrl)
+            SignIn.changing { storage.commitBatch(KEY_SERVER_URL to serverUrl) }
             _revision.value += 1
         }
         return true
@@ -146,7 +148,7 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
     /** Reset the setup. The device ID stays so machine binding survives a reset. */
     fun clear() {
         synchronized(SignIn.lock) {
-            storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY))
+            SignIn.changing { storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY)) }
             _revision.value += 1
         }
     }

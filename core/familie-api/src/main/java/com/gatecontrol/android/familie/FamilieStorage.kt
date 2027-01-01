@@ -2,8 +2,8 @@ package com.gatecontrol.android.familie
 
 import android.content.Context
 import android.util.AtomicFile
-import com.gatecontrol.android.common.LoginOwner
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.signIn
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -27,7 +27,7 @@ class FamilieStorage @Inject constructor(
     private val dir: File get() = File(context.filesDir, "familie").apply { mkdirs() }
 
     /** Login (server + token) the stored data belongs to. */
-    fun ownerKey(): String = LoginOwner.key(setupRepository.getServerUrl(), setupRepository.getApiToken())
+    fun ownerKey(): String = setupRepository.signIn().owner
 
     @Synchronized
     fun <T> read(name: String, type: Type): T? = try {

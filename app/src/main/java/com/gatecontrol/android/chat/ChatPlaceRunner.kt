@@ -37,7 +37,6 @@ import com.gatecontrol.android.data.keep
 import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
-import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.familie.locate.FamiliePermissions
 import com.gatecontrol.android.familie.places.GeofenceBudget
 import com.gatecontrol.android.familie.places.GeofenceRegistrar
@@ -159,7 +158,7 @@ class ChatPlaceMessagesRepository @Inject constructor(
     }
 
     /** The sign-in a trigger belongs to ([ChatPlaceFireWorker]). */
-    internal fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
+    internal fun owner(): String = setupRepository.signIn().owner
 
     private fun cached(): ChatPmList? {
         if (prefs.getString(KEY_OWNER, null) != owner()) return null

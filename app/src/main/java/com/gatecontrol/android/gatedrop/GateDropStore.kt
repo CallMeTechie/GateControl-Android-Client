@@ -6,8 +6,8 @@ import com.gatecontrol.android.data.HoldsUnsent
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.readSignIn
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
-import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.scan.MediaScan
 import com.gatecontrol.android.scan.MediaScanJson
 import com.google.gson.JsonArray
@@ -38,7 +38,7 @@ class GateDropStore @Inject constructor(
     private val _received = MutableStateFlow(read())
     val received: StateFlow<List<GdReceived>> = _received.asStateFlow()
 
-    private fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
+    private fun owner(): String = setupRepository.signIn().owner
 
     /** The sign-in the jobs are compared with; null while it cannot be read. */
     fun ownerNow(): String? = setupRepository.readSignIn()?.owner
@@ -161,7 +161,8 @@ class GateDropStore @Inject constructor(
 
     private fun jobs(): List<GdJob> = jobsDir.listFiles().orEmpty().mapNotNull { loadJob(it.nameWithoutExtension) }
 
-    override suspend fun unsent(): Int = owner().let { mine -> jobs().count { it.owner == null || it.owner == mine } }
+    /** Nobody knows right now who is signed in: everything here counts, so nothing is dropped without a question. */
+    override suspend fun unsent(): Int = ownerNow().let { mine -> jobs().count { mine == null || it.owner == null || it.owner == mine } }
 
     /** Jobs, received sends and remembered ids of another sign-in go. */
     override suspend fun dropFormer(owner: String) {

@@ -9,7 +9,6 @@ import com.gatecontrol.android.data.keepSuspending
 import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
-import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.support.CrashReports
 import com.google.gson.JsonObject
@@ -122,7 +121,7 @@ class ProfileRepository @Inject constructor(
         _state.value = ProfileState()
     }
 
-    private fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
+    private fun owner(): String = setupRepository.signIn().owner
 
     private suspend fun loadCache() {
         val raw = runCatching { settingsRepository.getProfileCache().first() }.getOrNull()

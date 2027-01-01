@@ -36,6 +36,33 @@ class SignIn(val serverUrl: String, private val token: String) {
 
         /** Held while the sign-in changes ([SetupRepository]) and while an answer is stored ([keep]). */
         internal val lock = Any()
+
+        /** Odd while address and token are being replaced: whoever looks then would get one of each ([consistent]). */
+        private val change = java.util.concurrent.atomic.AtomicLong()
+
+        /** Replaces the sign-in; only under [lock]. */
+        internal fun <T> changing(block: () -> T): T {
+            change.incrementAndGet()
+            try {
+                return block()
+            } finally {
+                change.incrementAndGet()
+            }
+        }
+
+        /** [read] as it was at one moment: looked at again when the sign-in was replaced meanwhile (a few ms; takes no lock). */
+        internal fun <T> consistent(read: () -> T): T {
+            // the change itself looks at what it replaces
+            if (Thread.holdsLock(lock)) return read()
+            while (true) {
+                val before = change.get()
+                if (before % 2 == 0L) {
+                    val r = read()
+                    if (change.get() == before) return r
+                }
+                Thread.sleep(1)
+            }
+        }
     }
 
     /** Carries the sign-in through a coroutine, whatever thread it runs on. */
@@ -57,18 +84,30 @@ class SignInChangedException : IOException("sign-in changed")
 fun SignIn.asContext(): CoroutineContext = SignIn.Bound(this)
 
 /** The sign-in now (not [SignIn.complete] when signed out). */
-fun SetupRepository.signIn(): SignIn = SignIn(getServerUrl(), getApiToken())
+fun SetupRepository.signIn(): SignIn = SignIn.consistent { SignIn(getServerUrl(), getApiToken()) }
 
 /**
- * The sign-in now, or null while Android cannot read it though it is there (a passing error of its key store): then
- * nothing is known and nothing is given up. Whoever cleans up decides with this one look.
+ * The sign-in now, or null while nobody knows it: Android cannot read it though it is there (a passing error of its key
+ * store), or only one of address and token is there (an address lost while the token stayed is put back,
+ * [SetupRepository.restoreServerUrl]). Then nothing is given up. Whoever cleans up decides with this one look.
  */
-fun SetupRepository.readSignIn(): SignIn? {
-    val now = signIn()
-    if (now.serverUrl.isEmpty() && hasStoredServerUrl()) return null
-    if (now.header().isEmpty() && hasStoredApiToken()) return null
-    return now.takeIf { LoginOwner.kept?.unreadable() != true }
+fun SetupRepository.readSignIn(): SignIn? = SignIn.consistent {
+    val now = SignIn(getServerUrl(), getApiToken())
+    when {
+        signInUnreadable(now) -> null
+        now.serverUrl.isEmpty() != now.header().isEmpty() -> null
+        else -> now
+    }
 }
+
+/** Several looks at the sign-in ([read]: only getters) that belong together: none of them from before a change, another from after. */
+fun <T> SetupRepository.atOneMoment(read: SetupRepository.() -> T): T = SignIn.consistent { read() }
+
+/** Address, token or the key of the data is stored, but Android does not give it away at the moment. */
+private fun SetupRepository.signInUnreadable(now: SignIn): Boolean =
+    (now.serverUrl.isEmpty() && hasStoredServerUrl()) || (now.header().isEmpty() && hasStoredApiToken()) || LoginOwner.kept?.unreadable() == true
+
+fun SetupRepository.signInUnreadable(): Boolean = SignIn.consistent { signInUnreadable(SignIn(getServerUrl(), getApiToken())) }
 
 /**
  * Is [s] still the sign-in? One that cannot be read for a moment has not changed, and the same person with a new token

@@ -4,8 +4,8 @@ import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
-import com.gatecontrol.android.familie.PluginDirectory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,7 +40,7 @@ class LogbookRepository @Inject constructor(
     private val _listFilter = MutableStateFlow<LogbookListFilter?>(null)
     val listFilter: StateFlow<LogbookListFilter?> = _listFilter.asStateFlow()
 
-    private fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
+    private fun owner(): String = setupRepository.signIn().owner
 
     fun key(vehicleId: Long?, month: String): String = key(owner(), vehicleId, month)
 

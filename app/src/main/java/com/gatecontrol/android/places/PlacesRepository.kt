@@ -8,7 +8,6 @@ import com.gatecontrol.android.data.launchSignedIn
 import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
-import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.network.ApiClient
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.profile.ProfileRepository
@@ -117,7 +116,7 @@ class PlacesRepository @Inject constructor(
         }
     }
 
-    private fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
+    private fun owner(): String = setupRepository.signIn().owner
 
     private suspend fun loadCache() {
         val cached = withContext(Dispatchers.IO) {

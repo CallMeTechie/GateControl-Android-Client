@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.drive.DMe
 import com.gatecontrol.android.drive.DNode
@@ -23,7 +24,6 @@ import com.gatecontrol.android.drive.DriveLive
 import com.gatecontrol.android.drive.DriveLogic
 import com.gatecontrol.android.drive.DriveSettings
 import com.gatecontrol.android.drive.work.DriveWorkLabeler
-import com.gatecontrol.android.familie.PluginDirectory
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -56,7 +56,7 @@ class DrivePhotoLabels @Inject constructor(
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val lock = Mutex()
 
-    private fun owner() = PluginDirectory.ownerKey(setup.getServerUrl(), setup.getApiToken())
+    private fun owner() = setup.signIn().owner
 
     /** The prefs of this login (another login starts afresh). */
     private fun mine() {

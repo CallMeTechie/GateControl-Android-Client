@@ -8,6 +8,7 @@ import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
 import com.gatecontrol.android.data.readSignIn
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.network.ClientPlugin

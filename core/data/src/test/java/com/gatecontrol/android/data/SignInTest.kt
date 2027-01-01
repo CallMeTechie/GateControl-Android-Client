@@ -102,6 +102,45 @@ class SignInTest {
     }
 
     @Test
+    fun `half a sign-in is none - nobody cleans up because of it`() {
+        stored.remove("api_token")
+        assertNull(setup.readSignIn())
+        stored["api_token"] = "t1"
+        stored.remove("server_url")
+        assertNull(setup.readSignIn())
+        stored.remove("api_token")
+        assertEquals("", setup.readSignIn()?.owner)
+    }
+
+    @Test
+    fun `whoever looks while it is saved sees the one before or the one after, never one of each`() {
+        // the storage replaces one value after the other, as the real one does
+        every { storage.commitBatch(*anyVararg()) } answers {
+            firstArg<Array<Pair<String, Any>>>().forEach {
+                stored[it.first] = it.second
+                Thread.sleep(1)
+            }
+        }
+        val whole = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val seen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        fun key(url: String, token: String) = SignIn(url, token).owner
+        val first = setup.signIn().owner
+        whole += first
+        whole += key("https://two.example", "u")
+        var run = true
+        val readers = List(3) { thread { while (run) setup.readSignIn()?.let { seen += it.owner } } }
+        repeat(40) {
+            setup.save("https://two.example", "u", 1)
+            setup.save("https://one.example", "t1", 1)
+        }
+        // the same person, new token each time: always the same data
+        repeat(40) { setup.save("https://one.example", "n$it", 1, samePerson = true) }
+        run = false
+        readers.forEach { it.join(5_000) }
+        assertEquals(emptySet<String>(), seen - whole)
+    }
+
+    @Test
     fun `it never prints the token`() = assertEquals("SignIn", setup.signIn().toString())
 
     @Test

@@ -13,6 +13,7 @@ import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.drive.DResult
 import com.gatecontrol.android.drive.DriveApi
@@ -23,7 +24,6 @@ import com.gatecontrol.android.drive.DrivePreviews
 import com.gatecontrol.android.drive.DriveSource
 import com.gatecontrol.android.drive.DriveTakenAt
 import com.gatecontrol.android.drive.DMe
-import com.gatecontrol.android.familie.PluginDirectory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -102,7 +102,7 @@ class DriveBackup @Inject constructor(
 
     // ─── settings ───────────────────────────────────────────────────
 
-    private fun owner() = PluginDirectory.ownerKey(setup.getServerUrl(), setup.getApiToken())
+    private fun owner() = setup.signIn().owner
 
     /** Another sign-in: this phone's photos are only backed up there once it is switched on there. */
     override suspend fun dropFormer(owner: String) {

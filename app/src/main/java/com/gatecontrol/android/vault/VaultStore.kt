@@ -2,7 +2,7 @@ package com.gatecontrol.android.vault
 
 import android.content.Context
 import com.gatecontrol.android.data.SetupRepository
-import com.gatecontrol.android.familie.PluginDirectory
+import com.gatecontrol.android.data.signIn
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -103,7 +103,7 @@ class VaultStore @Inject constructor(
 ) {
     private val dir = File(context.filesDir, "vault")
 
-    fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
+    fun owner(): String = setupRepository.signIn().owner
 
     private fun file(owner: String) = File(dir, "state-$owner.json")
 

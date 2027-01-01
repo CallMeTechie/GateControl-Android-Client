@@ -9,6 +9,7 @@ import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.drive.DMe
 import com.gatecontrol.android.drive.DResult
@@ -24,7 +25,6 @@ import com.gatecontrol.android.drive.backup.DriveFolderBackupLogic.Base
 import com.gatecontrol.android.drive.backup.DriveFolderBackupLogic.Local
 import com.gatecontrol.android.drive.backup.DriveFolderBackupLogic.Pending
 import com.gatecontrol.android.drive.backup.DriveFolderBackupLogic.State
-import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.support.CrashReports
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -97,7 +97,7 @@ class DriveFolderBackup @Inject constructor(
 
     // ─── settings ───────────────────────────────────────────────────
 
-    private fun owner() = PluginDirectory.ownerKey(setup.getServerUrl(), setup.getApiToken())
+    private fun owner() = setup.signIn().owner
 
     private fun mine() = prefs.getString(KEY_OWNER, null) == owner()
 

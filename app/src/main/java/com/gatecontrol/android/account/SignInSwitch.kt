@@ -6,7 +6,8 @@ import com.gatecontrol.android.data.HoldsUnsent
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
-import com.gatecontrol.android.data.readSignIn
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.signInUnreadable
 import com.gatecontrol.android.drive.DriveTransfers
 import com.gatecontrol.android.familie.shopping.ShoppingRepository
 import com.gatecontrol.android.gatedrop.GateDropStore
@@ -94,8 +95,10 @@ class SignInSwitcher(
     )
 
     override suspend fun check(serverUrl: String, token: String?): SignInSwitch.Check? {
-        val old = setup.readSignIn() ?: return null
-        if (!old.complete) return SignInSwitch.Check(false, Unsent())
+        if (setup.signInUnreadable()) return null
+        val old = setup.signIn()
+        // nothing there before; only half of it (an address that got lost): nobody can say whose the rest is
+        if (!old.complete) return SignInSwitch.Check(false, if (old.serverUrl.isEmpty() && old.header().isEmpty()) Unsent() else unsent())
         if (token != null && ServerAddress.same(old.serverUrl, serverUrl)) {
             if (token == old.header()) return SignInSwitch.Check(true, Unsent())
             val now = personOf(serverUrl, token)

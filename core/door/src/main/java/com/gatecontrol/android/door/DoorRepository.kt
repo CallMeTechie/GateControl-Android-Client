@@ -2,10 +2,10 @@ package com.gatecontrol.android.door
 
 import android.content.Context
 import android.util.AtomicFile
-import com.gatecontrol.android.common.LoginOwner
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.notify.model.PushMessage
 import com.google.gson.JsonObject
@@ -47,7 +47,7 @@ class DoorRepository @Inject constructor(
 
     private val file: AtomicFile get() = AtomicFile(File(File(context.filesDir, "door").apply { mkdirs() }, CACHE_FILE))
 
-    private fun ownerKey(): String = LoginOwner.key(setupRepository.getServerUrl(), setupRepository.getApiToken())
+    private fun ownerKey(): String = setupRepository.signIn().owner
 
     /** The stored `me` of this login, shown until the server answers. */
     suspend fun loadCached(): DoorOverview? {

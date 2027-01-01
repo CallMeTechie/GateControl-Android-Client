@@ -12,6 +12,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.atOneMoment
 import com.gatecontrol.android.data.signIn
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -527,13 +528,16 @@ class DriveOfflineStore @Inject constructor(
         }
     }
 
-    private fun login() = DriveOfflineStoreLogic.Login(
-        serverUrl = setup.getServerUrl(),
-        token = setup.getApiToken(),
-        serverStored = setup.hasStoredServerUrl(),
-        tokenStored = setup.hasStoredApiToken(),
-        owner = setup.signIn().owner,
-    )
+    /** Looked at as a whole: in the middle of a change nothing may seem to be signed out. */
+    private fun login() = setup.atOneMoment {
+        DriveOfflineStoreLogic.Login(
+            serverUrl = getServerUrl(),
+            token = getApiToken(),
+            serverStored = hasStoredServerUrl(),
+            tokenStored = hasStoredApiToken(),
+            owner = signIn().owner,
+        )
+    }
 
     /** A run soon (in the background); the regular run takes the settings over ("nur im WLAN"). */
     fun request() {

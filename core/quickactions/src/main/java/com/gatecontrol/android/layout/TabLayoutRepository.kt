@@ -1,9 +1,9 @@
 package com.gatecontrol.android.layout
 
 import com.gatecontrol.android.common.BackgroundErrors
-import com.gatecontrol.android.common.LoginOwner
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.network.ClientLayoutRequest
 import com.google.gson.Gson
@@ -95,7 +95,7 @@ class TabLayoutRepository @Inject constructor(
 
     private suspend fun read(): StoredTabLayout = forOwner(StoredTabLayout.decode(settingsRepository.getTabLayout().first()))
 
-    private fun owner(): String = LoginOwner.key(setupRepository.getServerUrl(), setupRepository.getApiToken())
+    private fun owner(): String = setupRepository.signIn().owner
 
     /** [s] for the current login: another login keeps the order shown, not the old server's copy and access. */
     private fun forOwner(s: StoredTabLayout): StoredTabLayout {

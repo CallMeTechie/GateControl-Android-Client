@@ -410,11 +410,21 @@ class SignInSwitchTest {
     @Test
     fun `a stored sign-in that cannot be read for a moment stops the switch`() = runBlocking {
         val app = App().apply { fill() }
-        val token = stored.remove("api_token")!!
         every { secure.contains("api_token") } returns true
+        val token = stored.remove("api_token")!!
         assertNull(app.switch.check(two, "gc_two"))
         stored["api_token"] = token
         app.assertAllThere()
+    }
+
+    @Test
+    fun `an address lost while the token stayed costs nothing, it is put back`() = runBlocking {
+        val app = App().apply { fill() }
+        stored.remove("server_url")
+        app.assertAllThere()
+        setup.restoreServerUrl(one)
+        app.assertAllThere()
+        assertTrue("signed in again instead: asked first", app.switch.check(two, "gc_two")!!.unsent.waiting.isNotEmpty())
     }
 
     // ─── the update itself ──────────────────────────────────────────
