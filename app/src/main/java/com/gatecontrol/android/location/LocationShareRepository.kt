@@ -102,7 +102,7 @@ class LocationShareRepository @Inject constructor(
     /** Asks the server whether this device may share (and what it keeps). */
     suspend fun refreshServer(): LocationServerStatus = setupRepository.withSignIn(changed = { LocationServerStatus.Unknown }) { loadServer(it) }
 
-    override suspend fun dropFormer() {
+    override suspend fun dropFormer(owner: String) {
         _server.value = LocationServerStatus.Unknown
     }
 

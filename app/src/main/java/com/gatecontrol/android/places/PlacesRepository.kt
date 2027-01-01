@@ -6,7 +6,7 @@ import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
 import com.gatecontrol.android.data.launchSignedIn
 import com.gatecontrol.android.data.signIn
-import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.network.ApiClient
@@ -122,9 +122,10 @@ class PlacesRepository @Inject constructor(
     private suspend fun loadCache() {
         val cached = withContext(Dispatchers.IO) {
             val raw = runCatching { secureStorage.getString(KEY_CACHE, "") }.getOrNull()
-            MyPlaces.decodeCache(raw, owner()).also {
+            val present = setupRepository.readSignIn()
+            MyPlaces.decodeCache(raw, present?.owner ?: owner()).also {
                 // the addresses of another sign-in do not stay on the phone
-                if (it == null && !raw.isNullOrEmpty() && setupRepository.signInReadable()) runCatching { secureStorage.remove(KEY_CACHE) }
+                if (it == null && !raw.isNullOrEmpty() && present != null) runCatching { secureStorage.remove(KEY_CACHE) }
             }
         }
         _state.value = if (cached != null) PlacesState(cached, PlacesSupport.SUPPORTED, offline = true) else PlacesState()

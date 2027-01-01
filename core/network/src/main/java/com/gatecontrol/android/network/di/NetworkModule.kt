@@ -27,7 +27,8 @@ object NetworkModule {
         // Bound by each app: "android" (phone) or "android-tv" (GateControl TV).
         clientPlatform: ClientPlatform,
     ): AuthInterceptor = AuthInterceptor(
-        tokenProvider = { setupRepository.getApiToken() },
+        // a token the server refused for good is no sign-in any more
+        tokenProvider = { if (setupRepository.isExpired()) "" else setupRepository.getApiToken() },
         serverUrlProvider = { setupRepository.getServerUrl() },
         versionProvider = {
             try {
@@ -39,7 +40,7 @@ object NetworkModule {
             }
         },
         platformProvider = { clientPlatform.wire },
-        stillSignedIn = { setupRepository.isStill(it) },
+        stillSignedIn = { !setupRepository.isExpired() && setupRepository.isStill(it) },
         signInRevision = { setupRepository.revision.value },
     )
 

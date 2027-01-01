@@ -13,7 +13,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.forOwner
 import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieApi
 import com.gatecontrol.android.familie.FamilieRepository
@@ -290,7 +292,7 @@ class PresenceReporter @Inject constructor(
         runCatching {
             val request = OneTimeWorkRequestBuilder<PresenceReportWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setInputData(workDataOf(PresenceReportWorker.KEY_HOME to home, PresenceReportWorker.KEY_AT to at))
+                .setInputData(workDataOf(PresenceReportWorker.KEY_HOME to home, PresenceReportWorker.KEY_AT to at, PresenceReportWorker.KEY_OWNER to setupRepository.signIn().owner))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 60, TimeUnit.SECONDS)
                 .build()
             // The newest state wins; an older one still waiting is dropped.
@@ -361,9 +363,15 @@ class PresenceReportWorker(appContext: Context, params: WorkerParameters) : Coro
         fun familieRepository(): FamilieRepository
         fun presenceStore(): PresenceStore
         fun rulePlaceWatcher(): RulePlaceWatcher
+        fun setupRepository(): SetupRepository
     }
 
     override suspend fun doWork(): Result {
+        val setup = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java).setupRepository()
+        return setup.forOwner(inputData.getString(KEY_OWNER), later = { Result.retry() }, former = { Result.success() }) { report() }
+    }
+
+    private suspend fun report(): Result {
         if (!inputData.keyValueMap.containsKey(KEY_HOME)) return Result.failure()
         val home = inputData.getBoolean(KEY_HOME, false)
         val at = inputData.getString(KEY_AT) ?: return Result.failure()
@@ -399,5 +407,6 @@ class PresenceReportWorker(appContext: Context, params: WorkerParameters) : Coro
     companion object {
         const val KEY_HOME = "home"
         const val KEY_AT = "at"
+        const val KEY_OWNER = "owner"
     }
 }

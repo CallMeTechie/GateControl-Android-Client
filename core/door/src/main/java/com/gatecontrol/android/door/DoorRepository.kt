@@ -52,7 +52,7 @@ class DoorRepository @Inject constructor(
     /** The stored `me` of this login, shown until the server answers. */
     suspend fun loadCached(): DoorOverview? {
         _overview.value?.let { return it }
-        val cached = withContext(Dispatchers.IO) { readCache() } ?: return null
+        val cached = withContext(Dispatchers.IO) { readCache(ownerKey()) } ?: return null
         if (_overview.value == null) {
             _overview.value = cached
             _fromCache.value = true
@@ -112,17 +112,18 @@ class DoorRepository @Inject constructor(
     }
 
     /** The house of another sign-in (its doors and cameras) is neither shown nor kept. */
-    override suspend fun dropFormer() {
-        val kept = withContext(Dispatchers.IO) { readCache() }
-        if (kept == null) clear()
+    override suspend fun dropFormer(owner: String) {
+        if (withContext(Dispatchers.IO) { readCache(owner) } == null) clear()
     }
 
-    private fun readCache(): DoorOverview? = try {
+    override suspend fun signedOut() = clear()
+
+    private fun readCache(owner: String): DoorOverview? = try {
         val f = file
         if (!f.baseFile.exists()) null
         else {
             val root = JsonParser.parseString(String(f.readFully(), Charsets.UTF_8)).asJsonObject
-            if (root.get("owner")?.asString != ownerKey()) null
+            if (root.get("owner")?.asString != owner) null
             else root.getAsJsonObject("me")?.let(DoorJson::overview)
         }
     } catch (e: Exception) {

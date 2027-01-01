@@ -9,6 +9,8 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.drive.work.DriveWorkGeo
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -37,6 +39,7 @@ class DriveGeoBackfill @Inject constructor(
     private val live: DriveLive,
     private val prefs: DrivePlacesPrefs,
     private val geo: DriveWorkGeo,
+    private val setup: SetupRepository,
 ) {
     private val lock = Mutex()
 
@@ -45,7 +48,9 @@ class DriveGeoBackfill @Inject constructor(
     fun canLook(): Boolean = geo.canLook()
 
     /** One run over up to [budget] photos of Drive's list, going on where the last one stopped. */
-    suspend fun run(budget: Int = BUDGET): Outcome = lock.withLock {
+    suspend fun run(budget: Int = BUDGET): Outcome = lock.withLock { setup.withSignIn(changed = { Outcome.DONE }) { pass(budget) } }
+
+    private suspend fun pass(budget: Int): Outcome {
         if (!live.supports(DMe.FEATURE_PHOTO_PLACES) || !prefs.settings.value.keepGeo || !geo.canLook()) return Outcome.DONE
         val key = DrivePlacesPrefs.CURSOR_GEO
         var cursor = prefs.cursor(key)

@@ -2,7 +2,11 @@ package com.gatecontrol.android.gatedrop
 
 import android.content.Context
 import androidx.core.content.edit
+import com.gatecontrol.android.data.HoldsUnsent
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.readSignIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.scan.MediaScan
 import com.gatecontrol.android.scan.MediaScanJson
@@ -28,13 +32,29 @@ import javax.inject.Singleton
 class GateDropStore @Inject constructor(
     @ApplicationContext private val context: Context,
     private val setupRepository: SetupRepository,
-) {
+) : KeepsSignInData, HoldsUnsent {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val lock = Any()
     private val _received = MutableStateFlow(read())
     val received: StateFlow<List<GdReceived>> = _received.asStateFlow()
 
     private fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())
+
+    /** The sign-in the jobs are compared with; null while it cannot be read. */
+    fun ownerNow(): String? = setupRepository.readSignIn()?.owner
+
+    /** One sign-in for a whole job: after a change of it nothing more is sent. */
+    suspend fun <T> signedIn(changed: () -> T, block: suspend () -> T): T = setupRepository.withSignIn(changed) { block() }
+
+    init {
+        // Jobs of an older version name no sign-in: they belong to the one of the first start of this version.
+        if (!prefs.getBoolean(KEY_JOBS_OWNED, false)) {
+            ownerNow()?.let { now ->
+                jobs().filter { it.owner == null }.forEach { saveJob(it.copy(owner = now)) }
+                prefs.edit { putBoolean(KEY_JOBS_OWNED, true) }
+            }
+        }
+    }
 
     private fun read(): List<GdReceived> {
         if (prefs.getString(KEY_OWNER, null) != owner()) return emptyList()
@@ -106,7 +126,21 @@ class GateDropStore @Inject constructor(
     fun jobFilesDir(jobId: String): File = File(context.cacheDir, "$OUT_DIR/$jobId").apply { mkdirs() }
 
     fun saveJob(job: GdJob) {
-        File(jobsDir, "${job.id}.json").writeText(GateDropStoreJson.jobJson(job).toString())
+        File(jobsDir, "${job.id}.json").writeText(GateDropStoreJson.jobJson(if (job.owner == null) job.copy(owner = owner()) else job).toString())
+    }
+
+    private fun jobs(): List<GdJob> = jobsDir.listFiles().orEmpty().mapNotNull { loadJob(it.nameWithoutExtension) }
+
+    override suspend fun unsent(): Int = owner().let { mine -> jobs().count { it.owner == null || it.owner == mine } }
+
+    /** Jobs, received sends and remembered ids of another sign-in go. */
+    override suspend fun dropFormer(owner: String) {
+        jobs().filter { it.owner != null && it.owner != owner }.forEach { dropJob(it.id) }
+        synchronized(lock) {
+            if (prefs.getString(KEY_OWNER, null).let { it != null && it != owner }) prefs.edit { remove(KEY_OWNER); remove(KEY_RECEIVED) }
+            if (prefs.getString(KEY_HANDLED_OWNER, null).let { it != null && it != owner }) prefs.edit { remove(KEY_HANDLED_OWNER); remove(KEY_HANDLED) }
+        }
+        reload()
     }
 
     fun loadJob(id: String): GdJob? {
@@ -136,6 +170,7 @@ class GateDropStore @Inject constructor(
         private const val KEY_RECEIVED = "received"
         private const val KEY_HANDLED = "handled"
         private const val KEY_HANDLED_OWNER = "handled_owner"
+        private const val KEY_JOBS_OWNED = "jobs_owned"
         const val OUT_DIR = "gatedrop-out"
         const val MAX_RECEIVED = 100
         val JOB_ID_RE = Regex("^[A-Za-z0-9_-]{8,64}$")
@@ -232,6 +267,7 @@ object GateDropStoreJson {
         add("uploaded", JsonArray().apply { job.uploaded.forEach { add(it) } })
         job.sendId?.let { addProperty("sendId", it) }
         addProperty("fallback", job.fallback)
+        job.owner?.let { addProperty("owner", it) }
         add("missing", JsonArray().apply { job.missing.forEach { add(it) } })
     }
 
@@ -262,6 +298,7 @@ object GateDropStoreJson {
             createdAt = o.l("createdAt") ?: 0L,
             uploaded = o.get("uploaded")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { GateDropJson.mediaId(it.takeIf { e -> e.isJsonPrimitive }?.asString) }.orEmpty(),
             sendId = GateDropJson.idOf(o.get("sendId")),
+            owner = o.s("owner"),
             fallback = o.get("fallback")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true,
             missing = o.get("missing")?.takeIf { it.isJsonArray }?.asJsonArray
                 ?.mapNotNull { e -> e.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt }.orEmpty(),

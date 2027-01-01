@@ -3,6 +3,13 @@ package com.gatecontrol.android.drive
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.gatecontrol.android.data.HoldsUnsent
+import com.gatecontrol.android.data.KeepsSignInData
+import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.asContext
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.support.CrashReports
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -47,7 +54,8 @@ class DriveTransfers @Inject constructor(
     private val network: DriveUploadNetwork,
     /** "Offline verfügbar": the copies kept on this phone open from there. */
     private val offline: DriveOfflineStore,
-) {
+    private val setup: SetupRepository,
+) : KeepsSignInData, HoldsUnsent {
     enum class State { QUEUED, RUNNING, CONFLICT, DONE, SAME, SKIPPED, FAILED }
 
     data class Upload(
@@ -82,7 +90,28 @@ class DriveTransfers @Inject constructor(
         /** Drive 1.14 (D4): the new file may get the filing suggestion; [scan]: it is a scan from the app. */
         val propose: Boolean = false,
         val scan: Boolean = false,
+        /** Whoever was signed in when it was picked: it goes up under this sign-in or not at all. */
+        val signIn: SignIn,
     )
+
+    override suspend fun unsent(): Int = mutex.withLock { queue.size + waiting.size } + _uploads.value.count { it.state == State.RUNNING }
+
+    /** Uploads of another sign-in go, with their copies here. */
+    override suspend fun dropFormer(owner: String) {
+        val gone = mutex.withLock {
+            val jobs = (queue + waiting.values).filter { it.signIn.owner != owner }
+            queue.removeAll(jobs.toSet())
+            waiting.values.removeAll(jobs.toSet())
+            jobs
+        }
+        gone.forEach { it.file?.delete(); it.onDone?.invoke(null) }
+        val ids = gone.map { it.id }.toSet()
+        _uploads.update { list -> list.filter { it.id !in ids } }
+    }
+
+    override suspend fun changed() {
+        _uploads.update { list -> list.filter { it.state == State.QUEUED || it.state == State.RUNNING || it.state == State.CONFLICT } }
+    }
 
     /** A file this device uploaded that may get the filing suggestion (D4): the person chose it, or a scan. */
     data class Committed(val node: DNode, val scan: Boolean)
@@ -141,6 +170,7 @@ class DriveTransfers @Inject constructor(
     /** Queues [uris] for the folder [folderId]. */
     fun upload(uris: List<Uri>, folderId: Long) {
         if (uris.isEmpty()) return
+        val signIn = setup.signIn()
         scope.launch {
             mutex.withLock {
                 for (uri in uris) {
@@ -148,7 +178,7 @@ class DriveTransfers @Inject constructor(
                     local.hold(uri)
                     val id = ids.incrementAndGet()
                     val (name, size) = describe(uri)
-                    queue.addLast(Job(id, uri, folderId, name = name, propose = true))
+                    queue.addLast(Job(id, uri, folderId, name = name, propose = true, signIn = signIn))
                     _uploads.update { it + Upload(id, name, folderId, size) }
                 }
             }
@@ -172,6 +202,7 @@ class DriveTransfers @Inject constructor(
         scan: Boolean = false,
         onDone: (DNode?) -> Unit = {},
     ) {
+        val signIn = setup.signIn()
         scope.launch {
             val sha = runCatching { sha256(file) }.getOrNull()
             mutex.withLock {
@@ -179,7 +210,7 @@ class DriveTransfers @Inject constructor(
                 queue.addLast(
                     Job(
                         id, null, folderId, file = file, name = name, mime = mime, mtime = System.currentTimeMillis(), sha = sha,
-                        onExists = onExists, onDone = onDone, text = text, dropEmpty = dropEmpty, propose = scan, scan = scan,
+                        onExists = onExists, onDone = onDone, text = text, dropEmpty = dropEmpty, propose = scan, scan = scan, signIn = signIn,
                     ),
                 )
                 _uploads.update { it + Upload(id, name, folderId, file.length()) }
@@ -218,7 +249,9 @@ class DriveTransfers @Inject constructor(
                     break
                 }
                 val job = mutex.withLock { queue.removeFirstOrNull() } ?: break
-                runCatching { run(job) }.onFailure { e ->
+                runCatching {
+                    withContext(job.signIn.asContext()) { setup.withSignIn(changed = { drop(job) }) { run(job) } }
+                }.onFailure { e ->
                     if (e is CancellationException) throw e
                     Timber.d("Drive: upload failed (%s)", e.javaClass.simpleName)
                     job.file?.delete()
@@ -229,6 +262,13 @@ class DriveTransfers @Inject constructor(
         } finally {
             mutex.withLock { running = false }
         }
+    }
+
+    /** The sign-in changed: nothing of [job] goes up any more. */
+    private fun drop(job: Job) {
+        job.file?.delete()
+        _uploads.update { list -> list.filter { it.id != job.id } }
+        job.onDone?.invoke(null)
     }
 
     private suspend fun run(job: Job) {

@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.forOwner
 import com.gatecontrol.android.data.keep
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieApi
@@ -225,9 +226,15 @@ class RulePlaceEventWorker(appContext: Context, params: WorkerParameters) : Coro
     interface Deps {
         fun familieApi(): FamilieApi
         fun presenceStore(): PresenceStore
+        fun setupRepository(): SetupRepository
     }
 
     override suspend fun doWork(): Result {
+        val setup = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java).setupRepository()
+        return setup.forOwner(inputData.getString(KEY_OWNER), later = { Result.retry() }, former = { Result.success() }) { report() }
+    }
+
+    private suspend fun report(): Result {
         val placeId = inputData.getInt(KEY_PLACE, -1).takeIf { it > 0 } ?: return Result.failure()
         val transition = inputData.getString(KEY_TRANSITION)?.takeIf { it == RuleFence.ENTER || it == RuleFence.EXIT } ?: return Result.failure()
         val at = inputData.getString(KEY_AT) ?: return Result.failure()
@@ -253,12 +260,13 @@ class RulePlaceEventWorker(appContext: Context, params: WorkerParameters) : Coro
         private const val KEY_PLACE = "place"
         private const val KEY_TRANSITION = "transition"
         private const val KEY_AT = "at"
+        private const val KEY_OWNER = "owner"
 
-        fun enqueue(context: Context, placeId: Int, transition: String, at: String) {
+        fun enqueue(context: Context, placeId: Int, transition: String, at: String, owner: String) {
             runCatching {
                 val request = OneTimeWorkRequestBuilder<RulePlaceEventWorker>()
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .setInputData(workDataOf(KEY_PLACE to placeId, KEY_TRANSITION to transition, KEY_AT to at))
+                    .setInputData(workDataOf(KEY_PLACE to placeId, KEY_TRANSITION to transition, KEY_AT to at, KEY_OWNER to owner))
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
                     .build()
                 WorkManager.getInstance(context).enqueue(request)

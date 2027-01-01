@@ -91,7 +91,9 @@ class ChatExtrasRepository @Inject constructor(
 
     private fun <T> kept(store: () -> T): T = repository.kept(store)
 
-    override suspend fun dropFormer() = clear()
+    override suspend fun dropFormer(owner: String) = clear()
+
+    override suspend fun signedOut() = clear()
 
     private fun clear() {
         cardImages.evictAll()

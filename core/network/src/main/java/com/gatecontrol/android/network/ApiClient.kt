@@ -33,6 +33,10 @@ interface ApiClient {
     @POST("api/v1/client/register")
     suspend fun register(@Body request: RegisterRequest): RegisterResponse
 
+    /** Register with a token that is not stored yet: a failed attempt leaves the present sign-in as it is. */
+    @POST("api/v1/client/register")
+    suspend fun registerWithToken(@Header("X-API-Token") token: String, @Body request: RegisterRequest): RegisterResponse
+
     /** Public: trades a one-shot setup code for a peer-bound token + config. */
     @POST("api/v1/client/enroll")
     suspend fun enroll(@Body request: EnrollRequest): EnrollResponse
@@ -358,6 +362,10 @@ interface ApiClient {
 
     @GET("api/v1/client/me/profile")
     suspend fun getMyProfile(): Response<JsonObject>
+
+    /** Whose token is it (`user.id`)? Asked before it is stored. */
+    @GET("api/v1/client/me/profile")
+    suspend fun getMyProfileWithToken(@Header("X-API-Token") token: String): Response<JsonObject>
 
     /** Raw image body (`image/webp` | `image/jpeg` | `image/png`, ≤ 96 KB, square). */
     @PUT("api/v1/client/me/avatar")

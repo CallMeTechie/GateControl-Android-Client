@@ -3,6 +3,9 @@ package com.gatecontrol.android.ui.setup
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gatecontrol.android.R
+import com.gatecontrol.android.account.SignInSwitch
+import com.gatecontrol.android.account.Unsent
+import com.gatecontrol.android.common.ServerAddress
 import com.gatecontrol.android.ui.UiText
 import com.gatecontrol.android.common.EnrollmentLink
 import com.gatecontrol.android.data.MachineFingerprint
@@ -27,6 +30,7 @@ import com.google.gson.JsonParser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +63,8 @@ data class SetupUiState(
     val pendingTokenSetup: TokenSetupLink? = null,
     /** "Mit Firmenkonto anmelden" for the typed server (GateControl ≥ 1.201.0). */
     val signin: CompanySigninUi = CompanySigninUi(),
+    /** Asks before the switch: this has not been sent yet ([SetupViewModel.answerUnsent]). */
+    val unsent: Unsent? = null,
 )
 
 /** One Entra directory with "Mit Microsoft anmelden". */
@@ -115,6 +121,8 @@ class SetupViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     /** Another server or token: this device leaves Jellyfin first (Medien), the old server's sources go. */
     private val mediaSwitch: MediaServerSwitch = MediaServerSwitch.NONE,
+    /** Another sign-in: whether it is the same person, and what would be lost. */
+    private val signInSwitch: SignInSwitch = SignInSwitch.NONE,
 ) : ViewModel() {
 
     private val appVersion: String by lazy {
@@ -126,7 +134,8 @@ class SetupViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(
         SetupUiState(
             serverUrl = setupRepository.getServerUrl(),
-            apiToken = setupRepository.getApiToken(),
+            // a token the server refused is not offered again
+            apiToken = if (setupRepository.isExpired()) "" else setupRepository.getApiToken(),
             isSetupComplete = setupRepository.isConfigured() || setupRepository.hasWireGuardConfig(),
         ),
     )
@@ -503,37 +512,24 @@ class SetupViewModel @Inject constructor(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, statusMessage = UiText.Res(R.string.setup_registering), statusType = StatusType.INFO) }
-            // Restored if registration fails — a failed attempt must never
-            // wipe a working setup.
+            // Nothing is stored before the server took the device: a failed (or interrupted) attempt leaves a working
+            // setup, and everything on the phone, as it is.
             val previousUrl = setupRepository.getServerUrl()
-            val previousToken = setupRepository.getApiToken()
-            val previousPeerId = setupRepository.getPeerId()
-            // the old token still counts: this device is signed out of Jellyfin first (never blocks the setup)
-            val leaving = MediaServerSwitch.changes(previousUrl, previousToken, url, token)
-            val signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
+            var leaving = false
+            var signedOut = false
             try {
-                // Save token BEFORE register call so AuthInterceptor can use it
-                setupRepository.save(url, token, -1)
+                val client = apiClientProvider.getClient(url)
+                client.pingWithToken(token)
+                val check = signInSwitch.check(url, token)
+                if (!confirmed(check.unsent)) return@launch
+                val response = register(url, token)
+
+                // the old token still counts: this device is signed out of Jellyfin first (never blocks the setup)
+                leaving = MediaServerSwitch.changes(previousUrl, setupRepository.getApiToken(), url, token)
+                signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
+                setupRepository.save(url, token, response.peerId, check.samePerson)
                 // Invalidate cached clients so new token is picked up
                 apiClientProvider.invalidate()
-
-                val client = apiClientProvider.getClient(url)
-                client.ping()
-
-                val response = client.register(
-                    RegisterRequest(
-                        hostname = android.os.Build.MODEL ?: "android",
-                        platform = "android",
-                        clientVersion = appVersion,
-                    ),
-                )
-
-                if (!response.ok || response.peerId <= 0) {
-                    throw IllegalStateException("Registration rejected by server")
-                }
-
-                // Update with actual peer ID
-                setupRepository.save(url, token, response.peerId)
 
                 response.config?.let { config ->
                     setupRepository.saveWireGuardConfig(config)
@@ -556,9 +552,6 @@ class SetupViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 Timber.w(e, "saveAndRegister failed")
-                // Roll back to the previous configuration instead of clearing it
-                setupRepository.save(previousUrl, previousToken, previousPeerId)
-                apiClientProvider.invalidate()
                 if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
                 val message = MachineBindingError.from(e)?.toUiText()
                     ?: UiText.Res(R.string.setup_error, e.localizedMessage ?: "")
@@ -611,6 +604,9 @@ class SetupViewModel @Inject constructor(
             var leaving = false
             var signedOut = false
             try {
+                // Another server: asked before the one-time code is used up.
+                val other = !ServerAddress.same(previousUrl, serverUrl)
+                if (other && !confirmed(signInSwitch.check(serverUrl, null).unsent)) return@launch
                 apiClientProvider.invalidate()
                 val response = apiClientProvider.getClient(serverUrl).enroll(
                     EnrollRequest(
@@ -625,6 +621,9 @@ class SetupViewModel @Inject constructor(
                 if (!response.ok || token.isNullOrBlank()) {
                     throw IllegalStateException(response.error ?: "enroll_failed")
                 }
+                // The same server: only the new token says whether it is the same person.
+                val check = if (other) null else signInSwitch.check(serverUrl, token)
+                if (check != null && !confirmed(check.unsent)) return@launch
                 // the old token still counts: this device is signed out of Jellyfin first (never blocks the setup)
                 leaving = MediaServerSwitch.changes(previousUrl, setupRepository.getApiToken(), serverUrl, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
@@ -634,8 +633,8 @@ class SetupViewModel @Inject constructor(
                 if (peerId <= 0) {
                     // Code from the token wizard without a peer: register with
                     // the new token, exactly like a hand-entered token. The old
-                    // setup is restored if that fails.
-                    val registered = registerWithToken(serverUrl, token)
+                    // setup stays if that fails.
+                    val registered = register(serverUrl, token)
                     peerId = registered.peerId
                     config = registered.config
                     hash = registered.hash
@@ -644,7 +643,7 @@ class SetupViewModel @Inject constructor(
                     throw IllegalStateException("invalid_config")
                 }
 
-                setupRepository.save(serverUrl, token, peerId)
+                setupRepository.save(serverUrl, token, peerId, samePerson = check?.samePerson == true)
                 setupRepository.saveWireGuardConfig(config)
                 hash?.let { setupRepository.saveConfigHash(it) }
                 apiClientProvider.invalidate()
@@ -675,28 +674,39 @@ class SetupViewModel @Inject constructor(
         }
     }
 
-    private suspend fun registerWithToken(serverUrl: String, token: String): com.gatecontrol.android.network.RegisterResponse {
-        val previousUrl = setupRepository.getServerUrl()
-        val previousToken = setupRepository.getApiToken()
-        val previousPeerId = setupRepository.getPeerId()
-        // AuthInterceptor reads the token from the repository.
-        setupRepository.save(serverUrl, token, -1)
-        apiClientProvider.invalidate()
-        return try {
-            val registered = apiClientProvider.getClient(serverUrl).register(
-                RegisterRequest(
-                    hostname = android.os.Build.MODEL ?: "android",
-                    platform = "android",
-                    clientVersion = appVersion,
-                ),
-            )
-            if (!registered.ok || registered.peerId <= 0) throw IllegalStateException("enroll_failed")
-            registered
-        } catch (e: Exception) {
-            setupRepository.save(previousUrl, previousToken, previousPeerId)
-            apiClientProvider.invalidate()
-            throw e
+    /** Registers this device with a [token] that is not stored yet. */
+    private suspend fun register(serverUrl: String, token: String): com.gatecontrol.android.network.RegisterResponse {
+        val registered = apiClientProvider.getClient(serverUrl).registerWithToken(
+            token,
+            RegisterRequest(
+                hostname = android.os.Build.MODEL ?: "android",
+                platform = "android",
+                clientVersion = appVersion,
+            ),
+        )
+        if (!registered.ok || registered.peerId <= 0) throw IllegalStateException("Registration rejected by server")
+        return registered
+    }
+
+    private var unsentAnswer: CompletableDeferred<Boolean>? = null
+
+    /** Nothing waits to be sent, or the person switches all the same; otherwise the setup stops and everything stays. */
+    private suspend fun confirmed(unsent: Unsent): Boolean {
+        if (unsent.isEmpty) return true
+        val answer = CompletableDeferred<Boolean>()
+        unsentAnswer = answer
+        _uiState.update { it.copy(unsent = unsent) }
+        val go = try {
+            answer.await()
+        } finally {
+            _uiState.update { it.copy(unsent = null) }
         }
+        if (!go) _uiState.update { it.copy(isLoading = false, statusMessage = null, signin = it.signin.copy(busy = false)) }
+        return go
+    }
+
+    fun answerUnsent(switch: Boolean) {
+        unsentAnswer?.complete(switch)
     }
 
     private fun enrollErrorMessage(e: Exception): UiText {

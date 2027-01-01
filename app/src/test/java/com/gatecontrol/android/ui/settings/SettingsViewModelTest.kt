@@ -315,7 +315,7 @@ class SettingsViewModelTest {
 
         coVerify(exactly = 0) { settingsRepository.setAutoConnect(any()) }
         coVerify(exactly = 0) { settingsRepository.setSplitTunnelMode(any()) }
-        io.mockk.verify(exactly = 0) { setupRepository.save(any(), any(), any()) }
+        io.mockk.verify(exactly = 0) { setupRepository.save(any(), any(), any(), any()) }
         org.junit.jupiter.api.Assertions.assertEquals(policy, vm.uiState.value.policy)
     }
 
@@ -332,8 +332,8 @@ class SettingsViewModelTest {
                 order += "switched:$ok:$sameServer:$signedOut"
             }
         }
-        every { setupRepository.save(any(), any(), any()) } answers { order += "save" }
-        coEvery { apiClient.ping() } returns PingResponse(ok = true, version = "1.0.0", timestamp = "2026-04-05")
+        every { setupRepository.save(any(), any(), any(), any()) } answers { order += "save" }
+        coEvery { apiClient.pingWithToken(any()) } returns PingResponse(ok = true, version = "1.0.0", timestamp = "2026-04-05")
         val vm = SettingsViewModel(
             setupRepository, settingsRepository, apiClientProvider, licenseRepository,
             supportBundleCollector, supportBundleUploader,

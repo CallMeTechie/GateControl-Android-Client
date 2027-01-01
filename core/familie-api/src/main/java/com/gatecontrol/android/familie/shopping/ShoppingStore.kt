@@ -3,7 +3,7 @@ package com.gatecontrol.android.familie.shopping
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
 import com.gatecontrol.android.data.signIn
-import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieResult
 import com.gatecontrol.android.familie.FamilieStorage
@@ -57,11 +57,11 @@ class ShoppingStore(
     interface Files {
         /** Login (server + token) the stored data belongs to. */
         fun ownerKey(): String
+
+        /** The same, or null while it cannot be read (Android's key store may fail for a moment): nothing is given up then. */
+        fun ownerNow(): String? = ownerKey()
         fun read(): ShoppingData?
         fun write(data: ShoppingData)
-
-        /** The sign-in can be read (Android's key store may fail for a moment: nothing is given up then). */
-        fun readable(): Boolean = true
 
         /** One sign-in for all of [block] (requests and what they store), [changed] after a change of it. */
         suspend fun <T> signedIn(changed: () -> T, block: suspend () -> T): T = block()
@@ -88,16 +88,16 @@ class ShoppingStore(
     }
 
     private suspend fun load(): ShoppingData = mutex.withLock {
+        val owner = files.ownerNow() ?: return@withLock _data.value
         if (!loaded) {
             val stored = files.read()
-            if (!files.readable()) return@withLock _data.value
-            _data.value = stored?.takeIf { it.owner == files.ownerKey() && valid(it) } ?: ShoppingData(owner = files.ownerKey())
+            _data.value = stored?.takeIf { it.owner == owner && valid(it) } ?: ShoppingData(owner = owner)
             // another sign-in's lists and unsent changes do not stay on the phone
-            if (stored != null && stored.owner != files.ownerKey()) files.write(_data.value)
+            if (stored != null && stored.owner != owner) files.write(_data.value)
             loaded = true
-        } else if (files.readable() && _data.value.owner != files.ownerKey()) {
+        } else if (_data.value.owner != owner) {
             // Another login: its lists are not ours.
-            _data.value = ShoppingData(owner = files.ownerKey())
+            _data.value = ShoppingData(owner = owner)
             files.write(_data.value)
         }
         _data.value
@@ -183,7 +183,7 @@ class ShoppingStore(
             override fun ownerKey(): String = storage.ownerKey()
             override fun read(): ShoppingData? = storage.read<ShoppingData>(name, object : TypeToken<ShoppingData>() {}.type)
             override fun write(data: ShoppingData) = storage.write(name, data)
-            override fun readable(): Boolean = storage.setupRepository.signInReadable()
+            override fun ownerNow(): String? = storage.setupRepository.readSignIn()?.owner
             override suspend fun <T> signedIn(changed: () -> T, block: suspend () -> T): T = storage.setupRepository.withSignIn(changed) { block() }
             override fun <T> keep(store: () -> T): T = storage.setupRepository.keep(SignIn.bound() ?: storage.setupRepository.signIn(), store)
         }

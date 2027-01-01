@@ -114,11 +114,13 @@ class PresenceStore @Inject constructor(
     }
 
     @Synchronized
-    private fun clearFormer() {
-        if (prefs.contains(KEY_OWNER) && !ownerMatches()) clear()
+    private fun clearFormer(owner: String) {
+        if (prefs.contains(KEY_OWNER) && prefs.getString(KEY_OWNER, null) != owner) clear()
     }
 
-    override suspend fun dropFormer() = clearFormer()
+    override suspend fun dropFormer(owner: String) = clearFormer(owner)
+
+    override suspend fun signedOut() = clear()
 
     private companion object {
         const val PREFS = "familie_presence"

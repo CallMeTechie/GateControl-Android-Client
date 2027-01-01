@@ -160,6 +160,8 @@ fun SetupScreen(
         }
     }
 
+    uiState.unsent?.let { UnsentDialog(it, onSwitch = { viewModel.answerUnsent(true) }, onCancel = { viewModel.answerUnsent(false) }) }
+
     uiState.pendingEnrollment?.let { link ->
         AlertDialog(
             onDismissRequest = viewModel::cancelEnrollment,

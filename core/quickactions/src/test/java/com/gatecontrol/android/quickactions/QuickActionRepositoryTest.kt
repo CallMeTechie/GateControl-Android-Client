@@ -52,6 +52,22 @@ class QuickActionRepositoryTest {
     private val light = QuickAction(plugin = "gatecontrol-smarthome", pluginName = "Smart Home", id = "light:3", title = "Wohnzimmer", kind = "toggle", state = "off")
 
     @Test
+    fun `another sign-in - the former house is no longer named, the first start after an update changes nothing`() = runTest {
+        coEvery { api.getQuickActions(any()) } returns Response.success(QuickActionsResponse(ok = true, actions = listOf(light)))
+        var surfaces = listOf("unset")
+        val r = QuickActionRepository(setup, provider, settings) { pins -> surfaces = pins.map { it.title } }
+        r.refresh()
+        r.togglePin(r.actions.value.single())
+        assertEquals(listOf("Wohnzimmer"), r.currentPins().map { it.title })
+        r.dropFormer("other")
+        assertEquals(listOf("Wohnzimmer"), r.currentPins().map { it.title })
+        r.changed()
+        assertEquals(emptyList<QuickActionItem>(), r.currentPins())
+        assertEquals(emptyList<String>(), surfaces)
+        assertEquals(false, stored.value.orEmpty().contains("Wohnzimmer"))
+    }
+
+    @Test
     fun `sanitize keeps valid entries and drops broken ones`() {
         val items = QuickActionRepository.sanitize(
             listOf(

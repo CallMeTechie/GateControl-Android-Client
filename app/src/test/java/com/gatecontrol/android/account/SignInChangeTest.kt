@@ -359,24 +359,30 @@ class SignInChangeTest {
 
     private class Keeper : KeepsSignInData {
         var dropped = 0
-        override suspend fun dropFormer() { dropped++ }
+        override suspend fun dropFormer(owner: String) { dropped++ }
+        var changes = 0
+        override suspend fun changed() { changes++ }
+        var out = 0
+        override suspend fun signedOut() { out++ }
     }
 
     @Test
     fun `after a change everything that keeps something is cleaned once, a failing one stops nobody`() = runBlocking {
         val keeper = Keeper()
         val broken = object : KeepsSignInData {
-            override suspend fun dropFormer() = error("broken")
+            override suspend fun dropFormer(owner: String) = error("broken")
         }
         val cleanup = FormerSignInCleanup(context, setup, listOf(broken, keeper))
         cleanup.clean()
         assertEquals(1, keeper.dropped)
+        assertEquals("the first start of this version: what names no owner stays", 0, keeper.changes)
         signInFirst()
         cleanup.clean()
         assertEquals("the same sign-in again", 1, keeper.dropped)
         signInSecond()
         cleanup.clean()
         assertEquals(2, keeper.dropped)
+        assertEquals(1, keeper.changes)
         // the next start with the same sign-in
         FormerSignInCleanup(context, setup, listOf(keeper)).clean()
         assertEquals(2, keeper.dropped)

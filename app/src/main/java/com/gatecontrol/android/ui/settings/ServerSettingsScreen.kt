@@ -191,6 +191,8 @@ fun ServerSettingsScreen(
             }
         }
     }
+    val unsent by viewModel.unsent.collectAsStateWithLifecycle()
+    unsent?.let { com.gatecontrol.android.ui.setup.UnsentDialog(it, onSwitch = { viewModel.answerUnsent(true) }, onCancel = { viewModel.answerUnsent(false) }) }
     leaving?.let { (url, token) ->
         com.gatecontrol.android.ui.drive.VaultLocalLeaveDialog(
             folders = localOnly,

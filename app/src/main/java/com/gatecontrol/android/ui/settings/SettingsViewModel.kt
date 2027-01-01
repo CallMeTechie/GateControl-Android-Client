@@ -1,5 +1,7 @@
 package com.gatecontrol.android.ui.settings
 
+import com.gatecontrol.android.account.SignInSwitch
+import com.gatecontrol.android.account.Unsent
 import com.gatecontrol.android.common.SplitTunnelMode
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -23,6 +25,7 @@ import com.gatecontrol.android.service.ClientPolicyManager
 import com.gatecontrol.android.network.SupportBundleUploader
 import com.gatecontrol.android.support.SupportBundleCollector
 import com.gatecontrol.android.support.SupportRequestHolder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
@@ -90,7 +93,31 @@ class SettingsViewModel @Inject constructor(
     private val mediaSwitch: MediaServerSwitch = MediaServerSwitch.NONE,
     /** Drive vaults "Nur auf diesem Gerät": folders that exist nowhere else — signing out asks first (A7). */
     private val localFolders: com.gatecontrol.android.drive.vault.DriveVaultLocalStore? = null,
+    /** Another sign-in: whether it is the same person, and what would be lost. */
+    private val signInSwitch: SignInSwitch = SignInSwitch.NONE,
 ) : ViewModel() {
+
+    private val _unsent = MutableStateFlow<Unsent?>(null)
+    /** Asks before the switch: this has not been sent yet ([answerUnsent]). */
+    val unsent: StateFlow<Unsent?> = _unsent.asStateFlow()
+    private var unsentAnswer: CompletableDeferred<Boolean>? = null
+
+    fun answerUnsent(switch: Boolean) {
+        unsentAnswer?.complete(switch)
+    }
+
+    /** Nothing waits to be sent, or the person switches all the same. */
+    private suspend fun confirmed(unsent: Unsent): Boolean {
+        if (unsent.isEmpty) return true
+        val answer = CompletableDeferred<Boolean>()
+        unsentAnswer = answer
+        _unsent.value = unsent
+        return try {
+            answer.await()
+        } finally {
+            _unsent.value = null
+        }
+    }
 
     /** The folders kept only on this phone (empty without any). */
     val localOnly: StateFlow<List<com.gatecontrol.android.drive.vault.DriveVaultLocalFolder>> =
@@ -113,8 +140,7 @@ class SettingsViewModel @Inject constructor(
 
     /** "Trotzdem abmelden": the folders kept only here go (the person confirmed twice), then the new login is saved. */
     fun saveServerDroppingLocal(url: String, token: String) {
-        localFolders?.let { store -> store.load().keys.toList().forEach(store::remove) }
-        saveServer(url, token)
+        saveServer(url, token, dropLocal = true)
     }
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -269,7 +295,7 @@ class SettingsViewModel @Inject constructor(
         return "https://$url"
     }
 
-    fun saveServer(url: String, token: String) {
+    fun saveServer(url: String, token: String, dropLocal: Boolean = false) {
         val url = ensureHttps(url)
         if (!Validation.validateServerUrl(url)) {
             _uiState.update { it.copy(error = UiText.Res(R.string.settings_error_invalid_url)) }
@@ -292,14 +318,22 @@ class SettingsViewModel @Inject constructor(
 
                 val peerId = setupRepository.getPeerId()
                 if (peerId > 0) {
-                    client.ping()
+                    // the new token, before it is stored
+                    client.pingWithToken(token)
                 }
+                val check = signInSwitch.check(url, token)
+                if (!confirmed(check.unsent)) {
+                    _uiState.update { it.copy(isLoading = false) }
+                    return@launch
+                }
+                if (dropLocal) localFolders?.let { store -> store.load().keys.toList().forEach(store::remove) }
 
                 // the old token still counts: this device is signed out of Jellyfin first (never blocks the change)
                 val oldUrl = setupRepository.getServerUrl()
                 val leaving = MediaServerSwitch.changes(oldUrl, setupRepository.getApiToken(), url, token)
                 val signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
-                setupRepository.save(url, token, peerId.coerceAtLeast(0))
+                setupRepository.save(url, token, peerId.coerceAtLeast(0), check.samePerson)
+                apiClientProvider.invalidate()
                 if (leaving) mediaSwitch.switched(ok = true, sameServer = MediaServerSwitch.sameServer(oldUrl, url), signedOut = signedOut)
                 // New server / token: the old server's policy must not stick.
                 clientPolicyManager.reset()

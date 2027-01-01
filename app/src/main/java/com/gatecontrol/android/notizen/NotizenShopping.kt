@@ -8,6 +8,8 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.gatecontrol.android.data.HoldsUnsent
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.familie.FamilieResult
 import com.gatecontrol.android.familie.FamilieStorage
 import com.gatecontrol.android.familie.shopping.ShoppingCompleted
@@ -54,7 +56,7 @@ class NotizenShopping @Inject constructor(
     private val api: NotizenApi,
     storage: FamilieStorage,
     private val repo: NotizenRepository,
-) {
+) : KeepsSignInData, HoldsUnsent {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
 
     private val _completed = MutableSharedFlow<List<ShoppingCompleted>>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -83,6 +85,12 @@ class NotizenShopping @Inject constructor(
     val data: StateFlow<ShoppingData> = store.data
 
     val sync: StateFlow<ShoppingSync> = store.sync
+
+    override suspend fun dropFormer(owner: String) {
+        store.current()
+    }
+
+    override suspend fun unsent(): Int = store.current().outbox.size
 
     init {
         // the server says lists or entries changed (or the stream is back): the copy follows

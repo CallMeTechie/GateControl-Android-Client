@@ -6,7 +6,7 @@ import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keepSuspending
 import com.gatecontrol.android.data.signIn
-import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.network.ApiClientProvider
@@ -114,9 +114,10 @@ class ProfileRepository @Inject constructor(
 
     private suspend fun loadCache() {
         val raw = runCatching { settingsRepository.getProfileCache().first() }.getOrNull()
-        val cached = ProfileJson.decode(raw, owner())
+        val present = setupRepository.readSignIn()
+        val cached = ProfileJson.decode(raw, present?.owner ?: owner())
         // Another sign-in's name, picture and phone numbers do not stay on the phone.
-        if (cached == null && !raw.isNullOrEmpty() && setupRepository.signInReadable()) {
+        if (cached == null && !raw.isNullOrEmpty() && present != null) {
             runCatching { settingsRepository.setProfileCache(null) }
             storeDetails(null)
         }

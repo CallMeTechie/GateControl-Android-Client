@@ -2,7 +2,7 @@ package com.gatecontrol.android.familie
 
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.keep
-import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.emergency.EmergencyCacheStore
 import com.gatecontrol.android.familie.presence.PresenceStore
@@ -65,8 +65,9 @@ class FamilieRepository @Inject constructor(
 
     /** The stored profile (no network); null when there is none for this login. */
     suspend fun cachedProfile(): FamilieProfile? = mutex.withLock {
-        val owner = storage.ownerKey()
-        if (loadedFor != owner && (loadedFor == null || setup.signInReadable())) {
+        val now = setup.readSignIn()
+        val owner = now?.owner ?: storage.ownerKey()
+        if (loadedFor != owner && (loadedFor == null || now != null)) {
             if (loadedFor != null) {
                 _profileError.value = null
                 _sos.value = null
@@ -75,7 +76,7 @@ class FamilieRepository @Inject constructor(
             _profile.value = stored?.takeIf { it.owner == owner }?.profile?.takeIf { validStored(it) }
             loadedFor = owner
             // another sign-in's names and roles do not stay on the phone
-            if (stored != null && stored.owner != owner && setup.signInReadable()) storage.delete(FILE)
+            if (stored != null && stored.owner != owner && now != null) storage.delete(FILE)
         }
         _profile.value
     }
@@ -122,7 +123,13 @@ class FamilieRepository @Inject constructor(
         result
     }
 
-    override suspend fun dropFormer() {
+    override suspend fun signedOut() = mutex.withLock {
+        _profile.value = null
+        storage.delete(FILE)
+        shortcuts.update(false)
+    }
+
+    override suspend fun dropFormer(owner: String) {
         cachedProfile()
         if (_profile.value == null) shortcuts.update(false)
     }

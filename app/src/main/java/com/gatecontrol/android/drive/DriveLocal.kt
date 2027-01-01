@@ -11,6 +11,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.drive.device.DeviceFileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,7 @@ class DriveLocal @Inject constructor(
     private val api: DriveApi,
     /** "Offline verfügbar": a file deleted everywhere leaves the offline copies at once. */
     private val offline: DriveOfflineStore,
-) {
+) : KeepsSignInData {
     /**
      * What this phone has of a file: picked files it was uploaded from ([docs], deleted directly), gallery entries
      * ([gallery], Android asks first) and cache copies.
@@ -112,6 +113,15 @@ class DriveLocal @Inject constructor(
         uploads.edit().apply { keys.forEach { remove(it) } }.apply()
         release(uri)
     }
+
+    /** Another sign-in: which files here belong to which number in Drive says nothing any more (a delete there must not reach them). */
+    override suspend fun changed() {
+        val uris = uploads.all.values.mapNotNull { (it as? String)?.split('|', limit = 3)?.getOrNull(2) }.distinct()
+        uploads.edit().clear().apply()
+        uris.forEach { release(Uri.parse(it)) }
+    }
+
+    override suspend fun dropFormer(owner: String) = Unit
 
     /** Only the newest [MAX_REMEMBERED]: Android limits lasting permissions per app. */
     private fun trim() {

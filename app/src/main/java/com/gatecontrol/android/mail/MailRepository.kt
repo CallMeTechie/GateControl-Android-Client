@@ -8,6 +8,7 @@ import com.gatecontrol.android.MailSigninActivity
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.support.CrashReports
@@ -289,7 +290,13 @@ class MailStartup @Inject constructor(
             }
         }
         scope.launch {
-            setupRepository.revision.drop(1).collect { if (cache.hasData()) repository.get().forget() }
+            // the same sign-in saved again keeps its copy
+            var before = setupRepository.readSignIn()?.owner
+            setupRepository.revision.drop(1).collect {
+                val now = setupRepository.readSignIn()?.owner ?: return@collect
+                if (now != before && cache.hasData()) repository.get().forget()
+                before = now
+            }
         }
         scope.launch {
             api.unauthorized.collect { if (cache.hasData()) repository.get().forget() }

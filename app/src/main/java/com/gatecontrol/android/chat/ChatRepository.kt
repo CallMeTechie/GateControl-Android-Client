@@ -7,13 +7,14 @@ import com.gatecontrol.android.chat.db.ConversationEntity
 import com.gatecontrol.android.chat.db.KvEntity
 import com.gatecontrol.android.chat.db.MessageEntity
 import com.gatecontrol.android.chat.db.OutboxEntity
+import com.gatecontrol.android.data.HoldsUnsent
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
 import com.gatecontrol.android.data.keepSuspending
 import com.gatecontrol.android.data.launchSignedIn
 import com.gatecontrol.android.data.signIn
-import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.notify.PushClient
@@ -95,7 +96,7 @@ class ChatRepository @Inject constructor(
     private val pushClient: PushClient,
     private val notifier: dagger.Lazy<ChatNotifier>,
     private val shortcuts: ChatShortcuts,
-) {
+) : HoldsUnsent {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
     private val db: ChatDatabase by lazy { ChatDatabase.build(context) }
     private val dao: ChatDao get() = db.dao()
@@ -189,9 +190,9 @@ class ChatRepository @Inject constructor(
 
     private suspend fun ensureOwnerLocked() {
         // Android cannot read the sign-in for a moment: nothing has changed
-        if (!setupRepository.signInReadable()) return
-        val owner = setupRepository.signIn().owner
-        if (dao.kv(KV_OWNER) != owner) {
+        val owner = (setupRepository.readSignIn() ?: return).owner
+        val former = dao.kv(KV_OWNER)
+        if (former != owner) {
             dao.clearAll()
             dao.putKv(KvEntity(KV_OWNER, owner))
             api.channels = false
@@ -207,9 +208,12 @@ class ChatRepository @Inject constructor(
             _dropped.value = emptySet()
             _gaps.value = emptyMap()
             // The old login's conversations are no shortcuts any more, its pictures, unsent files and notifications go.
-            shortcuts.removeAll()
-            media.forgetAll()
-            notifier.get().allGone()
+            // (A new, empty cache has no former one: a picture just prepared stays.)
+            if (former != null) {
+                shortcuts.removeAll()
+                media.forgetAll()
+                notifier.get().allGone()
+            }
         }
     }
 
@@ -218,10 +222,10 @@ class ChatRepository @Inject constructor(
      * and into a cache that is its own ([ensureOwner]).
      */
     private suspend fun <T> write(block: suspend ChatDao.() -> T): T = ownerMutex.withLock {
-        setupRepository.keepSuspending(SignIn.bound() ?: setupRepository.signIn()) {
-            ensureOwnerLocked()
-            dao.block()
-        }
+        val mine = SignIn.bound() ?: setupRepository.signIn()
+        setupRepository.keepSuspending(mine) { ensureOwnerLocked() }
+        // the cache may just have been emptied for the next sign-in: nothing of the former one goes into it
+        setupRepository.keepSuspending(mine) { dao.block() }
     }
 
     /** One sign-in from the request to the cache; after a change of it nothing is sent or stored: as without a network. */
@@ -331,6 +335,12 @@ class ChatRepository @Inject constructor(
 
     fun outbox(conversationId: Long): Flow<List<ChatPending>> =
         dao.observeOutbox(conversationId).map { list -> list.map { ChatPending.of(it) } }
+
+    /** Messages that have not gone out yet, the failed ones too. */
+    override suspend fun unsent(): Int {
+        ensureOwner()
+        return dao.outbox().size
+    }
 
     suspend fun cachedConversation(id: Long): ChatConversation? =
         dao.conversation(id)?.let { parseObj(it.json) }?.let { ChatJson.conversation(it) }

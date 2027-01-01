@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_unsent_title">Noch nicht gesendet</string>
+    <string name="account_unsent_question">Beim Wechsel geht das verloren. Trotzdem wechseln?</string>
+    <string name="account_unsent_switch">Wechseln</string>
+    <plurals name="account_unsent_messages_only">
+        <item quantity="one">%d Nachricht ist noch nicht gesendet. Trotzdem wechseln?</item>
+        <item quantity="other">%d Nachrichten sind noch nicht gesendet. Trotzdem wechseln?</item>
+    </plurals>
+    <plurals name="account_unsent_messages">
+        <item quantity="one">%d Nachricht</item>
+        <item quantity="other">%d Nachrichten</item>
+    </plurals>
+    <plurals name="account_unsent_shopping">
+        <item quantity="one">%d Änderung an Einkaufslisten</item>
+        <item quantity="other">%d Änderungen an Einkaufslisten</item>
+    </plurals>
+    <plurals name="account_unsent_notes">
+        <item quantity="one">%d Änderung in Notizen und Aufgaben</item>
+        <item quantity="other">%d Änderungen in Notizen und Aufgaben</item>
+    </plurals>
+    <plurals name="account_unsent_vault">
+        <item quantity="one">%d Änderung im Vault</item>
+        <item quantity="other">%d Änderungen im Vault</item>
+    </plurals>
+    <plurals name="account_unsent_transfers">
+        <item quantity="one">%d Übertragung</item>
+        <item quantity="other">%d Übertragungen</item>
+    </plurals>
+</resources>

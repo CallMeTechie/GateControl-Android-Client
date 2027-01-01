@@ -24,14 +24,16 @@ class SignInGuardTest {
         // Own handling of a change:
         "RemoteFiles" to "closes its session on `revision`, checks RemoteApi.still",
         "TermSessions" to "ends its sessions on `revision`, checks RemoteApi.still",
-        "ScreenShareRepository" to "one running screen share, nothing of a list",
-        "GateDropRepository" to "GateDropStore keeps per sign-in, read again on `revision`",
+        "ScreenShareRepository" to "one running screen share, ended with the sign-in (`changed`)",
+        "GateDropRepository" to "sends run under GateDropStore's sign-in (GateDropSendWorker), the lists are the store's, per sign-in",
         "MailPimRepository" to "emptied with MailRepository.forget; its copy is MailCache's (per sign-in, guarded there)",
         "DriveOfflineStore" to "watchAccount() on `revision`",
-        // Drive keeps per sign-in (owner in its settings) and has jobs of its own: open, its own change
-        "DriveFiling" to "Drive", "DriveLive" to "Drive", "DriveLocal" to "Drive", "DriveNodeResolver" to "Drive",
-        "DriveOffline" to "Drive", "DriveScanner" to "Drive", "DriveTransfers" to "Drive", "DriveBackup" to "Drive",
-        "DriveFolderBackup" to "Drive", "DrivePhotoLabels" to "Drive", "DeviceFiles" to "Drive", "DriveWorkPhotos" to "Drive",
+        // Memory only, emptied after a change (`changed`, FormerSignInCleanup):
+        "DriveLive" to "the last `me`", "DriveFiling" to "one suggestion", "DriveOffline" to "the marks",
+        "DriveLocal" to "which file here is which number in Drive", "DriveNodeResolver" to "nodes by id",
+        // The phone's own files:
+        "DriveScanner" to "a scan on its way to DriveTransfers (which remembers the sign-in)",
+        "DeviceFiles" to "asks Drive whether a name is there",
         // Nothing of a person:
         "TrustedNetworkMonitor" to "the phone's own networks",
         "ApkUpdater" to "the app's own update",

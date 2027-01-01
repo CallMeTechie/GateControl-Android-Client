@@ -225,10 +225,17 @@ class QuickActionRepository @Inject constructor(
 
     suspend fun refresh(): QuickActionsLoad = setupRepository.withSignIn(changed = { QuickActionsLoad.Idle }) { load(it) }
 
-    /** The actions of another sign-in's house are not offered any more. */
-    override suspend fun dropFormer() {
+    /** The actions of another sign-in's house are not offered any more, … */
+    override suspend fun dropFormer(owner: String) {
         _actions.value = emptyList()
         _load.value = QuickActionsLoad.Idle
+    }
+
+    /** … nor named on the start page, tiles, shortcuts and widget. */
+    override suspend fun changed() {
+        settingsRepository.updateQuickActionPins { encodePins(emptyList()) }
+        settingsRepository.updateStartWidgets { StartWidgetPin.encode(emptyList()) }
+        surfaces.pinsChanged(emptyList())
     }
 
     private suspend fun load(signIn: SignIn): QuickActionsLoad {

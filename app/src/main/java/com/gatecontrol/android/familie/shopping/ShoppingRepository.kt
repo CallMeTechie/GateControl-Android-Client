@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.gatecontrol.android.data.HoldsUnsent
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.FamilieApi
@@ -50,7 +51,7 @@ class ShoppingRepository @Inject constructor(
     private val api: FamilieApi,
     private val storage: FamilieStorage,
     tunnelManager: TunnelManager,
-) : KeepsSignInData {
+) : KeepsSignInData, HoldsUnsent {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
 
     private val store = ShoppingStore(
@@ -100,9 +101,11 @@ class ShoppingRepository @Inject constructor(
     /** The stored state, loaded if needed (background work, e.g. a geofence notification). */
     suspend fun current(): ShoppingData = store.current()
 
-    override suspend fun dropFormer() {
+    override suspend fun dropFormer(owner: String) {
         store.current()
     }
+
+    override suspend fun unsent(): Int = store.current().outbox.size
 
     fun syncAsync() = store.syncAsync()
 

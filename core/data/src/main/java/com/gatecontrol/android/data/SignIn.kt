@@ -15,8 +15,8 @@ import kotlin.coroutines.CoroutineContext
  * answer, or a change on its way, never ends up with the sign-in that came after it. Never prints the token.
  */
 class SignIn(val serverUrl: String, private val token: String) {
-    /** Under this key the caches keep their data ([LoginOwner]). */
-    val owner: String by lazy { LoginOwner.key(serverUrl, token) }
+    /** Under this key the caches keep their data ([LoginOwner]), as it was when the sign-in was looked at. */
+    val owner: String = LoginOwner.key(serverUrl, token)
 
     /** A server and a token. */
     val complete: Boolean get() = serverUrl.isNotEmpty() && token.isNotEmpty()
@@ -59,14 +59,25 @@ fun SignIn.asContext(): CoroutineContext = SignIn.Bound(this)
 /** The sign-in now (not [SignIn.complete] when signed out). */
 fun SetupRepository.signIn(): SignIn = SignIn(getServerUrl(), getApiToken())
 
-/** Server and token can be read: false while Android's key store fails for a moment though they are there. */
-fun SetupRepository.signInReadable(): Boolean =
-    !(getServerUrl().isEmpty() && hasStoredServerUrl()) && !(getApiToken().isEmpty() && hasStoredApiToken())
+/**
+ * The sign-in now, or null while Android cannot read it though it is there (a passing error of its key store): then
+ * nothing is known and nothing is given up. Whoever cleans up decides with this one look.
+ */
+fun SetupRepository.readSignIn(): SignIn? {
+    val now = signIn()
+    if (now.serverUrl.isEmpty() && hasStoredServerUrl()) return null
+    if (now.header().isEmpty() && hasStoredApiToken()) return null
+    return now.takeIf { LoginOwner.kept?.unreadable() != true }
+}
 
-/** Is [s] still the sign-in? One that cannot be read for a moment has not changed. */
+/**
+ * Is [s] still the sign-in? One that cannot be read for a moment has not changed, and the same person with a new token
+ * ([SetupRepository.save]) goes on with everything that is under way.
+ */
 fun SetupRepository.isStill(s: SignIn): Boolean {
     fun same(now: String, then: String, stored: () -> Boolean) = now == then || (now.isEmpty() && stored())
-    return same(getServerUrl(), s.serverUrl, ::hasStoredServerUrl) && same(getApiToken(), s.header(), ::hasStoredApiToken)
+    if (same(getServerUrl(), s.serverUrl, ::hasStoredServerUrl) && same(getApiToken(), s.header(), ::hasStoredApiToken)) return true
+    return s.complete && signIn().let { it.complete && it.owner == s.owner }
 }
 
 /**
@@ -116,7 +127,28 @@ fun CoroutineScope.launchSignedIn(
 interface KeepsSignInData {
     /**
      * After a change of the sign-in, and when the app starts: nothing of a former one stays. Only what is not the present
-     * sign-in's goes. Not called while the sign-in cannot be read ([signInReadable]).
+     * sign-in's goes: [owner] is its key ([SignIn.owner]), read once for everybody ([readSignIn]).
      */
-    suspend fun dropFormer()
+    suspend fun dropFormer(owner: String)
+
+    /** The sign-in really became another one: for what carries no owner's key. Not called on the first start of this version. */
+    suspend fun changed() = Unit
+
+    /** The server no longer takes the token ([SetupRepository.expire]): copies go, what is unsent stays. */
+    suspend fun signedOut() = Unit
+}
+
+/** Something the person did that has not reached the server yet. */
+interface HoldsUnsent {
+    suspend fun unsent(): Int
+}
+
+/**
+ * A job that waited (for a network) under the sign-in with the key [owner] (null: queued by an older version): [block] in
+ * that sign-in, [former] when it is another one by now, [later] while it cannot be read.
+ */
+suspend fun <T> SetupRepository.forOwner(owner: String?, later: () -> T, former: () -> T, block: suspend () -> T): T {
+    val now = readSignIn() ?: return later()
+    if (owner != null && owner != now.owner) return former()
+    return withSignIn(changed = former) { block() }
 }

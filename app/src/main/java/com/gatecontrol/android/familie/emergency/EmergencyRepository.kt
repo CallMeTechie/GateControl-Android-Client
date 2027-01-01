@@ -71,7 +71,12 @@ class EmergencyRepository @Inject constructor(
         _state.update { it.copy(card = FamilieJson.emergency(entry.data), savedAtMs = entry.savedAtMs, stale = true, offlineCopy = true) }
     }
 
-    override suspend fun dropFormer() {
+    override suspend fun signedOut() = mutex.withLock {
+        withContext(Dispatchers.IO) { cache.clear() }
+        _state.value = EmergencyState()
+    }
+
+    override suspend fun dropFormer(owner: String) {
         mutex.withLock { ensureOwner() }
         withContext(Dispatchers.IO) { cache.read() }
     }

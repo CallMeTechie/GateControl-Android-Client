@@ -4,7 +4,6 @@ import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
-import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.PluginDirectory
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,9 +74,11 @@ class LogbookRepository @Inject constructor(
     private suspend fun <T> signedIn(block: suspend (SignIn) -> LogbookResult<T>): LogbookResult<T> =
         setupRepository.withSignIn(changed = { LogbookResult.Offline }, block)
 
-    override suspend fun dropFormer() = setupRepository.keep(setupRepository.signIn()) {
-        if (_months.value.keys.any { it.substringBefore('|') != owner() }) clear()
+    override suspend fun dropFormer(owner: String) {
+        if (_months.value.keys.any { it.substringBefore('|') != owner }) clear()
     }
+
+    override suspend fun signedOut() = clear()
 
     /** Saves [change] of [tripId]; the saved trip replaces the old one in every loaded month. */
     suspend fun updateTrip(tripId: Long, change: LogbookTripChange): LogbookResult<LogbookTrip> = signedIn { signIn ->

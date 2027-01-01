@@ -3,7 +3,8 @@ package com.gatecontrol.android.vault
 import android.content.Context
 import android.os.Build
 import com.gatecontrol.android.R
-import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.HoldsUnsent
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.support.CrashReports
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -32,7 +33,7 @@ class VaultRepository @Inject constructor(
     private val api: VaultApi,
     private val store: VaultStore,
     private val session: VaultSession,
-) {
+) : HoldsUnsent {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
     /** One change of the state (and one network write sequence) at a time. */
     private val mutex = Mutex()
@@ -97,14 +98,18 @@ class VaultRepository @Inject constructor(
     /** Loads this login's copy (once per login; again after another server or token). */
     fun ensureLoaded() {
         // Android cannot read the sign-in for a moment: nothing has changed
-        if (!store.setupRepository.signInReadable()) return
-        val owner = store.owner()
+        val owner = (store.setupRepository.readSignIn() ?: return).owner
         if (owner == loadedOwner) return
         loadedOwner = owner
         session.lock()
         decrypted.clear()
         _state.value = store.load()
         rebuild()
+    }
+
+    override suspend fun unsent(): Int {
+        ensureLoaded()
+        return _state.value.outbox.size
     }
 
     private fun setState(s: VaultState) {

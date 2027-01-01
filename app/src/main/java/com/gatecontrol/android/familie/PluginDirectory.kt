@@ -7,7 +7,7 @@ import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
-import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.network.ClientPlugin
@@ -162,7 +162,7 @@ class PluginDirectory @Inject constructor(
         // Another server or token: forget what the old one offered.
         scope.launch {
             setupRepository.revision.collect {
-                if (setupRepository.signInReadable() && prefs.getString(KEY_OWNER, null).let { it != null && it != ownerKey() }) prefs.edit { clear() }
+                setupRepository.readSignIn()?.let { now -> if (prefs.getString(KEY_OWNER, null).let { it != null && it != now.owner }) prefs.edit { clear() } }
                 val cached = readCache()
                 if (cached != _state.value) _state.value = cached
                 lastRefreshMs = 0L

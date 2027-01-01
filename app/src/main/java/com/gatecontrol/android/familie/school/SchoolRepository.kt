@@ -61,9 +61,10 @@ class SchoolRepository @Inject constructor(
 
     private fun <T> kept(signIn: SignIn, store: () -> T): T = storage.setupRepository.keep(signIn, store)
 
-    override suspend fun dropFormer() {
+    override suspend fun signedOut() = clear()
+
+    override suspend fun dropFormer(owner: String) {
         mutex.withLock {
-            val owner = storage.ownerKey()
             storage.read<Stored>(FILE, object : TypeToken<Stored>() {}.type)?.let { if (it.owner != owner) storage.delete(FILE) }
             storage.read<StoredInbox>(INBOX_FILE, object : TypeToken<StoredInbox>() {}.type)?.let { if (it.owner != owner) storage.delete(INBOX_FILE) }
             _error.value = null

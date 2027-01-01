@@ -88,7 +88,7 @@ class DnsRepository @Inject constructor(
     private suspend fun <T> signedIn(block: suspend (SignIn) -> DnsResult<T>): DnsResult<T> =
         setupRepository.withSignIn(changed = { DnsResult.Offline }, block)
 
-    override suspend fun dropFormer() {
+    override suspend fun dropFormer(owner: String) {
         _snapshot.value = null
     }
 

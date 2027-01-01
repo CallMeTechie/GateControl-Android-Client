@@ -49,7 +49,8 @@ class AuthInterceptor(
             .takeIf { it.complete && chain.request().header("X-API-Token") == null && isServer(chain.request().url, it.serverUrl) }
         if (signIn != null) {
             if (!stillSignedIn(signIn)) throw SignInChangedException()
-            val token = sanitizeHeaderValue(signIn.header())
+            // the same person may have a new token meanwhile: that one counts
+            val token = sanitizeHeaderValue(tokenProvider().ifEmpty { signIn.header() })
             if (token.isNotEmpty()) requestBuilder.header("X-API-Token", token)
         }
 

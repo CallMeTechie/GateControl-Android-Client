@@ -23,7 +23,9 @@ class SignInTest {
         every { getString(any(), any()) } answers { if (readable) stored[firstArg<String>()] as? String ?: secondArg() else secondArg() }
         every { contains(any()) } answers { stored.containsKey(firstArg<String>()) }
         every { commitBatch(*anyVararg()) } answers { firstArg<Array<Pair<String, Any>>>().forEach { stored[it.first] = it.second } }
-        every { clear(any()) } answers { stored.clear() }
+        every { clear(any()) } answers { stored.keys.retainAll(firstArg<Set<String>>()); Unit }
+        every { putString(any(), any()) } answers { stored[firstArg()] = secondArg<String>() }
+        every { remove(any()) } answers { stored.remove(firstArg<String>()); Unit }
     }
     private val setup = SetupRepository(storage).apply { save("https://one.example", "t1", 1) }
 
@@ -45,7 +47,58 @@ class SignInTest {
         val s = setup.signIn()
         readable = false
         assertTrue(setup.isStill(s))
-        assertFalse(setup.signInReadable())
+        assertNull(setup.readSignIn())
+    }
+
+    @Test
+    fun `the same server in another spelling keeps its data, another server does not`() {
+        val owner = setup.signIn().owner
+        setup.save("HTTPS://One.example:443/", "t1", 1)
+        assertEquals("https://one.example", setup.getServerUrl())
+        assertEquals(owner, setup.signIn().owner)
+        setup.save("https://Two.example/", "t1", 1)
+        assertEquals("https://two.example", setup.getServerUrl())
+        assertFalse(owner == setup.signIn().owner)
+    }
+
+    @Test
+    fun `a new token of the same person keeps the data, also twice and after a restart, an unconfirmed one does not`() {
+        val owner = setup.signIn().owner
+        val before = setup.signIn()
+        setup.save("https://one.example", "t2", 1, samePerson = true)
+        assertEquals(owner, setup.signIn().owner)
+        assertTrue(setup.isStill(before), "what is under way goes on")
+        setup.save("https://one.example/", "t3", 1, samePerson = true)
+        assertEquals(owner, SetupRepository(storage).signIn().owner)
+        assertTrue(setup.isStill(before), "also after the second new token")
+        setup.save("https://one.example", "t4", 1)
+        assertFalse(owner == setup.signIn().owner)
+        assertFalse(setup.isStill(before))
+    }
+
+    @Test
+    fun `a refused token signs out, its sign-in stays known until the next`() {
+        val owner = setup.signIn().owner
+        setup.expire()
+        assertFalse(setup.isConfigured())
+        assertTrue(setup.isExpired())
+        assertEquals(owner, setup.readSignIn()?.owner)
+        setup.save("https://one.example", "t2", 1, samePerson = true)
+        assertTrue(setup.isConfigured())
+        assertEquals(owner, setup.signIn().owner)
+    }
+
+    @Test
+    fun `a job that waited is only done in its own sign-in`() = runBlocking {
+        val owner = setup.signIn().owner
+        suspend fun run(of: String?) = setup.forOwner(of, later = { "later" }, former = { "former" }) { "done" }
+        assertEquals("done", run(owner))
+        assertEquals("done", run(null))
+        readable = false
+        assertEquals("later", run(owner))
+        readable = true
+        setup.save("https://two.example", "t2", 1)
+        assertEquals("former", run(owner))
     }
 
     @Test

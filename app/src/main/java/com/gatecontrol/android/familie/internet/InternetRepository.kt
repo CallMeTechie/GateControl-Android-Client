@@ -62,11 +62,14 @@ class InternetRepository @Inject constructor(
     private suspend fun <T> signedIn(block: suspend (SignIn) -> FamilieResult<T>): FamilieResult<T> =
         storage.setupRepository.withSignIn(changed = { FamilieResult.Offline }, block)
 
-    override suspend fun dropFormer() {
-        if (owner != null && owner != storage.ownerKey()) {
-            owner = null
-            _snapshot.value = null
-        }
+    override suspend fun dropFormer(owner: String) {
+        if (this.owner == null || this.owner == owner) return
+        this.owner = null
+        _snapshot.value = null
+    }
+
+    override suspend fun signedOut() {
+        _snapshot.value = null
     }
 
     /** The answer of a change is the child as it is now. */

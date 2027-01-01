@@ -2,6 +2,7 @@ package com.gatecontrol.android.drive
 
 import android.content.Context
 import android.os.SystemClock
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.drive.backup.DriveBackupWork
 import com.gatecontrol.android.drive.backup.DriveFolderBackupWork
 import com.gatecontrol.android.support.CrashReports
@@ -37,7 +38,7 @@ class DriveLive @Inject constructor(
     private val api: DriveApi,
     /** Drive 1.35: a vault deleted (elsewhere) — what this phone holds of it goes at once. */
     private val vaultDelete: dagger.Lazy<com.gatecontrol.android.drive.vault.DriveVaultDelete>,
-) {
+) : KeepsSignInData {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
 
     private val _me = MutableStateFlow<DMe?>(null)
@@ -74,6 +75,16 @@ class DriveLive @Inject constructor(
             }
         }
     }
+
+    /** Another sign-in: its rights, areas and stop are asked for anew. */
+    override suspend fun changed() {
+        _me.value = null
+        meAt = 0L
+        lastSeq = 0L
+        _locked.value = false
+    }
+
+    override suspend fun dropFormer(owner: String) = Unit
 
     /** `GET me` now; its answer updates [me] and [locked]. */
     suspend fun refresh(): DResult<DMe> = refresh(mayUnlock = true)

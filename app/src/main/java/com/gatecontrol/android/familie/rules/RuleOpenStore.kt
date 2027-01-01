@@ -49,7 +49,7 @@ class RuleOpenStore @Inject constructor(
         _rules.value = _rules.value.map { if (it.id == id) it.copy(active = active) else it }
     }
 
-    override suspend fun dropFormer() = lock.withLock {
+    override suspend fun dropFormer(owner: String) = lock.withLock {
         _open.value = emptyList()
         _rules.value = emptyList()
         fetchedAt = 0L

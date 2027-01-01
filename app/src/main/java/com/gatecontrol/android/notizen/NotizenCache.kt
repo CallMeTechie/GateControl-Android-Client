@@ -3,9 +3,7 @@ package com.gatecontrol.android.notizen
 import android.content.Context
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
-import com.gatecontrol.android.data.isStill
-import com.gatecontrol.android.data.signIn
-import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.readSignIn
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -36,9 +34,9 @@ class NotizenCache @Inject constructor(
 
     /** The directory of the sign-in the work began under; null once it changed (nothing is read or stored) or cannot be read. */
     private fun ownerDir(): File? {
-        if (!setupRepository.signInReadable()) return null
-        val mine = SignIn.bound() ?: setupRepository.signIn()
-        if (!setupRepository.isStill(mine)) return null
+        val now = setupRepository.readSignIn() ?: return null
+        val mine = SignIn.bound() ?: now
+        if (mine.owner != now.owner) return null
         return mine.owner.takeIf { it.isNotEmpty() }?.let { File(root(), it) }
     }
 

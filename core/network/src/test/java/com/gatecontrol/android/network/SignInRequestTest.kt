@@ -44,8 +44,8 @@ class SignInRequestTest {
         setup.save(url, "t1", 1)
         val context = mockk<Context> { every { applicationInfo } returns mockk<ApplicationInfo>(relaxed = true) }
         val auth = AuthInterceptor(
-            { setup.getApiToken() }, { setup.getServerUrl() }, { "1.0.0" }, { "android" },
-            stillSignedIn = { setup.isStill(it) }, signInRevision = { setup.revision.value },
+            { if (setup.isExpired()) "" else setup.getApiToken() }, { setup.getServerUrl() }, { "1.0.0" }, { "android" },
+            stillSignedIn = { !setup.isExpired() && setup.isStill(it) }, signInRevision = { setup.revision.value },
         )
         provider = ApiClientProvider(auth, context, mockk<MachineFingerprint> { every { get() } returns "ab" }, MachineBindingMonitor())
     }
@@ -119,6 +119,37 @@ class SignInRequestTest {
         setup.save(url, "t2", 1)
         assertTrue(provider.getClient(url).getClientPlugins("de").isSuccessful)
         assertEquals(listOf("t1", "t2"), List(2) { server.takeRequest().getHeader("X-API-Token") })
+    }
+
+    @Test
+    fun `the same person's new token goes along with work begun before it`() = runBlocking {
+        repeat(2) { server.enqueue(MockResponse().setBody(body)) }
+        val r = setup.withSignIn(changed = { "changed" }) {
+            provider.getClient(url).getClientPlugins("de")
+            setup.save(url, "t2", 1, samePerson = true)
+            provider.getClient(url).getClientPlugins("de")
+            "sent"
+        }
+        assertEquals("sent", r)
+        assertEquals(listOf("t1", "t2"), List(2) { server.takeRequest().getHeader("X-API-Token") })
+    }
+
+    @Test
+    fun `a try with a token not stored yet carries that token, not the present one`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true,"peerId":5}"""))
+        provider.getClient(url).registerWithToken("t9", RegisterRequest("pixel", "android", "1.0.0"))
+        assertEquals("t9", server.takeRequest().getHeader("X-API-Token"))
+        assertEquals("t1", setup.getApiToken())
+    }
+
+    @Test
+    fun `a token the server refused is not sent any more, a sign-in on the same server still works`() = runBlocking {
+        every { storage.putString(any(), any()) } answers { stored[firstArg()] = secondArg<String>() }
+        every { storage.clear(any()) } answers { stored.keys.retainAll(firstArg<Set<String>>()); Unit }
+        setup.expire()
+        server.enqueue(MockResponse().setBody(body))
+        assertTrue(provider.getClient(url).getClientPlugins("de").isSuccessful)
+        assertNull(server.takeRequest().getHeader("X-API-Token"))
     }
 
     @Test

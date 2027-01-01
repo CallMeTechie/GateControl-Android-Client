@@ -1,6 +1,8 @@
 package com.gatecontrol.android.drive.work
 
 import android.net.Uri
+import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.drive.DArea
 import com.gatecontrol.android.drive.DFolder
 import com.gatecontrol.android.drive.DMe
@@ -52,7 +54,11 @@ class DriveWorkPhotos @Inject constructor(
     private val ops: DriveOps,
     private val geoLook: DriveWorkGeo,
     private val resolver: DriveNodeResolver,
+    private val setup: SetupRepository? = null,
 ) {
+    /** One sign-in for all steps (a list, then moving what is in it): after a change nothing more is moved or marked. */
+    private suspend fun <T> oneSignIn(changed: () -> T, block: suspend () -> T): T = setup?.withSignIn(changed) { block() } ?: block()
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
 
     val settings: StateFlow<WorkSettings> = store.settings
@@ -322,7 +328,9 @@ class DriveWorkPhotos @Inject constructor(
      * out of the work folder into Kamera-Uploads by month, else where they are, the mark gone) or to be reviewed (the
      * mark, with the AI's hint). The AI learns from the first two ([source]; null: nothing — the phone's own sorting).
      */
-    suspend fun assign(nodes: List<DNode>, to: Target, source: WorkExample.Source? = WorkExample.Source.ASSIGN): Assigned = assignLock.withLock {
+    suspend fun assign(nodes: List<DNode>, to: Target, source: WorkExample.Source? = WorkExample.Source.ASSIGN): Assigned = oneSignIn({ Assigned(to, 0, null, "offline") }) { assignNow(nodes, to, source) }
+
+    private suspend fun assignNow(nodes: List<DNode>, to: Target, source: WorkExample.Source?): Assigned = assignLock.withLock {
         val list = nodes.filter { !it.isDir && !it.encrypted }.distinctBy { it.id }
         if (list.isEmpty()) return@withLock Assigned(to, 0, null, "invalid")
         val s = store.settings.value
@@ -366,7 +374,9 @@ class DriveWorkPhotos @Inject constructor(
     }
 
     /** "Rückgängig": the photos back where they were, their marks as before, the examples forgotten. */
-    suspend fun undo(u: Undo): String? = assignLock.withLock {
+    suspend fun undo(u: Undo): String? = oneSignIn({ "offline" }) { undoNow(u) }
+
+    private suspend fun undoNow(u: Undo): String? = assignLock.withLock {
         undone.addAll(u.learned)
         store.forget(u.learned)
         store.forgetDecisions(u.learned.mapNotNull { it.removePrefix("n:").toLongOrNull() })
@@ -499,7 +509,9 @@ class DriveWorkPhotos @Inject constructor(
      * is an example, the AI's never. Photos whose sorting the person took back stay. Old photos [OLD_BATCH] a run (the
      * next run follows soon). The number sorted ([autoSorted] then).
      */
-    suspend fun resort(): Int {
+    suspend fun resort(): Int = oneSignIn({ 0 }) { resortNow() }
+
+    private suspend fun resortNow(): Int {
         val s = store.settings.value
         if (!s.active || !s.autoSort) return 0
         if (!resortLock.tryLock()) return 0
@@ -593,7 +605,9 @@ class DriveWorkPhotos @Inject constructor(
     }
 
     /** "Rückgängig" of [resort]: as [undo]; the photos wait for the person from then on. */
-    suspend fun undoAutoSorted(u: Undo): String? {
+    suspend fun undoAutoSorted(u: Undo): String? = oneSignIn({ "offline" }) { undoAutoSortedNow(u) }
+
+    private suspend fun undoAutoSortedNow(u: Undo): String? {
         store.hold(u.marks.keys)
         return undo(u)
     }
@@ -605,7 +619,9 @@ class DriveWorkPhotos @Inject constructor(
      * portal or on another device; not those this phone put there alone. One per photo, at most [STOCK_LABEL] new ones a
      * time, every [STOCK_EVERY_MS] (or [force]). Their places too, when they are still on the phone.
      */
-    suspend fun learnFromStock(force: Boolean = false): Int {
+    suspend fun learnFromStock(force: Boolean = false): Int = oneSignIn({ 0 }) { learnFromStockNow(force) }
+
+    private suspend fun learnFromStockNow(force: Boolean): Int {
         if (!store.settings.value.active || !live.supports(DMe.FEATURE_PHOTO_CLASSES)) return 0
         if (!force && System.currentTimeMillis() - store.stockAt() < STOCK_EVERY_MS) return 0
         if (!stockLock.tryLock()) return 0
@@ -689,7 +705,9 @@ class DriveWorkPhotos @Inject constructor(
      * "N Fotos nach Arbeit verschieben" (also "Nichts verschieben"): [chosen] are work, [left] stay private — both
      * decided (never suggested again, [DriveWorkStore.decide]), the AI learns both.
      */
-    suspend fun cleanup(chosen: List<DNode>, left: List<DNode>): Assigned {
+    suspend fun cleanup(chosen: List<DNode>, left: List<DNode>): Assigned = oneSignIn({ Assigned(Target.WORK, 0, null, "offline") }) { cleanupNow(chosen, left) }
+
+    private suspend fun cleanupNow(chosen: List<DNode>, left: List<DNode>): Assigned {
         store.decide(left, work = false)
         learnLater(left, work = false, source = WorkExample.Source.CLEANUP)
         val r = if (chosen.isEmpty()) Assigned(Target.WORK, 0, null) else assign(chosen, Target.WORK, WorkExample.Source.CLEANUP)

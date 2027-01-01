@@ -32,9 +32,10 @@ import com.gatecontrol.android.R
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.forOwner
 import com.gatecontrol.android.data.keep
 import com.gatecontrol.android.data.signIn
-import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.familie.locate.FamiliePermissions
@@ -149,7 +150,7 @@ class ChatPlaceMessagesRepository @Inject constructor(
     /** The list, the sides of the places and the log of another sign-in go, its questions too. */
     private fun dropFormer() {
         val kept = prefs.getString(KEY_OWNER, null) ?: return
-        if (!setupRepository.signInReadable() || kept == owner()) return
+        if (kept == (setupRepository.readSignIn() ?: return).owner) return
         val ids = cachedItems().map { it.id } + registered()
         clear()
         val nm = NotificationManagerCompat.from(context)
@@ -864,9 +865,7 @@ class ChatPlaceFireWorker(appContext: Context, params: WorkerParameters) : Corou
         val atMs = ChatPlaceMessages.ms(at) ?: return Result.failure()
         val deps = EntryPointAccessors.fromApplication(applicationContext, ChatPlaceEntryPoint::class.java)
         // triggered under another sign-in: that message never goes out under this one
-        val owner = inputData.getString(KEY_OWNER)
-        if (owner != null && owner != deps.placeMessages().owner()) return Result.success()
-        return deps.setupRepository().withSignIn(changed = { Result.success() }) { fire(deps, id, at, atMs) }
+        return deps.setupRepository().forOwner(inputData.getString(KEY_OWNER), later = { Result.retry() }, former = { Result.success() }) { fire(deps, id, at, atMs) }
     }
 
     private suspend fun fire(deps: ChatPlaceEntryPoint, id: Long, at: String, atMs: Long): Result {

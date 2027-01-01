@@ -139,6 +139,9 @@ class GeofenceRegistrar @Inject constructor(
         background = DeviceLocator.hasBackgroundPermission(context),
     )
 
+    /** The sign-in the places belong to (for the reports of their triggers). */
+    fun owner(): String = storage.ownerKey()
+
     private fun readStored(): Stored? =
         storage.read<Stored>(FILE, object : TypeToken<Stored>() {}.type)?.takeIf { it.owner == storage.ownerKey() }
 
@@ -172,9 +175,14 @@ class GeofenceRegistrar @Inject constructor(
     }
 
     /** The places of another sign-in are no longer watched, their names and positions leave the phone. */
-    override suspend fun dropFormer() = mutex.withLock {
+    override suspend fun dropFormer(owner: String) = mutex.withLock {
         val former = storage.read<Stored>(FILE, object : TypeToken<Stored>() {}.type) ?: return@withLock
-        if (former.owner == storage.ownerKey()) return@withLock
+        if (former.owner != owner) forgetLocked()
+    }
+
+    override suspend fun signedOut() = mutex.withLock { forgetLocked() }
+
+    private fun forgetLocked() {
         _home.value = null
         runCatching { LocationServices.getGeofencingClient(context).removeGeofences(pendingIntent(context)) }
         storage.delete(FILE)

@@ -51,6 +51,8 @@ data class GdJob(
     val fallback: Boolean = false,
     /** Item indexes the server still needs after a failed direct transfer (`missing`). */
     val missing: List<Int> = emptyList(),
+    /** Key of the sign-in it was made under ([SignIn.owner][com.gatecontrol.android.data.SignIn.owner]); null: an older version of the app. */
+    val owner: String? = null,
 )
 
 /** A local file to send directly (index = position in the send). */

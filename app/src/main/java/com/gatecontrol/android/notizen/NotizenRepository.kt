@@ -8,11 +8,12 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.gatecontrol.android.data.HoldsUnsent
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keepSuspending
 import com.gatecontrol.android.data.launchSignedIn
 import com.gatecontrol.android.data.signIn
-import com.gatecontrol.android.data.signInReadable
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.support.CrashReports
 import com.google.gson.JsonElement
@@ -58,7 +59,7 @@ class NotizenRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     val api: NotizenApi,
     private val cache: NotizenCache,
-) {
+) : HoldsUnsent {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
     private val outboxLock = Mutex()
     private val flushLock = Mutex()
@@ -100,10 +101,9 @@ class NotizenRepository @Inject constructor(
 
     private suspend fun ensureLoaded() {
         // Android cannot read the sign-in for a moment: nothing has changed
-        if (!setup.signInReadable()) return
-        if (loadedFor == setup.signIn().owner) return
+        if (loadedFor == (setup.readSignIn() ?: return).owner) return
         outboxLock.withLock {
-            val owner = setup.signIn().owner
+            val owner = (setup.readSignIn() ?: return@withLock).owner
             if (loadedFor == owner) return@withLock
             if (loadedFor != null) {
                 // another sign-in: what waited for the former one is not sent under this one
@@ -419,6 +419,8 @@ class NotizenRepository @Inject constructor(
         flushSoon()
         return Acted.QUEUED
     }
+
+    override suspend fun unsent(): Int = waiting().size
 
     /** What waits in the outbox, read from the phone first (a process an alarm just started). */
     suspend fun waiting(): List<NotizenOutbox.Op> {
