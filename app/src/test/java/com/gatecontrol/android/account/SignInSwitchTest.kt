@@ -551,7 +551,9 @@ class SignInSwitchTest {
 
     @Test
     fun `an upload under way stops with the change`() = runBlocking {
+        val asked = java.util.concurrent.atomic.AtomicBoolean()
         coEvery { driveApi.uploadCheck(any(), any(), any(), any()) } coAnswers {
+            asked.set(true)
             setup.save(two, "gc_two", 1)
             DResult.Ok(DUploadCheck(exists = false, same = false, node = null))
         }
@@ -560,8 +562,9 @@ class SignInSwitchTest {
         val t = transfers()
         val file = written()
         t.uploadWritten(file, "Probe.txt", "text/plain", 5, "rename")
-        withTimeout(10_000) { while (file.exists() || t.uploads.value.isNotEmpty()) delay(20) }
+        withTimeout(10_000) { while (!asked.get() || t.uploads.value.isNotEmpty()) delay(20) }
         coVerify(exactly = 0) { driveApi.commit(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        assertFalse(file.exists())
         assertTrue(t.uploads.value.isEmpty())
     }
 
