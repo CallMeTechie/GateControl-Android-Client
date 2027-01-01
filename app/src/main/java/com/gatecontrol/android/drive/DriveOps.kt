@@ -2,7 +2,11 @@ package com.gatecontrol.android.drive
 
 import android.os.SystemClock
 import com.gatecontrol.android.data.KeepsSignInData
+import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.asContext
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.support.CrashReports
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,7 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -22,6 +25,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * The jobs on several items at once (Drive 1.12, feature `bulk`): started here, they run on the server — also when the
@@ -41,18 +46,37 @@ class DriveOps internal constructor(
     private val scope: CoroutineScope,
     /** Milliseconds since boot (tests: the virtual time). */
     private val clock: () -> Long,
+    /** A job belongs to the sign-in it is asked for under. */
+    private val signIn: () -> CoroutineContext = { EmptyCoroutineContext },
 ) : KeepsSignInData {
-    @Inject constructor(api: DriveApi, live: DriveLive) : this(
+    @Inject constructor(api: DriveApi, live: DriveLive, setup: SetupRepository) : this(
         api,
         live,
         CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler),
         { SystemClock.elapsedRealtime() },
+        { setup.signIn().asContext() },
     )
+
+    private val gate = Any()
+    /** Counts the changes of the sign-in: what an answer brings that was asked for before one is not shown any more. */
+    private var round = 0
+
+    private fun round(): Int = synchronized(gate) { round }
+
+    /** Runs [block] unless somebody else signed in since [asked]. */
+    private fun <T> stillIn(asked: Int, block: () -> T): T = synchronized(gate) {
+        if (round != asked) throw CancellationException("signed in anew")
+        block()
+    }
+
+    /** For work of the app's own on several items ([startLocal]): under the sign-in of now, or not at all. */
+    fun signedIn(): CoroutineContext = signIn()
 
     override suspend fun dropFormer(owner: String) = Unit
 
     /** Somebody else is signed in: the names of the former one's files go, and their jobs are not asked about any more. */
-    override suspend fun changed() {
+    override suspend fun changed() = synchronized(gate) {
+        round++
         _jobs.value = emptyMap()
         _fresh.value = emptySet()
         lastEvent.clear()
@@ -125,7 +149,8 @@ class DriveOps internal constructor(
      * [prepare] it replaces (stopped meanwhile: the job is stopped right away).
      */
     suspend fun start(kind: String, ids: List<Long>, target: Long?, onConflict: String?, title: String?, targetName: String?, pending: String? = null, forGood: Boolean = false): DResult<DOp> =
-        scope.async {
+        scope.async(signIn()) {
+            val asked = round()
             val r = try {
                 api.startOp(kind, ids, target, onConflict)
             } catch (e: Throwable) {
@@ -134,16 +159,17 @@ class DriveOps internal constructor(
             }
             if (r is DResult.Ok) {
                 val answer = r.value
-                _jobs.update { m ->
+                stillIn(asked) { _jobs.update { m ->
                     // the live event may have told the end before the answer came
                     val op = merged(m[answer.id]?.op, answer) ?: m[answer.id]?.op ?: answer
                     (if (pending != null) m - pending else m) +
                         (op.id to Job(op, title ?: op.label, op.items.takeIf { n -> n > 0 } ?: ids.size, targetName ?: op.targetName ?: DriveBulk.lastPart(op.targetPath), forGood = forGood))
-                }
+                } }
                 if (pending != null && cancelled.remove(pending)) cancel(answer.id)
                 if (_jobs.value[answer.id]?.op?.running == true) follow(answer.id)
             } else {
                 drop(pending)
+                stillIn(asked) {}
             }
             r
         }.await()
@@ -177,7 +203,8 @@ class DriveOps internal constructor(
      */
     private fun follow(id: String) {
         if (!following.add(id)) return
-        scope.launch {
+        val asked = round()
+        scope.launch(signIn()) {
             try {
                 var seen: DOp? = null
                 var changedAt = clock()
@@ -194,7 +221,7 @@ class DriveOps internal constructor(
                         when (val r = api.cancelOp(id)) {
                             is DResult.Ok -> {
                                 val op = r.value
-                                update(if (op.state == "cancelled" || op.state == "done") op.copy(state = "done") else op)
+                                stillIn(asked) { update(if (op.state == "cancelled" || op.state == "done") op.copy(state = "done") else op) }
                             }
                             else -> changedAt = now
                         }
@@ -202,9 +229,9 @@ class DriveOps internal constructor(
                     }
                     if (now - (lastEvent[id] ?: Long.MIN_VALUE / 2) < POLL_MS) continue
                     when (val r = api.op(id)) {
-                        is DResult.Ok -> update(r.value)
+                        is DResult.Ok -> stillIn(asked) { update(r.value) }
                         // gone on the server (restarted without it): it ended
-                        is DResult.Failed -> if (r.http == 404) update(job.op.copy(state = "failed")) else delay(POLL_MS)
+                        is DResult.Failed -> if (r.http == 404) stillIn(asked) { update(job.op.copy(state = "failed")) } else delay(POLL_MS)
                         else -> delay(POLL_MS)
                     }
                 }
@@ -214,8 +241,8 @@ class DriveOps internal constructor(
         }
     }
 
-    /** Waits until the job [id] ends; its last state. */
-    suspend fun await(id: String): Job = _jobs.mapNotNull { it[id] }.first { !it.op.running }
+    /** Waits until the job [id] ends; its last state. Nobody waits for one that is gone with its sign-in. */
+    suspend fun await(id: String): Job = _jobs.map { it[id] }.first { it?.op?.running != true } ?: throw CancellationException("job gone")
 
     /** "Abbrechen": what is done stays done (a job still being prepared stops once the server answers). */
     suspend fun cancel(id: String) {
@@ -224,8 +251,9 @@ class DriveOps internal constructor(
             cancelled.add(id)
             return
         }
+        val asked = round()
         when (val r = api.cancelOp(id)) {
-            is DResult.Ok -> update(r.value)
+            is DResult.Ok -> stillIn(asked) { update(r.value) }
             else -> Unit
         }
     }
@@ -235,7 +263,8 @@ class DriveOps internal constructor(
      * items until the server answers.
      */
     suspend fun undo(id: String, count: Int = 0): DResult<DOp> =
-        scope.async {
+        scope.async(signIn()) {
+            val asked = round()
             val was = _jobs.value[id]
             val pending = prepare("undo", count.takeIf { it > 0 } ?: was?.count ?: 0, was?.title, was?.target)
             val r = try {
@@ -245,9 +274,9 @@ class DriveOps internal constructor(
                 throw e
             }
             if (r is DResult.Ok) {
-                _jobs.update { m ->
+                stillIn(asked) { _jobs.update { m ->
                     (m - pending) + (r.value.id to Job(merged(m[r.value.id]?.op, r.value) ?: m.getValue(r.value.id).op, was?.title, was?.count ?: r.value.total, was?.target))
-                }
+                } }
                 if (cancelled.remove(pending)) cancel(r.value.id)
                 if (_jobs.value[r.value.id]?.op?.running == true) follow(r.value.id)
             } else {
@@ -267,7 +296,8 @@ class DriveOps internal constructor(
     fun restore() {
         if (restored) return
         restored = true
-        scope.launch {
+        val asked = round()
+        scope.launch(signIn()) {
             if (live.current()?.has(DMe.FEATURE_BULK) != true) {
                 restored = false
                 return@launch
@@ -278,7 +308,7 @@ class DriveOps internal constructor(
                 return@launch
             }
             list.forEach { op ->
-                update(op)
+                stillIn(asked) { update(op) }
                 if (op.running) follow(op.id)
             }
         }
@@ -293,10 +323,10 @@ class DriveOps internal constructor(
         return id
     }
 
-    /** How far a job of the app got; false when the person stopped it ("Abbrechen"). */
+    /** How far a job of the app got; false when it must not go on: the person stopped it ("Abbrechen"), or it is gone with its sign-in. */
     fun progressLocal(id: String, done: Int): Boolean {
         _jobs.update { m -> m[id]?.let { j -> m + (id to j.copy(op = j.op.copy(done = done))) } ?: m }
-        return id !in cancelled
+        return id !in cancelled && id in _jobs.value
     }
 
     fun finishLocal(id: String, results: DOpResults) {

@@ -438,6 +438,7 @@ private fun Step(n: Int, state: StepState, title: String, line: String?, progres
 internal fun localJobText(context: Context, code: String, file: String?): String = when (code) {
     "offline" -> context.getString(R.string.drive_vault_local_job_offline)
     "stopped" -> context.getString(R.string.drive_vault_local_job_stopped)
+    "cancel_open" -> context.getString(R.string.drive_vault_local_job_cancel_open)
     "verify" -> context.getString(R.string.drive_vault_local_job_verify, file ?: "…")
     "decrypt" -> context.getString(R.string.drive_vault_local_job_decrypt)
     "changed" -> context.getString(R.string.drive_vault_local_job_changed)

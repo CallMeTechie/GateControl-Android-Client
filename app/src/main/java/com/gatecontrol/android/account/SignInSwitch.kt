@@ -2,6 +2,7 @@ package com.gatecontrol.android.account
 
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.R
 import com.gatecontrol.android.chat.ChatRepository
@@ -128,8 +129,11 @@ suspend fun SignInSwitch.store(
                 now = again().decide(ask) ?: return null
                 return@repeat
             }
-            if (now.answer == UnsentAnswer.SWITCH && !now.samePerson) letGo(now.check)
-            if (now.answer == UnsentAnswer.KEEP) kept(now.check)
+            // stored: what belongs to it is done as well, also when the page is left now
+            withContext(NonCancellable) {
+                if (now.answer == UnsentAnswer.SWITCH && !now.samePerson) letGo(now.check)
+                if (now.answer == UnsentAnswer.KEEP) kept(now.check)
+            }
             return now
         }
         now = again().decide(ask) ?: return null

@@ -892,4 +892,19 @@ class SignInSwitchTest {
         assertTrue(next.jobsOwned())
         assertNull("it has none, and is given up with a word", next.loadJob("job-alt00002")!!.owner)
     }
+
+    @Test
+    fun `the question before the change gives an older version's send its owner - whatever comes first after it`() = runBlocking {
+        ownerless("job-alt00003")
+        unreadable = true
+        val store = GateDropStore(context, setup)
+        unreadable = false
+        val before = setup.signIn().owner
+        assertEquals(1, store.unsent())
+        setup.save(two, "gc_two", 5)
+        // its turn comes before the clean-up, or the app ended there and starts anew
+        assertTrue(store.jobsOwned())
+        GateDropStore(context, setup).jobsOwned()
+        assertEquals(before, store.loadJob("job-alt00003")!!.owner)
+    }
 }

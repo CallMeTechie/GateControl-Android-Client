@@ -200,7 +200,11 @@ class GateDropStore @Inject constructor(
     private fun jobs(): List<GdJob> = jobsDir.listFiles().orEmpty().mapNotNull { loadJob(it.nameWithoutExtension) }
 
     /** Nobody knows right now who is signed in: everything here counts, so nothing is dropped without a question. */
-    override suspend fun unsent(): Int = ownerNow().let { mine -> jobs().count { mine == null || it.owner == null || it.owner == mine } }
+    override suspend fun unsent(): Int {
+        // asked before another sign-in is stored: an older version's jobs are this one's, and so never the next person's
+        jobsOwned()
+        return ownerNow().let { mine -> jobs().count { mine == null || it.owner == null || it.owner == mine } }
+    }
 
     /** Jobs, received sends and remembered ids of another sign-in go. */
     override suspend fun dropFormer(owner: String) {

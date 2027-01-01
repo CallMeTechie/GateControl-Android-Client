@@ -29,6 +29,7 @@ import com.gatecontrol.android.service.ClientPolicyManager
 import com.gatecontrol.android.network.SupportBundleUploader
 import com.gatecontrol.android.support.SupportBundleCollector
 import com.gatecontrol.android.support.SupportRequestHolder
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -319,6 +320,22 @@ class SettingsViewModel @Inject constructor(
             // signed out of Jellyfin, and the new access data are not stored yet: undone when that fails
             var leaving = false
             var signedOut = false
+            var saved = false
+            val oldUrl = setupRepository.getServerUrl()
+            // the rest of a change that is stored, once and to its end
+            suspend fun settle() {
+                withContext(NonCancellable) {
+                    val left = leaving
+                    leaving = false
+                    // only now: had storing the access data failed, this phone's only copies would be gone for nothing
+                    if (dropLocal) localFolders?.let { store -> store.load().keys.toList().forEach(store::remove) }
+                    apiClientProvider.invalidate()
+                    if (left) mediaSwitch.switched(ok = true, sameServer = MediaServerSwitch.sameServer(oldUrl, url), signedOut = signedOut)
+                    // New server / token: the old server's policy must not stick.
+                    clientPolicyManager.reset()
+                    _uiState.update { it.copy(isLoading = false, serverUrl = url, apiToken = token, connectionTestStatus = ConnectionTestStatus.Success) }
+                }
+            }
             try {
                 apiClientProvider.invalidate()
                 val client = apiClientProvider.getClient(url)
@@ -339,34 +356,26 @@ class SettingsViewModel @Inject constructor(
                     return@launch
                 }
                 // the old token still counts: this device is signed out of Jellyfin first (never blocks the change)
-                val oldUrl = setupRepository.getServerUrl()
                 leaving = MediaServerSwitch.changes(oldUrl, setupRepository.getApiToken(), url, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
                 val stored = signInSwitch.store(
                     setupRepository, decided, again = { signInSwitch.check(url, token) ?: throw SignInStopped(R.string.account_unreadable) }, ask = ::confirmed,
-                ) { samePerson -> setupRepository.save(url, token, peerId.coerceAtLeast(0), samePerson) }
+                ) { samePerson ->
+                    setupRepository.save(url, token, peerId.coerceAtLeast(0), samePerson)
+                    saved = true
+                }
                 if (stored == null) {
                     if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
                     _uiState.update { it.copy(isLoading = false) }
                     return@launch
                 }
-                val left = leaving
-                leaving = false
-                // only now: had storing the access data failed, this phone's only copies would be gone for nothing
-                if (dropLocal) localFolders?.let { store -> store.load().keys.toList().forEach(store::remove) }
-                apiClientProvider.invalidate()
-                if (left) mediaSwitch.switched(ok = true, sameServer = MediaServerSwitch.sameServer(oldUrl, url), signedOut = signedOut)
-                // New server / token: the old server's policy must not stick.
-                clientPolicyManager.reset()
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        serverUrl = url,
-                        apiToken = token,
-                        connectionTestStatus = ConnectionTestStatus.Success
-                    )
-                }
+                settle()
             } catch (e: Exception) {
+                // stored all the same (the page was left just then): the new access data count
+                if (saved) {
+                    settle()
+                    return@launch
+                }
                 Timber.e(e, "Failed to save server settings")
                 if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
                 _uiState.update {

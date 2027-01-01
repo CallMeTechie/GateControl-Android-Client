@@ -186,6 +186,7 @@ class DriveVaultLocalJobsTest {
         coEvery { e.api.vaultLocalStart(vaultId, 10, deviceId) } returns start(manifest)
         coEvery { e.api.download(21, any(), any(), any()) } returns body(cipherA.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() })
         coEvery { e.api.download(22, any(), any(), any()) } returns body(cipherB)
+        coEvery { e.api.vaultLocalCancel(vaultId, 10, deviceId) } returns DResult.Ok(DVaultLocalState(null))
         e.jobs.move(vault, folderNode, "Ausweise", DriveVaultCrypto.keyFromSeed(device.privateKey))
         runBlocking { e.jobs.drain() }
         val p = e.jobs.progress.value[10]!!
@@ -213,6 +214,7 @@ class DriveVaultLocalJobsTest {
         coEvery { e.api.download(22, any(), any(), any()) } returns body(cipherB)
         coEvery { e.api.vaultLocalChallenge(vaultId, deviceId) } returns challenge(ByteArray(32) { 2 })
         coEvery { e.api.vaultLocalCommit(vaultId, 10, deviceId, any(), any()) } returns DResult.Ok(DVaultLocalState(localState()))
+        coEvery { e.api.vaultLocal(vaultId, 10, deviceId) } returns DResult.Ok(DVaultLocalState(localState(DVaultLocal.STATE_MOVING)))
         e.jobs.dismiss(10)
         e.jobs.move(vault, folderNode, "Ausweise", DriveVaultCrypto.keyFromSeed(device.privateKey))
         runBlocking { e.jobs.drain() }
@@ -309,5 +311,155 @@ class DriveVaultLocalJobsTest {
         now = com.gatecontrol.android.data.SignIn("https://one.example", "b")
         runBlocking { e.jobs.drain() }
         assertEquals(listOf(asked), seen.toList())
+    }
+
+    /** Drive as far as a move needs it: the content is live there until the commit, hidden after it. */
+    private inner class Server {
+        @Volatile var state: String? = null
+        @Volatile var live = true
+        /** No answer any more. */
+        @Volatile var away = false
+        /** The app ends at call number [endAt], before the server did it or ([done]) after. */
+        @Volatile var endAt = Int.MAX_VALUE
+        @Volatile var done = false
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        @Volatile var reached = kotlinx.coroutines.CompletableDeferred<Unit>()
+        private val secret = ByteArray(32) { 5 }
+
+        private suspend fun <T> call(what: () -> DResult<T>): DResult<T> {
+            val n = calls.incrementAndGet()
+            if (n < endAt) return if (away) DResult.Offline else what()
+            if (n == endAt && done) what()
+            reached.complete(Unit)
+            kotlinx.coroutines.awaitCancellation()
+        }
+
+        private fun <T> no(code: String, http: Int): DResult<T> = DResult.Failed(code, http)
+
+        fun on(api: DriveApi) {
+            coEvery { api.vaultLocalStart(vaultId, 10, deviceId) } coAnswers {
+                call { if (state == DVaultLocal.STATE_LOCAL) no("local_only", 409) else if (!live) no("invalid", 400) else { state = DVaultLocal.STATE_MOVING; start(manifest) } }
+            }
+            coEvery { api.vaultLocal(vaultId, 10, deviceId) } coAnswers { call { state?.let { DResult.Ok(DVaultLocalState(localState(it))) } ?: no("not_found", 404) } }
+            coEvery { api.vaultLocalCancel(vaultId, 10, deviceId) } coAnswers {
+                call {
+                    when (state) {
+                        DVaultLocal.STATE_MOVING -> DResult.Ok(DVaultLocalState(null)).also { state = null }
+                        null -> no("not_found", 404)
+                        else -> no("conflict", 409)
+                    }
+                }
+            }
+            coEvery { api.vaultLocalCommit(vaultId, 10, deviceId, any(), any()) } coAnswers {
+                call { if (state != DVaultLocal.STATE_MOVING) no("conflict", 409) else { state = DVaultLocal.STATE_LOCAL; live = false; DResult.Ok(DVaultLocalState(localState())) } }
+            }
+            coEvery { api.vaultLocalChallenge(vaultId, deviceId) } coAnswers { call { challenge(secret) } }
+            coEvery { api.download(21, any(), any(), any()) } coAnswers { call { body(cipherA) } }
+            coEvery { api.download(22, any(), any(), any()) } coAnswers { call { body(cipherB) } }
+        }
+    }
+
+    private fun Env.move() = jobs.move(vault, folderNode, "Ausweise", DriveVaultCrypto.keyFromSeed(device.privateKey))
+
+    /** The phone's own copy, complete: both files open. */
+    private fun whole(e: Env) = runCatching { plainOf(e, 21).contentEquals(plainA) && plainOf(e, 22).contentEquals(plainB) }.getOrDefault(false)
+
+    private fun until(what: String, ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + 10_000
+        while (!ok()) {
+            check(System.currentTimeMillis() < end) { "not in time: $what" }
+            Thread.sleep(5)
+        }
+    }
+
+    /** The app ended at call [at] of a move; then a new start with the same files. Null: the move has fewer calls. */
+    private fun endedAt(dir: File, at: Int, done: Boolean): Pair<Env, Server>? {
+        val server = Server().also { it.endAt = at; it.done = done }
+        val first = env(dir).also { server.on(it.api) }
+        first.move()
+        val over = runBlocking {
+            val work = launch(kotlinx.coroutines.Dispatchers.IO) { first.jobs.drain() }
+            kotlinx.coroutines.selects.select { server.reached.onAwait { false }; work.onJoin { true } }.also { work.cancel() }
+        }
+        if (over) return null
+        server.endAt = Int.MAX_VALUE
+        // the vault is opened again: the folder's key with the device's
+        return env(dir).also { e -> server.on(e.api); e.store.unlock(vaultId, DriveVaultCrypto.keyFromSeed(device.privateKey)) } to server
+    }
+
+    @Test
+    fun `the app ends anywhere in a move - after Abbrechen or Weiter the content is on the server or here, whole`(@TempDir dir: File) {
+        var points = 0
+        for (answer in listOf("cancel", "cancel without the server", "on")) for (done in listOf(false, true)) for (at in 1..50) {
+            val where = "$answer, call $at, done there $done"
+            val d = File(dir, "$answer-$done-$at").apply { mkdirs() }
+            val (e, server) = endedAt(d, at, done) ?: break
+            points++
+            val f = e.store.get(10)
+            if (f == null) {
+                assertTrue(server.live, where)
+                continue
+            }
+            e.jobs.stalled(f, "Ausweise")
+            when (answer) {
+                "on" -> {
+                    e.move()
+                    runBlocking { e.jobs.drain() }
+                    assertTrue(whole(e) && e.store.get(10)!!.state == DriveVaultLocalFolder.State.LOCAL, where)
+                }
+                "cancel" -> {
+                    e.jobs.cancel(10)
+                    until(where) { e.jobs.progress.value[10]?.let { it.finished || it.error == "cancel_open" } != false }
+                    if (server.live) assertNull(e.store.get(10), where) else assertEquals(DriveVaultLocalFolder.State.LOCAL, e.store.get(10)?.state, where)
+                }
+                else -> {
+                    server.away = true
+                    e.jobs.cancel(10)
+                    until(where) { e.jobs.progress.value[10]?.error == "offline" }
+                    assertNotNull(e.store.get(10), where)
+                }
+            }
+            assertTrue(server.live || whole(e), where)
+        }
+        // five calls: start, two files, the proof, the commit
+        assertEquals(3 * 2 * 5, points)
+    }
+
+    @Test
+    fun `the folder is gone on the server - Abbrechen leaves what is here`(@TempDir dir: File) {
+        // call 6: the commit, done there; the placeholder was removed on another device meanwhile
+        val (e, server) = (1..50).firstNotNullOf { at -> endedAt(File(dir, "$at").apply { mkdirs() }, at, done = true)?.takeIf { !it.second.live } }
+        server.state = null
+        e.jobs.stalled(e.store.get(10)!!, "Ausweise")
+        e.jobs.cancel(10)
+        until("kept") { e.jobs.progress.value[10]?.error == "cancel_open" }
+        assertTrue(whole(e))
+    }
+
+    @Test
+    fun `somebody else signs in while the server ends the move - the folder is kept as the only copy`(@TempDir dir: File) {
+        val e = env(dir)
+        val server = Server().also { it.on(e.api) }
+        val asked = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { e.api.vaultLocalCommit(vaultId, 10, deviceId, any(), any()) } coAnswers {
+            server.state = DVaultLocal.STATE_LOCAL
+            server.live = false
+            asked.complete(Unit)
+            answer.await()
+            DResult.Ok(DVaultLocalState(localState()))
+        }
+        e.move()
+        runBlocking {
+            val work = launch(kotlinx.coroutines.Dispatchers.IO) { e.jobs.drain() }
+            asked.await()
+            val change = launch(kotlinx.coroutines.Dispatchers.IO) { e.jobs.changed() }
+            kotlinx.coroutines.delay(50)
+            answer.complete(Unit)
+            kotlinx.coroutines.withTimeout(5_000) { change.join(); work.join() }
+        }
+        assertEquals(DriveVaultLocalFolder.State.LOCAL, e.store.get(10)!!.state)
+        assertTrue(whole(e))
+        assertTrue(e.jobs.progress.value.isEmpty(), "no name of the former one on the screen")
     }
 }

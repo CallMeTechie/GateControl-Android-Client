@@ -16,12 +16,14 @@ import com.gatecontrol.android.drive.notOk
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -217,14 +219,47 @@ class DriveVaultLocalJobs internal constructor(
         scope.launch {
             job?.cancel()
             job?.join()
-            val f = store.get(nodeId)
-            if (f != null && f.state == DriveVaultLocalFolder.State.MOVING) {
-                api.vaultLocalCancel(f.vaultId, nodeId, f.deviceId)
-                store.remove(nodeId)
-            }
-            dismiss(nodeId)
+            callOff(nodeId)
         }
     }
+
+    /**
+     * The copies here go only once the server said that the move is called off: until then they may be the only ones. It may
+     * have recorded the end of the move without us hearing of it — then the move is through, and the folder stays here.
+     */
+    private suspend fun callOff(nodeId: Long) {
+        val f = store.get(nodeId)
+        if (f == null || f.state != DriveVaultLocalFolder.State.MOVING) {
+            // through meanwhile: its card says so
+            if (_progress.value[nodeId]?.finished != true) dismiss(nodeId)
+            return
+        }
+        var r = api.vaultLocalCancel(f.vaultId, nodeId, f.deviceId)
+        if (r is DResult.Failed) {
+            val s = api.vaultLocal(f.vaultId, nodeId, f.deviceId)
+            ended(s, f.deviceId)?.let { return finishMove(nodeId, it) }
+            // The server knows of no move: its time ran out, or the folder was removed there meanwhile. Only what it
+            // still has every file of may go here.
+            if (s is DResult.Failed && s.code == "not_found") {
+                val again = api.vaultLocalStart(f.vaultId, nodeId, f.deviceId)
+                if (again is DResult.Ok) {
+                    val off = api.vaultLocalCancel(f.vaultId, nodeId, f.deviceId)
+                    val there = again.value.items.mapTo(HashSet()) { it.id }
+                    if (f.items.all { it.isDir || it.id in there }) r = off
+                }
+            }
+        }
+        if (r is DResult.Ok) {
+            store.remove(nodeId)
+            dismiss(nodeId)
+        } else {
+            set(nodeId) { it.copy(error = if (r is DResult.Failed) "cancel_open" else code(r)) }
+        }
+    }
+
+    /** The folder as the server has it, if the move of [deviceId] is through there; null: not, or not known. */
+    private fun ended(s: DResult<com.gatecontrol.android.drive.DVaultLocalState>, deviceId: String): DVaultLocal? =
+        (s as? DResult.Ok)?.value?.local?.takeIf { it.state == DVaultLocal.STATE_LOCAL && it.deviceId == deviceId }
 
     override suspend fun dropFormer(owner: String) = Unit
 
@@ -239,7 +274,9 @@ class DriveVaultLocalJobs internal constructor(
             queue.clear()
             running.values.toList()
         }
-        jobs.forEach { it.cancelAndJoin() }
+        jobs.forEach { it.cancel() }
+        // the end of a move is not cut off ([endMove]); a server that does not answer does not hold up the change for it
+        withTimeoutOrNull(CHANGE_WAIT_MS) { jobs.joinAll() }
         _progress.value = emptyMap()
     }
 
@@ -306,6 +343,15 @@ class DriveVaultLocalJobs internal constructor(
         val vaultId = r.vault.id
         val nodeId = r.node.id
         val deviceId = session.deviceId()
+        // an earlier try that did not end here may have ended on the server
+        if (store.get(nodeId)?.let { it.vaultId == vaultId && it.state == DriveVaultLocalFolder.State.MOVING } == true) {
+            val s = api.vaultLocal(vaultId, nodeId, deviceId)
+            ended(s, deviceId)?.let { return finishMove(nodeId, it) }
+            if (s !is DResult.Ok && !(s is DResult.Failed && s.code == "not_found")) {
+                set(nodeId) { it.copy(error = code(s)) }
+                return
+            }
+        }
         val start = api.vaultLocalStart(vaultId, nodeId, deviceId)
         if (start !is DResult.Ok) {
             set(nodeId) { it.copy(error = code(start)) }
@@ -332,11 +378,7 @@ class DriveVaultLocalJobs internal constructor(
                     if (p !is DResult.Ok) throw Stop(code(p))
                     set(nodeId) { it.copy(step = Step.FINISH) }
                     val have = DriveVaultLocalLogic.commitManifest(folder!!.items)
-                    when (val c = api.vaultLocalCommit(vaultId, nodeId, deviceId, p.value, have)) {
-                        is DResult.Ok -> {
-                            finishMove(nodeId, manifest, c.value.local)
-                            return@leased
-                        }
+                    when (val c = endMove(vaultId, nodeId, deviceId, p.value, have) ?: return@leased) {
                         is DResult.Failed -> {
                             val changed = if (c.http == 409) DriveJson.vaultLocalChanged(c.body) else null
                             if (changed != null && ++tries < DriveVaultLocalLogic.COMMIT_TRIES) {
@@ -346,25 +388,15 @@ class DriveVaultLocalJobs internal constructor(
                             }
                             throw Stop(if (changed != null) "changed" else c.code)
                         }
-                        else -> {
-                            // the answer got lost: the server says whether it is through
-                            val s = api.vaultLocal(vaultId, nodeId, deviceId)
-                            if (s is DResult.Ok && s.value.local?.state == DVaultLocal.STATE_LOCAL) {
-                                finishMove(nodeId, manifest, s.value.local)
-                                return@leased
-                            }
-                            throw Stop(code(c))
-                        }
+                        else -> throw Stop(code(c))
                     }
                 }
             }
         } catch (e: Stop) {
             when (e.code) {
                 // nothing changes on the server until the commit: a broken file ends the move (nothing deleted)
-                "decrypt", "verify", "changed", "proof", "no_space" -> {
-                    api.vaultLocalCancel(vaultId, nodeId, deviceId)
-                    store.remove(nodeId)
-                }
+                "decrypt", "verify", "changed", "proof", "no_space" ->
+                    if (api.vaultLocalCancel(vaultId, nodeId, deviceId) is DResult.Ok) store.remove(nodeId)
                 // no connection, the server busy: what is here stays, "Weiter" goes on
                 else -> Unit
             }
@@ -476,13 +508,29 @@ class DriveVaultLocalJobs internal constructor(
         }
     }
 
-    private suspend fun finishMove(nodeId: Long, manifest: List<DVaultLocalItem>, local: DVaultLocal?) {
+    /**
+     * The last step: the content leaves the server, and the folder here is the only one from then on. Both belong together,
+     * whatever stops the job meanwhile. Null: through, else the server's answer.
+     */
+    private suspend fun endMove(vaultId: String, nodeId: Long, deviceId: String, proof: String, have: List<DVaultLocalItem>): DResult<*>? = withContext(NonCancellable) {
+        val c = api.vaultLocalCommit(vaultId, nodeId, deviceId, proof, have)
+        val through = when {
+            c is DResult.Ok -> c.value.local
+            c is DResult.Failed && c.http == 409 && DriveJson.vaultLocalChanged(c.body) != null -> return@withContext c
+            // the answer got lost: the server says whether it is through
+            else -> ended(api.vaultLocal(vaultId, nodeId, deviceId), deviceId) ?: return@withContext c
+        }
+        finishMove(nodeId, through)
+        null
+    }
+
+    private suspend fun finishMove(nodeId: Long, local: DVaultLocal?) {
         val at = now()
         val purge = local?.purgeAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: (at + GRACE_MS)
         val f = store.update(nodeId) { it.copy(state = DriveVaultLocalFolder.State.LOCAL, since = at, changedAt = at, purgeAt = purge) }
         f?.let(store::tidy)
         // the "zusätzlich offline" copies of the folder: the copy here counts now
-        runCatching { offline.drop(manifest.filter { !it.isDir }.map { it.id }) }
+        runCatching { offline.drop(f?.items.orEmpty().filter { !it.isDir }.map { it.id }) }
         set(nodeId) { it.copy(finished = true, step = Step.FINISH, checked = it.total, done = it.total) }
     }
 
@@ -539,8 +587,8 @@ class DriveVaultLocalJobs internal constructor(
                 val c = api.vaultLocalReturnCommit(vaultId, nodeId, deviceId, p.value, files.size)
                 if (c !is DResult.Ok) {
                     val s = api.vaultLocal(vaultId, nodeId, deviceId)
-                    // a lost answer: a plain folder again (not_found) means through
-                    if (!(c is DResult.Offline && s is DResult.Failed && s.code == "not_found")) throw Stop(if (c is DResult.Failed && DriveJson.conflictReason(c.body) == "count") "count" else code(c))
+                    // a lost answer: a plain folder again (not_found, and the folder is there) means through
+                    if (!(c is DResult.Offline && s is DResult.Failed && s.code == "not_found" && api.folder(nodeId) is DResult.Ok)) throw Stop(if (c is DResult.Failed && DriveJson.conflictReason(c.body) == "count") "count" else code(c))
                 }
             }
         } catch (e: Stop) {
@@ -618,5 +666,6 @@ class DriveVaultLocalJobs internal constructor(
     companion object {
         /** The server keeps the hidden content 24 hours ("Rückgängig"). */
         const val GRACE_MS = 24 * 60 * 60_000L
+        private const val CHANGE_WAIT_MS = 10_000L
     }
 }

@@ -37,7 +37,7 @@ class DriveOpsTest {
 
     private fun file(seq: Int, state: String) = DOpFile(seq = seq, nodeId = seq.toLong(), name = "f$seq", size = 10, isDir = false, state = state)
 
-    private fun TestScope.ops(scope: CoroutineScope = backgroundScope) = DriveOps(api, live, scope) { testScheduler.currentTime }
+    private fun TestScope.ops(scope: CoroutineScope = backgroundScope) = DriveOps(api, live, scope, { testScheduler.currentTime })
 
     @Test
     fun `the last live event ends the job`() = runTest {
@@ -261,5 +261,38 @@ class DriveOpsTest {
         assertTrue(ops.jobs.value.isEmpty())
         assertTrue(ops.fresh.value.isEmpty())
         coVerify(exactly = 0) { api.op(any()) }
+    }
+
+    @Test
+    fun `somebody else signs in while Drive takes the job - it is neither shown nor asked about`() = runTest {
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { api.startOp(any(), any(), any(), any()) } coAnswers { answer.await(); DResult.Ok(op("running", 2)) }
+        val ops = ops()
+        val pending = ops.prepare("move", 2, "Arztbrief.pdf", "FEC")
+        var said = false
+        val caller = backgroundScope.launch { ops.start("move", listOf(1, 2), 7L, null, "Arztbrief.pdf", "FEC", pending); said = true }
+        runCurrent()
+        ops.changed()
+        answer.complete(Unit)
+        advanceTimeBy(DriveOps.POLL_MS * 5)
+        runCurrent()
+        assertTrue(ops.jobs.value.isEmpty())
+        assertTrue(caller.isCompleted && !said, "nothing is said about it to the next person")
+        coVerify(exactly = 0) { api.op(any()) }
+    }
+
+    @Test
+    fun `a job of the app's own does not go on after the change, stopped before or not`() = runTest {
+        val ops = ops()
+        val a = ops.startLocal("trash", 3, "a", null)
+        val b = ops.startLocal("trash", 3, "b", null)
+        assertTrue(ops.progressLocal(a, 1))
+        ops.cancel(b)
+        assertTrue(!ops.progressLocal(b, 1))
+        ops.changed()
+        assertTrue(!ops.progressLocal(a, 2))
+        assertTrue(!ops.progressLocal(b, 2))
+        ops.finishLocal(a, DOpResults(1, 0, emptyList()))
+        assertTrue(ops.jobs.value.isEmpty())
     }
 }

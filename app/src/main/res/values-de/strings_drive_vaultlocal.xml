@@ -123,6 +123,7 @@
         <item quantity="one">%1$d Datei · %2$s</item>
         <item quantity="other">%1$d Dateien · %2$s</item>
     </plurals>
+    <string name="drive_vault_local_job_cancel_open">Der Server hat das Abbrechen nicht bestätigt. Der Ordner bleibt deshalb auf diesem Handy. Versuche es später noch einmal.</string>
     <string name="drive_vault_local_job_stopped">Unterbrochen. „Weiter“ macht dort weiter, wo es aufgehört hat.</string>
     <string name="drive_vault_local_export">Sicherung exportieren</string>
     <string name="drive_vault_local_export_desc">Datei „%1$s“, öffnet nur mit dem Wiederherstellungsschlüssel</string>

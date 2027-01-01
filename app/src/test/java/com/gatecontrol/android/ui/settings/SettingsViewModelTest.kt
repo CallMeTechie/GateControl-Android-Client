@@ -482,4 +482,10 @@ class SettingsViewModelTest {
     fun `the new server is stored - then the folders only here go`(@org.junit.jupiter.api.io.TempDir dir: java.io.File) = runTest {
         assertEquals(listOf("leaving", "switched:true:false:true") to 0, switchServer(dir) {})
     }
+
+    @Test
+    fun `the page is left right after storing - the new server counts, nothing is put back`(@org.junit.jupiter.api.io.TempDir dir: java.io.File) = runTest {
+        val said = switchServer(dir) { models.last().let { vm -> vm.javaClass.superclass.declaredMethods.first { it.name.startsWith("clear") && it.parameterCount == 0 }.apply { isAccessible = true }.invoke(vm) } }
+        assertEquals(listOf("leaving", "switched:true:false:true") to 0, said)
+    }
 }

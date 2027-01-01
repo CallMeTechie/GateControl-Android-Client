@@ -393,7 +393,7 @@ internal class DriveBulkActions(
         closeTarget()
         clear()
         val id = ops.startLocal("move", t.nodes.size, t.nodes.firstOrNull()?.let(nameOf), label)
-        scope.launch {
+        scope.launch(ops.signedIn()) {
             var done = 0
             var skipped = 0
             val failed = ArrayList<DOpBlocked>()
@@ -472,7 +472,7 @@ internal class DriveBulkActions(
         }
         clear()
         val id = ops.startLocal("trash", nodes.size, nameOf(nodes.first()), null, forGood = purge)
-        scope.launch {
+        scope.launch(ops.signedIn()) {
             var done = 0
             val failed = ArrayList<DOpBlocked>()
             for ((i, n) in nodes.withIndex()) {
