@@ -12,6 +12,7 @@ import androidx.core.content.edit
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.holds
 import com.gatecontrol.android.data.keep
 import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
@@ -117,7 +118,7 @@ class DriveBackup @Inject constructor(
     }
 
     private fun readConfig(): DriveBackupConfig {
-        if (prefs.getString(KEY_OWNER, null) != owner()) return DriveBackupConfig()
+        if (!setup.holds(prefs.getString(KEY_OWNER, null))) return DriveBackupConfig()
         return DriveBackupConfig(
             enabled = prefs.getBoolean(KEY_ENABLED, false),
             wifiOnly = prefs.getBoolean(KEY_WIFI, true),
@@ -127,13 +128,13 @@ class DriveBackup @Inject constructor(
         )
     }
 
-    private fun readStats() = if (prefs.getString(KEY_OWNER, null) != owner()) Stats() else Stats(
+    private fun readStats() = if (!setup.holds(prefs.getString(KEY_OWNER, null))) Stats() else Stats(
         saved = prefs.getInt(KEY_SAVED, 0),
         lastRunAt = prefs.getLong(KEY_LAST, 0L),
         error = prefs.getString(KEY_ERROR, null),
     )
 
-    private fun mineNow() = prefs.getString(KEY_OWNER, null) == owner()
+    private fun mineNow() = setup.holds(prefs.getString(KEY_OWNER, null))
 
     private fun readSkipped(): List<DriveBackupLogic.Skipped> =
         if (!mineNow()) emptyList() else DriveBackupLogic.skippedOf(prefs.getString(KEY_SKIPPED, null))
@@ -157,7 +158,7 @@ class DriveBackup @Inject constructor(
 
     /** Where the backup stands; null: never started for this login. */
     fun mark(): DriveBackupMark? {
-        if (prefs.getString(KEY_OWNER, null) != owner() || !prefs.contains(KEY_MARK_ADDED)) return null
+        if (!setup.holds(prefs.getString(KEY_OWNER, null)) || !prefs.contains(KEY_MARK_ADDED)) return null
         return DriveBackupMark(prefs.getLong(KEY_MARK_ADDED, 0L), prefs.getLong(KEY_MARK_ID, 0L))
     }
 
@@ -165,7 +166,7 @@ class DriveBackup @Inject constructor(
     fun update(f: (DriveBackupConfig) -> DriveBackupConfig) {
         val next = f(_config.value)
         prefs.edit {
-            if (prefs.getString(KEY_OWNER, null) != owner()) {
+            if (!setup.holds(prefs.getString(KEY_OWNER, null))) {
                 clear()
                 putString(KEY_OWNER, owner())
             }
@@ -185,7 +186,7 @@ class DriveBackup @Inject constructor(
     fun enable(mark: DriveBackupMark) {
         // The mark first: switching on schedules a pass at once, which must not start from "all photos".
         prefs.edit {
-            if (prefs.getString(KEY_OWNER, null) != owner()) {
+            if (!setup.holds(prefs.getString(KEY_OWNER, null))) {
                 clear()
                 putString(KEY_OWNER, owner())
             }
@@ -293,7 +294,7 @@ class DriveBackup @Inject constructor(
      * is asked (the settings are opened), then never again. The photos backed up then stay where they are.
      */
     fun takeTargetNotice(): Boolean {
-        if (prefs.getString(KEY_OWNER, null) != owner()) return false
+        if (!setup.holds(prefs.getString(KEY_OWNER, null))) return false
         val show = DriveBackupLogic.targetNotice(prefs.getLong(KEY_FOLDER, 0L))
         if (show) prefs.edit { remove(KEY_FOLDER); remove(KEY_LABEL) }
         return show

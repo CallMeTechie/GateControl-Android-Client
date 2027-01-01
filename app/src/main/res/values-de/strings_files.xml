@@ -78,6 +78,8 @@
     <string name="files_err_no_place">In diesem Ordner dürfen auch andere schreiben, und ein eigener Papierkorb ist dort nicht möglich. Weil jemand eingreifen könnte, macht GateControl das hier nicht.</string>
     <string name="files_err_no_rights">Auf diesem Laufwerk lassen sich keine Rechte ändern.</string>
     <string name="files_err_no_sftp">Dieses Gerät bietet keine Dateiübertragung an.</string>
+    <string name="files_err_exec_refused">Das Gerät lässt keine weitere Verbindung zu. Schließe andere Terminals zu diesem Gerät und versuche es noch einmal.</string>
+    <string name="files_err_exec_failed">Das Gerät konnte das Programm für die Dateien nicht starten, zum Beispiel weil dort gerade zu viel läuft. Versuche es gleich noch einmal.</string>
     <string name="files_err_no_space">Auf dem Gerät ist nicht genug Platz.</string>
     <string name="files_err_no_sudo">Dieses Konto darf auf dem Gerät nicht als Administrator arbeiten.</string>
     <string name="files_err_no_text">Das ist keine Textdatei.</string>
@@ -171,6 +173,7 @@
     <string name="files_paste_kept">„%1$s“ liegt jetzt am neuen Ort. Das Original ist noch da, weil es dort keinen Papierkorb gibt.</string>
     <string name="files_paste_name_copy">„%1$s“ kopieren nach</string>
     <string name="files_paste_name_move">„%1$s“ verschieben nach</string>
+    <string name="files_paste_whose">Was du hier einfügst, gehört danach in der Regel „%1$s“.</string>
     <string name="files_path_offline">Das Terminal ist gerade nicht verbunden.</string>
     <string name="files_pick_name">%1$s auswählen</string>
     <string name="files_picture_anyway">Trotzdem anzeigen</string>
@@ -265,6 +268,7 @@
     <string name="files_taken_text">Beim Ersetzen kommt die alte Datei in den Papierkorb.</string>
     <string name="files_taken_title">„%1$s“ gibt es schon</string>
     <string name="files_text_as_root">„Als Administrator“ bleibt der Besitzer erhalten.</string>
+    <string name="files_text_keeps_group">Beim Speichern ginge die Gruppe dieser Datei verloren. Das Konto, dem sie gehört, darf sie nicht setzen.</string>
     <string name="files_text_back">Zurück zur Liste</string>
     <string name="files_text_copy">Meine als Kopie speichern</string>
     <string name="files_text_dirty">geändert, nicht gespeichert</string>
@@ -396,6 +400,10 @@
         <item quantity="one">%1$s Eintrag verschieben nach</item>
         <item quantity="other">%1$s Einträge verschieben nach</item>
     </plurals>
+    <plurals name="files_paste_given">
+        <item quantity="one">Eine Kopie gehört jetzt dem Konto, dem auch der Ordner gehört.</item>
+        <item quantity="other">%1$s Kopien gehören jetzt dem Konto, dem auch der Ordner gehört.</item>
+    </plurals>
     <plurals name="files_paste_tight">
         <item quantity="one">Eine Datei oder ein Ordner gehört jemand anderem als der Ordner darüber. Diese Kopie darf nur ihr Besitzer öffnen.</item>
         <item quantity="other">Bei %1$s Dateien und Ordnern gehört der Eintrag jemand anderem als der Ordner darüber. Diese Kopien darf nur ihr Besitzer öffnen.</item>
@@ -435,6 +443,10 @@
     <plurals name="files_share_banner">
         <item quantity="one">%1$s Datei. Öffne den Ordner, in den sie soll.</item>
         <item quantity="other">%1$s Dateien. Öffne den Ordner, in den sie sollen.</item>
+    </plurals>
+    <plurals name="files_group_gone">
+        <item quantity="one">Eine Datei gehört jetzt zu einer anderen Gruppe als vorher. Das Konto darf die alte Gruppe nicht setzen.</item>
+        <item quantity="other">%1$s Dateien gehören jetzt zu einer anderen Gruppe als vorher. Das Konto darf die alte Gruppe nicht setzen.</item>
     </plurals>
     <plurals name="files_special_gone">
         <item quantity="one">Eine Datei oder ein Ordner hatte besondere Rechte (setuid oder setgid). Sie wurden zur Sicherheit nicht übernommen.</item>

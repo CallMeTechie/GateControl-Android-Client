@@ -115,4 +115,13 @@ class ChatScanTest {
         val pending = ChatToolsLogic.withScan(m, ChatToolsLogic.driveRefusal(ChatResult.Failed("scan_pending", 423), m.media)!!)!!
         assertEquals(MediaScan(MediaScan.PENDING, blocked = true), pending.media!!.scan)
     }
+
+    @Test
+    fun `while nobody is signed in a message waits without using up its tries`() {
+        for (r in listOf(ChatResult.NotConfigured, ChatResult.Failed("unauthorized", 401))) {
+            val step = ChatOutboxLogic.step(r, ChatOutboxLogic.MAX_ATTEMPTS + 5, false, 0)
+            assertTrue(step is OutboxStep.Retry && !step.counts)
+        }
+        assertTrue((ChatOutboxLogic.step(ChatResult.Offline, 1, false, 0) as OutboxStep.Retry).counts)
+    }
 }

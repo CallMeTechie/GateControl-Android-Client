@@ -575,6 +575,7 @@ internal fun UploadsSheet(
                         when (u.code) {
                             "device_locked" -> stringResource(R.string.drive_upload_paused_locked)
                             "wifi_wait" -> stringResource(R.string.drive_upload_wifi_wait)
+                            "network_wait" -> stringResource(R.string.drive_upload_network_wait)
                             else -> stringResource(R.string.drive_upload_waiting)
                         }
                     DriveTransfers.State.RUNNING -> if (u.total > 0) "${DriveLogic.size(u.sent)} / ${DriveLogic.size(u.total)}" else DriveLogic.size(u.sent)

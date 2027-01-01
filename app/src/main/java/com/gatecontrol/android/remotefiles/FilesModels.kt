@@ -64,6 +64,8 @@ data class Listing(
     val free: Long?,
     val owner: String?,
     val ask: Boolean,
+    /** As administrator: what is pasted here usually belongs to this account; null: nothing to say. */
+    val becomes: String? = null,
 )
 
 data class Started(val dir: String, val home: String, val write: Boolean, val account: String?, val sudo: Boolean)
@@ -102,6 +104,9 @@ data class PasteStep(
     val tight: Int,
     val root: Int,
     val special: Int,
+    val group: Int,
+    /** Copies that belong to the account of the folder now. */
+    val given: Int,
     val error: String?,
 )
 
@@ -126,7 +131,7 @@ data class ZipReady(val key: String, val name: String, val size: Long?, val left
 data class ZipAsk(val name: String, val to: String, val id: String)
 
 data class Begun(val upload: String, val part: Int, val name: String?)
-data class Finished(val id: String?, val stamp: String?, val rights: String?, val tight: Boolean, val root: Int, val special: Int)
+data class Finished(val id: String?, val stamp: String?, val rights: String?, val tight: Boolean, val root: Int, val special: Int, val group: Int = 0)
 
 /**
  * The answers of the file area. What comes from the server is checked: ids are base64url, numbers are numbers, texts have
@@ -188,6 +193,7 @@ object FilesJson {
         return Listing(
             dir, crumbs.ifEmpty { listOf(Crumb(dir, "/")) }, entries.objects().mapNotNull(::entry).distinctBy { it.id }.toList(), b.bool("more") == true,
             b.long("free"), b.str("owner")?.take(100), b.bool("ask") == true,
+            b.str("as")?.take(100)?.takeIf { b.str("way") == "account" && it.isNotBlank() },
         )
     }
 
@@ -210,7 +216,7 @@ object FilesJson {
     fun paste(b: JsonObject): PasteStep? = PasteStep(
         state = b.str("state") ?: return null, at = b.int("at"), of = b.int("of"), files = b.int("files"), bytes = b.long("bytes") ?: 0, all = b.long("all") ?: 0,
         asks = b.obj("asks")?.str("id"), done = b.ids("done"), failed = b.failed(), skipped = b.ids("skipped"), kept = b.ids("kept"),
-        tight = b.int("tight"), root = b.int("root"), special = b.int("special"), error = b.str("error"),
+        tight = b.int("tight"), root = b.int("root"), special = b.int("special"), group = b.int("group"), given = b.int("given"), error = b.str("error"),
     )
 
     fun find(b: JsonObject): FindStep {
@@ -231,7 +237,7 @@ object FilesJson {
         return Begun(key, (b.long("part") ?: MAX_PART).coerceIn(1, MAX_PART).toInt(), b.name("name"))
     }
 
-    fun finished(b: JsonObject): Finished = Finished(b.id("id"), b.str("stamp"), b.str("rights"), b.bool("tight") == true, b.int("root"), b.int("special"))
+    fun finished(b: JsonObject): Finished = Finished(b.id("id"), b.str("stamp"), b.str("rights"), b.bool("tight") == true, b.int("root"), b.int("special"), b.int("group"))
 
     fun zipAsk(b: JsonObject): ZipAsk? = b.obj("ask")?.let { a -> ZipAsk(a.name("name") ?: "", a.name("to") ?: "", a.str("id") ?: return null) }
 

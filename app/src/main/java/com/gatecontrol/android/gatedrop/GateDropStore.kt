@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import com.gatecontrol.android.data.HoldsUnsent
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.dataOwner
 import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
@@ -35,6 +36,8 @@ class GateDropStore @Inject constructor(
 ) : KeepsSignInData, HoldsUnsent {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val lock = Any()
+    /** Whose [received] and [handled] are in memory; null: not loaded, nobody knew whose the stored ones are. */
+    private var loadedFor: String? = setupRepository.dataOwner()
     private val _received = MutableStateFlow(read())
     val received: StateFlow<List<GdReceived>> = _received.asStateFlow()
 
@@ -64,6 +67,7 @@ class GateDropStore @Inject constructor(
     /** Another login: start empty. */
     fun reload() {
         synchronized(lock) {
+            loadedFor = setupRepository.dataOwner()
             _received.value = read()
             handled = readHandled()
         }
@@ -79,13 +83,26 @@ class GateDropStore @Inject constructor(
         return GateDropStoreJson.handledList(prefs.getString(KEY_HANDLED, null))
     }
 
+    /** Before writing, inside [lock]: what is stored is in memory. False: it cannot be loaded now, so it is not written over. */
+    private fun loaded(): Boolean {
+        val now = setupRepository.dataOwner() ?: return false
+        if (loadedFor == null) {
+            loadedFor = now
+            val early = _received.value
+            _received.value = (early + read().filter { s -> early.none { it.key == s.key } }).take(MAX_RECEIVED)
+            handled = handled.fold(readHandled()) { all, id -> if (id in all) all else GateDropLogic.remember(all, id) }
+        }
+        return true
+    }
+
     /** The send was processed already (notified, saved or waiting for "Speichern"). */
     fun isHandled(sendId: String): Boolean = sendId in handled
 
     fun markHandled(sendId: String) = synchronized(lock) {
+        val known = loaded()
         if (sendId in handled) return@synchronized
         val next = GateDropLogic.remember(handled, sendId)
-        prefs.edit {
+        if (known) prefs.edit {
             putString(KEY_HANDLED_OWNER, owner())
             putString(KEY_HANDLED, GateDropStoreJson.handledJson(next))
         }
@@ -98,6 +115,7 @@ class GateDropStore @Inject constructor(
 
     /** Adds or replaces [entry] (newest first, at most [MAX_RECEIVED]). */
     fun upsert(entry: GdReceived) = synchronized(lock) {
+        loaded()
         val next = (listOf(entry) + _received.value.filter { it.key != entry.key }).take(MAX_RECEIVED)
         write(next)
     }
@@ -111,7 +129,7 @@ class GateDropStore @Inject constructor(
     }
 
     private fun write(list: List<GdReceived>) {
-        prefs.edit {
+        if (loadedFor != null) prefs.edit {
             putString(KEY_OWNER, owner())
             putString(KEY_RECEIVED, GateDropStoreJson.receivedJson(list))
         }
@@ -126,7 +144,7 @@ class GateDropStore @Inject constructor(
     fun jobFilesDir(jobId: String): File = File(context.cacheDir, "$OUT_DIR/$jobId").apply { mkdirs() }
 
     fun saveJob(job: GdJob) {
-        File(jobsDir, "${job.id}.json").writeText(GateDropStoreJson.jobJson(if (job.owner == null) job.copy(owner = owner()) else job).toString())
+        File(jobsDir, "${job.id}.json").writeText(GateDropStoreJson.jobJson(if (job.owner == null) job.copy(owner = setupRepository.dataOwner()) else job).toString())
     }
 
     /** The server refused the token and nobody signed in again yet. */

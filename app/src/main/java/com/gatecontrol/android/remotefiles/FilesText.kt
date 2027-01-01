@@ -34,10 +34,12 @@ object FilesText {
         "mounted" -> R.string.files_err_mounted
         "moved" -> R.string.files_err_moved
         "idle" -> R.string.files_err_idle
-        "no_trash" -> R.string.files_err_no_trash
+        "no_trash", "no_own_trash" -> R.string.files_err_no_trash
         "no_space" -> R.string.files_err_no_space
         "busy" -> R.string.files_err_busy
         "no_sftp" -> R.string.files_err_no_sftp
+        "exec_refused" -> R.string.files_err_exec_refused
+        "exec_failed" -> R.string.files_err_exec_failed
         "ended" -> R.string.files_err_ended
         "timeout" -> R.string.files_err_timeout
         "closed", "protocol", "short" -> R.string.files_err_closed

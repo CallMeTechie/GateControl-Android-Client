@@ -78,6 +78,8 @@
     <string name="files_err_no_place">Others may write in this folder too, and a bin of your own is not possible there. Because somebody could interfere, GateControl does not do this here.</string>
     <string name="files_err_no_rights">Rights cannot be changed on this drive.</string>
     <string name="files_err_no_sftp">This device does not offer file transfer.</string>
+    <string name="files_err_exec_refused">The device allows no further connection. Close other terminals to this device and try again.</string>
+    <string name="files_err_exec_failed">The device could not start the program for the files, for example because too much is running there. Try again in a moment.</string>
     <string name="files_err_no_space">There is not enough space on the device.</string>
     <string name="files_err_no_sudo">This account may not work as administrator on the device.</string>
     <string name="files_err_no_text">This is not a text file.</string>
@@ -171,6 +173,7 @@
     <string name="files_paste_kept">“%1$s” is in its new place. The original is still there because there is no bin for it.</string>
     <string name="files_paste_name_copy">Copy “%1$s” to</string>
     <string name="files_paste_name_move">Move “%1$s” to</string>
+    <string name="files_paste_whose">What you paste here will usually belong to “%1$s”.</string>
     <string name="files_path_offline">The terminal is not connected just now.</string>
     <string name="files_pick_name">Select %1$s</string>
     <string name="files_picture_anyway">Show anyway</string>
@@ -265,6 +268,7 @@
     <string name="files_taken_text">When you replace it, the old file goes to the bin.</string>
     <string name="files_taken_title">“%1$s” already exists</string>
     <string name="files_text_as_root">As administrator the owner is kept.</string>
+    <string name="files_text_keeps_group">Saving would lose the group of this file. The account it belongs to may not set it.</string>
     <string name="files_text_back">Back to the list</string>
     <string name="files_text_copy">Save mine as a copy</string>
     <string name="files_text_dirty">changed, not saved</string>
@@ -396,6 +400,10 @@
         <item quantity="one">Move %1$s entry to</item>
         <item quantity="other">Move %1$s entries to</item>
     </plurals>
+    <plurals name="files_paste_given">
+        <item quantity="one">One copy now belongs to the account the folder belongs to.</item>
+        <item quantity="other">%1$s copies now belong to the account the folder belongs to.</item>
+    </plurals>
     <plurals name="files_paste_tight">
         <item quantity="one">One file or folder belongs to somebody else than the folder above it. Only its owner may open that copy.</item>
         <item quantity="other">%1$s files and folders belong to somebody else than the folder above them. Only their owner may open those copies.</item>
@@ -435,6 +443,10 @@
     <plurals name="files_share_banner">
         <item quantity="one">%1$s file. Open the folder it should go to.</item>
         <item quantity="other">%1$s files. Open the folder they should go to.</item>
+    </plurals>
+    <plurals name="files_group_gone">
+        <item quantity="one">One file now belongs to another group than before. The account may not set the old one.</item>
+        <item quantity="other">%1$s files now belong to another group than before. The account may not set the old one.</item>
     </plurals>
     <plurals name="files_special_gone">
         <item quantity="one">One file or folder had special permissions (setuid or setgid). For safety they were not kept.</item>

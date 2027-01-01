@@ -355,6 +355,7 @@ private fun ColumnScope.Folder(a: FilesAsk.Folder, onAnswer: (Any?) -> Unit) {
         }
         if (b.loading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 3.dp)
     }
+    b.becomes?.takeIf { b.fault == null }?.let { Line(stringResource(R.string.files_paste_whose, it)) }
     Buttons {
         Cancel(onAnswer)
         Act(words(a.label), "ask_ok", strong = true, enabled = b.dir != null && !b.loading && b.fault == null) { onAnswer(b.dir) }

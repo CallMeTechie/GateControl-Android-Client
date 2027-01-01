@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.holds
 import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.drive.DMe
@@ -60,7 +61,7 @@ class DrivePhotoLabels @Inject constructor(
 
     /** The prefs of this login (another login starts afresh). */
     private fun mine() {
-        if (prefs.getString(KEY_OWNER, null) == owner()) return
+        if (setup.holds(prefs.getString(KEY_OWNER, null))) return
         prefs.edit {
             clear()
             putString(KEY_OWNER, owner())

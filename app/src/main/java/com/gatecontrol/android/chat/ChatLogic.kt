@@ -204,7 +204,7 @@ sealed interface OutboxStep {
     data object Done : OutboxStep
 
     /** Try again at [atMs] (network, server busy). */
-    data class Retry(val atMs: Long) : OutboxStep
+    data class Retry(val atMs: Long, /** False: nobody was signed in, that was no try of this message. */ val counts: Boolean = true) : OutboxStep
 
     /** The upload went stale (unsent uploads are removed after 24 h): upload again, then send. */
     data object Reupload : OutboxStep
@@ -230,7 +230,8 @@ object ChatOutboxLogic {
     /** What to do after the server's answer [result] to attempt number [attempts] (1-based). */
     fun step(result: ChatResult<*>, attempts: Int, hadUpload: Boolean, nowMs: Long): OutboxStep = when (result) {
         is ChatResult.Ok -> OutboxStep.Done
-        ChatResult.Offline, ChatResult.NotConfigured ->
+        ChatResult.NotConfigured -> OutboxStep.Retry(nowMs + MAX_DELAY_MS, counts = false)
+        ChatResult.Offline ->
             if (attempts >= MAX_ATTEMPTS) OutboxStep.GiveUp("offline") else OutboxStep.Retry(nowMs + backoffMs(attempts))
         is ChatResult.Failed -> when {
             // A bridged chat (Messenger 1.14): the bridge is away, signed out, locked or takes text only. There is no
@@ -242,7 +243,7 @@ object ChatOutboxLogic {
                 if (attempts >= MAX_ATTEMPTS) OutboxStep.GiveUp(result.code)
                 else OutboxStep.Retry(nowMs + ((result.retryAfterS ?: 0) * 1000L).coerceIn(SCAN_WAIT_MS, MAX_DELAY_MS))
             // signed out by the server: it waits for the next sign-in of the same person
-            result.http == 401 -> OutboxStep.Retry(nowMs + MAX_DELAY_MS)
+            result.http == 401 -> OutboxStep.Retry(nowMs + MAX_DELAY_MS, counts = false)
             result.code == "media_invalid" && hadUpload && attempts < 3 -> OutboxStep.Reupload
             result.http == 429 || result.http == 408 || result.http >= 500 || result.http == 0 && result.code != ChatApi.CODE_INVALID ->
                 if (attempts >= MAX_ATTEMPTS) OutboxStep.GiveUp(result.code) else OutboxStep.Retry(nowMs + backoffMs(attempts))

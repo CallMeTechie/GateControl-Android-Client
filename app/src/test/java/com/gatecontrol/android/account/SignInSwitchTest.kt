@@ -339,11 +339,13 @@ class SignInSwitchTest {
         t.uploadWritten(file, "Probe.txt", "text/plain", 5, "rename")
         withTimeout(5_000) { while (t.unsent() == 0 || t.uploads.value.single().state != DriveTransfers.State.QUEUED) delay(20) }
         delay(100)
-        assertTrue(file.exists())
+        fun kept() = File(context.noBackupFilesDir, "drive-written").listFiles().orEmpty().count { it.extension == "bin" }
+        assertEquals(1, kept())
 
         setup.expire()
         app.assertAllThere()
         assertEquals(1, t.unsent())
+        assertEquals(1, kept())
 
         // the same person again: everything goes out with the new token
         coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
@@ -425,6 +427,50 @@ class SignInSwitchTest {
         setup.restoreServerUrl(one)
         app.assertAllThere()
         assertTrue("signed in again instead: asked first", app.switch.check(two, "gc_two")!!.unsent.waiting.isNotEmpty())
+    }
+
+    private fun received(key: String) = com.gatecontrol.android.gatedrop.GdReceived(key = key, sendId = null, from = "Kim Probe", at = 1, text = "x", link = null, note = null, files = emptyList())
+
+    @Test
+    fun `a start with the sign-in not readable - what is added meanwhile does not replace what waits`() = runBlocking {
+        App().apply { fill() }.drops.upsert(received("one"))
+        // the app starts anew, the address is lost
+        stored.remove("server_url")
+        val again = App()
+        assertEquals(1, again.shopping.unsent())
+        again.shopping.addList("Zweite Probeliste")
+        assertEquals(NotizenRepository.Tick.QUEUED, again.notizen.completeTask(78, true).first)
+        again.drops.upsert(received("two"))
+        setup.restoreServerUrl(one)
+        again.cleanup.clean()
+        val later = App()
+        later.cleanup.clean()
+        assertEquals(2, later.shopping.unsent())
+        assertEquals(2, later.notizen.unsent())
+        assertEquals(2, later.chats.unsent())
+        assertEquals(1, later.drops.unsent())
+        assertEquals(listOf("two", "one"), later.drops.received.value.map { it.key })
+    }
+
+    @Test
+    fun `not even the last sign-in is known - nothing counts as loaded, nothing is written over`() = runBlocking {
+        App().apply { fill() }.drops.upsert(received("one"))
+        stored.remove("server_url")
+        // as after the update to this version: nobody has looked at the sign-in yet
+        setup = SetupRepository(secure)
+        val again = App()
+        again.shopping.addList("Zweite Probeliste")
+        assertEquals("said, not swallowed", NotizenRepository.Tick.FAILED, again.notizen.completeTask(78, true).first)
+        again.drops.upsert(received("two"))
+        again.drops.markHandled("send-2")
+        setup.restoreServerUrl(one)
+        withTimeout(5_000) { while (again.shopping.unsent() < 2) delay(20) }
+        again.drops.upsert(received("three"))
+        val later = App()
+        later.cleanup.clean()
+        assertEquals(1, later.notizen.unsent())
+        assertEquals(2, later.chats.unsent())
+        assertEquals(listOf("three", "two", "one"), later.drops.received.value.map { it.key })
     }
 
     // ─── the update itself ──────────────────────────────────────────

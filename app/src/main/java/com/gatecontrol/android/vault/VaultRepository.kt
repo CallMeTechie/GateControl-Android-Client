@@ -5,7 +5,7 @@ import android.os.Build
 import com.gatecontrol.android.R
 import com.gatecontrol.android.data.HoldsUnsent
 import com.gatecontrol.android.data.KeepsSignInData
-import com.gatecontrol.android.data.readSignIn
+import com.gatecontrol.android.data.dataOwner
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.support.CrashReports
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -99,12 +99,12 @@ class VaultRepository @Inject constructor(
     /** Loads this login's copy (once per login; again after another server or token). */
     fun ensureLoaded() {
         // Android cannot read the sign-in for a moment: nothing has changed
-        val owner = (store.setupRepository.readSignIn() ?: return).owner
+        val owner = store.setupRepository.dataOwner() ?: return
         if (owner == loadedOwner) return
         loadedOwner = owner
         session.lock()
         decrypted.clear()
-        _state.value = store.load()
+        _state.value = store.load(owner)
         rebuild()
     }
 

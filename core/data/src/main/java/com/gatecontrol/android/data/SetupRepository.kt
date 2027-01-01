@@ -5,11 +5,12 @@ import com.gatecontrol.android.common.ServerAddress
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
-class SetupRepository @Inject constructor(private val storage: EncryptedStorage) {
+/** The app's sign-in; one for the whole process (DataModule). */
+class SetupRepository(
+    private val storage: EncryptedStorage,
+    private val last: LastOwner = object : LastOwner { override var owner: String? = null },
+) {
 
     companion object {
         private const val KEY_SERVER_URL = "server_url"
@@ -32,6 +33,7 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
     val revision: StateFlow<Long> = _revision.asStateFlow()
 
     init {
+        SignIn.last = this to last
         LoginOwner.kept = object : LoginOwner.Kept {
             override fun keyOf(raw: String): String? = keptPair()?.takeIf { it.first == raw }?.second
             override fun unreadable(): Boolean = storage.contains(KEY_KEPT) && keptPair() == null
@@ -72,6 +74,7 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
                 )
                 if (storage.contains(KEY_EXPIRED)) storage.remove(KEY_EXPIRED)
                 if (storage.contains(KEY_PERSON)) storage.remove(KEY_PERSON)
+                last.owner = LoginOwner.key(url, apiToken)
             }
             _revision.value += 1
         }
@@ -148,7 +151,10 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
     /** Reset the setup. The device ID stays so machine binding survives a reset. */
     fun clear() {
         synchronized(SignIn.lock) {
-            SignIn.changing { storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY)) }
+            SignIn.changing {
+                storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY))
+                last.owner = null
+            }
             _revision.value += 1
         }
     }

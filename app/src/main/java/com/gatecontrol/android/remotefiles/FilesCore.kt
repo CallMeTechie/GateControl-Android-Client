@@ -179,8 +179,12 @@ class FilesCore(deviceId: Long, deviceName: String, @Volatile var link: FilesLin
     fun num(n: Number): String = FilesKit.count(n, locale())
 
     /** What became of rights and owner, when it is not what was meant. */
-    fun notes(root: Int, special: Int): List<Words> =
-        listOfNotNull(if (root > 0) n(R.plurals.files_stays_root, root) else null, if (special > 0) n(R.plurals.files_special_gone, special) else null)
+    fun notes(root: Int, special: Int, group: Int = 0, given: Int = 0): List<Words> = listOfNotNull(
+        if (root > 0) n(R.plurals.files_stays_root, root) else null,
+        if (special > 0) n(R.plurals.files_special_gone, special) else null,
+        if (group > 0) n(R.plurals.files_group_gone, group) else null,
+        if (given > 0) n(R.plurals.files_paste_given, given) else null,
+    )
 
     /** Starts something the person asked for; a fault nobody caught becomes a sentence, never a crash. */
     fun go(block: suspend () -> Unit): Job = scope.launch {

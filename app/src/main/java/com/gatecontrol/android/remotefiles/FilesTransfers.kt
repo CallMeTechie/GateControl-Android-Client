@@ -92,6 +92,7 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
     private var always: String? = null
     private var stayRoot = 0
     private var lostSpecial = 0
+    private var lostGroup = 0
 
     /** Names of copies and moves are texts of the app, resolved where they are shown. */
     val pasteNames: Map<Long, Words> get() = pastes.associate { it.id to it.name }
@@ -160,9 +161,10 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
         always = null
         if (good + bad > 0) core.say(j(if (good > 0) n(R.plurals.files_up_ready, good) else null, if (bad > 0) n(R.plurals.files_up_bad, bad) else null))
         if (good > 0 && core.now.bin == null && core.now.fault == null && !core.now.over) refresh()
-        val notes = core.notes(stayRoot, lostSpecial)
+        val notes = core.notes(stayRoot, lostSpecial, lostGroup)
         stayRoot = 0
         lostSpecial = 0
+        lostGroup = 0
         if (notes.isNotEmpty()) core.go { core.tell(t(R.string.files_upload), *notes.toTypedArray()) }
     }
 
@@ -227,6 +229,7 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
     private fun count(f: Finished) {
         stayRoot += f.root
         lostSpecial += f.special
+        lostGroup += f.group
     }
 
     private suspend fun upload(r: Row) {

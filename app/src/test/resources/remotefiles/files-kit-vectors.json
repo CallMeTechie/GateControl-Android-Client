@@ -899,6 +899,18 @@
    "err_no_trash"
   ],
   [
+   "no_own_trash",
+   "err_no_trash"
+  ],
+  [
+   "exec_refused",
+   "err_exec_refused"
+  ],
+  [
+   "exec_failed",
+   "err_exec_failed"
+  ],
+  [
    "no_space",
    "err_no_space"
   ],

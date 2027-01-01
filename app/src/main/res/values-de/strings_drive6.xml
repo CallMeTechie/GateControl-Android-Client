@@ -76,6 +76,7 @@
     <string name="drive_settings_cache_cleared">Zwischenspeicher geleert.</string>
     <string name="drive_settings_wifi">Hochladen nur im WLAN</string>
     <string name="drive_settings_wifi_desc">Gilt für alle Uploads, nicht nur für die Foto-Sicherung</string>
+    <string name="drive_upload_network_wait">Wartet auf Verbindung</string>
     <string name="drive_upload_wifi_wait">Wartet auf WLAN</string>
     <string name="drive_settings_notify">Benachrichtigungen</string>
     <string name="drive_settings_notify_deadlines">Erinnerungen an Fristen</string>

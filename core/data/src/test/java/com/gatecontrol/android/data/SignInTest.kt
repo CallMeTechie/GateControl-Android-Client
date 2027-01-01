@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -138,6 +139,29 @@ class SignInTest {
         run = false
         readers.forEach { it.join(5_000) }
         assertEquals(emptySet<String>(), seen - whole)
+    }
+
+    @Test
+    fun `while nobody can read the sign-in the data stays the last one's`() {
+        val owner = setup.signIn().owner
+        readable = false
+        assertNull(setup.readSignIn())
+        assertEquals(owner, setup.signIn().owner)
+        assertEquals(owner, setup.dataOwner())
+        val during = setup.signIn()
+        readable = true
+        assertTrue(setup.isStill(during), "what began meanwhile goes on")
+        stored.remove("server_url")
+        assertEquals(owner, setup.signIn().owner)
+        setup.restoreServerUrl("https://one.example")
+        setup.save("https://two.example", "t2", 1)
+        assertFalse(setup.isStill(during), "but not under another sign-in")
+        stored.remove("server_url")
+        assertNotEquals(owner, setup.dataOwner())
+        // nothing known at all: nobody's
+        setup.clear()
+        stored["api_token"] = "t2"
+        assertNull(setup.dataOwner())
     }
 
     @Test
