@@ -21,8 +21,8 @@ android {
         applicationId = "com.gatecontrol.client"
         minSdk = 31
         targetSdk = 36
-        versionCode = 28500
-        versionName = "1.185.0"
+        versionCode = 28501
+        versionName = "1.185.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

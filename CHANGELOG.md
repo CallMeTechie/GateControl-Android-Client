@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.185.1] - 2027-01-01
+
+### Fixes
+- Angefangene Mails, Termine, Kontakte, Notizen und Status gehen nach einem Kontowechsel nicht mehr unter dem neuen Konto hinaus (#366)
+
+---
+
 ## [1.185.0] - 2027-01-01
 
 ### Features
