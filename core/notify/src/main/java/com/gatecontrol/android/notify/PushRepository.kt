@@ -1,5 +1,6 @@
 package com.gatecontrol.android.notify
 
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.network.PushAckRequest
 import com.gatecontrol.android.network.PushEmailPrefsRequest
 import com.gatecontrol.android.network.PushEmailTopicDto
@@ -38,7 +39,7 @@ class PushRepository @Inject constructor(
     val inbox: InboxCache,
     private val presenter: PushPresenter,
     private val platform: PushPlatform,
-) {
+) : KeepsSignInData {
     companion object {
         const val MUTE_MS = 60 * 60_000L
         private const val MAX_ACK_BATCH = 200
@@ -62,6 +63,40 @@ class PushRepository @Inject constructor(
      * settings open). Unknown on servers before 1.225.0.
      */
     val email: StateFlow<EmailChannel> = _email.asStateFlow()
+
+    // ─── The sign-in ────────────────────────────────────────────────────
+
+    private val bindMutex = Mutex()
+
+    /** What is kept came from a version that did not note whose it is, and was given to the present sign-in. */
+    private var adopted = false
+
+    /** The messages kept here are those of [url] and of who is signed in; another's are gone before the first new one. */
+    suspend fun bind(url: String, owner: String? = endpoint.owner()) = bindMutex.withLock {
+        val unknown = owner != null && store.ownerUnknown()
+        if (store.bindServer(url, owner)) clear() else if (unknown) adopted = true
+    }
+
+    private suspend fun clear() {
+        inbox.clear()
+        _email.value = EmailChannel.UNKNOWN
+        adopted = false
+    }
+
+    override suspend fun dropFormer(owner: String) {
+        val url = endpoint.serverUrl()
+        if (url.isNotEmpty() && owner.isNotEmpty()) bind(url, owner)
+    }
+
+    override suspend fun changed() = bindMutex.withLock {
+        if (adopted) {
+            store.dropStreamState()
+            clear()
+        }
+    }
+
+    /** The server refused the token: the texts go, what was read but not reported waits for the same person. */
+    override suspend fun signedOut() = bindMutex.withLock { inbox.clear() }
 
     // ─── Stream events ──────────────────────────────────────────────────
 
@@ -266,10 +301,12 @@ class PushRepository @Inject constructor(
     suspend fun refreshInbox(): Boolean {
         val url = endpoint.serverUrl()
         if (url.isEmpty()) return false
+        val owner = endpoint.owner()
         return try {
             val response = endpoint.api(url).pushInbox(limit = InboxCache.MAX_ITEMS)
             val items = response.items.orEmpty().mapNotNull { PushEventParser.toMessage(it) }
-            val before = inbox.replaceAll(items)
+            // somebody else signed in while the answer came
+            val before = bindMutex.withLock { if (endpoint.owner() == owner) inbox.replaceAll(items) else null } ?: return false
             val stillUnread = items.filter { it.isUnread }.map { it.id }.toSet()
             val gone = before.filter { it.isUnread && it.id !in stillUnread }.map { it.id }
             if (gone.isNotEmpty()) cancelShown(gone, before)

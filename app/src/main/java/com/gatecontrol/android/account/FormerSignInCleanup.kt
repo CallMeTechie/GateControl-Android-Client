@@ -43,6 +43,8 @@ import com.gatecontrol.android.location.LocationShareRepository
 import com.gatecontrol.android.logbook.LogbookRepository
 import com.gatecontrol.android.notizen.NotizenRepository
 import com.gatecontrol.android.notizen.NotizenShopping
+import com.gatecontrol.android.media.offline.MediaOffline
+import com.gatecontrol.android.notify.PushRepository
 import com.gatecontrol.android.profile.ProfileRepository
 import com.gatecontrol.android.quickactions.QuickActionRepository
 import com.gatecontrol.android.remote.ScreenShareRepository
@@ -112,7 +114,9 @@ class FormerSignInCleanup(
         chats: ChatRepository,
         profile: ProfileRepository,
         vault: VaultRepository,
-    ) : this(context, setup, listOf(emergency, familie, presence, geofences, shopping, school, internet, rules, logbook, chatExtras, door, dns, location, quickActions, hubShopping, gateDrop, driveTransfers, driveBackup, driveFolders, drivePlaces, driveLabels, driveWork, screenShare, driveLive, driveLocal, driveNodes, driveOffline, driveFiling, chats, notizen, profile, vault),
+        mediaDownloads: MediaOffline,
+        notices: PushRepository,
+    ) : this(context, setup, listOf(emergency, familie, presence, geofences, shopping, school, internet, rules, logbook, chatExtras, door, dns, location, quickActions, hubShopping, gateDrop, driveTransfers, driveBackup, driveFolders, drivePlaces, driveLabels, driveWork, screenShare, driveLive, driveLocal, driveNodes, driveOffline, driveFiling, chats, notizen, profile, vault, mediaDownloads, notices),
         driveCache::clear,
     )
 

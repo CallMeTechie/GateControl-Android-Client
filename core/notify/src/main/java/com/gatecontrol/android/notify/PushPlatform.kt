@@ -8,6 +8,7 @@ import android.net.NetworkRequest
 import android.os.PowerManager
 import android.os.SystemClock
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.network.ApiClient
 import com.gatecontrol.android.network.ApiClientProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,6 +25,9 @@ interface PushEndpoint {
 
     /** Changes whenever server or token change (never the token itself). */
     fun credentialKey(): String
+
+    /** Whose the messages are (the key of the sign-in); null while nobody can say. */
+    fun owner(): String? = null
 
     fun api(serverUrl: String): ApiClient
 
@@ -53,6 +57,8 @@ class DefaultPushEndpoint @Inject constructor(
 
     override fun credentialKey(): String =
         (setupRepository.getServerUrl() + "\u0000" + setupRepository.getApiToken()).hashCode().toString(16)
+
+    override fun owner(): String? = setupRepository.readSignIn()?.owner?.takeIf { it.isNotEmpty() }
 
     override fun api(serverUrl: String): ApiClient = apiClientProvider.getClient(serverUrl)
 

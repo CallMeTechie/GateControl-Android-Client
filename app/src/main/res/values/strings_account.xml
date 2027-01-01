@@ -31,4 +31,16 @@
         <item quantity="one">%d transfer</item>
         <item quantity="other">%d transfers</item>
     </plurals>
+    <!-- A screen opened before the change of the sign-in: shown instead of sending. -->
+    <string name="account_input_former">The app is signed in with another account by now. This belongs to the former one and is not sent.</string>
+    <!-- Title of the question when only downloads would go. -->
+    <string name="account_downloads_title">Deleted from this phone</string>
+    <plurals name="account_unsent_inputs">
+        <item quantity="one">%d unfinished entry</item>
+        <item quantity="other">%d unfinished entries</item>
+    </plurals>
+    <plurals name="account_unsent_downloads">
+        <item quantity="one">%d downloaded title from Media</item>
+        <item quantity="other">%d downloaded titles from Media</item>
+    </plurals>
 </resources>

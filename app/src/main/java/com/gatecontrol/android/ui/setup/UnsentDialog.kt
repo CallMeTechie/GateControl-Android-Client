@@ -21,7 +21,7 @@ fun UnsentDialog(unsent: Unsent, onSwitch: () -> Unit, onCancel: () -> Unit) {
         onDismissRequest = onCancel,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.extraLarge,
-        title = { Text(stringResource(R.string.account_unsent_title), style = MaterialTheme.typography.headlineMedium) },
+        title = { Text(stringResource(if (unsent.waiting.all { it.first == UnsentKind.DOWNLOADS }) R.string.account_downloads_title else R.string.account_unsent_title), style = MaterialTheme.typography.headlineMedium) },
         text = {
             val waiting = unsent.waiting
             val messages = waiting.singleOrNull()?.takeIf { it.first == UnsentKind.MESSAGES }?.second
@@ -46,4 +46,6 @@ private fun labelOf(kind: UnsentKind): Int = when (kind) {
     UnsentKind.NOTES -> R.plurals.account_unsent_notes
     UnsentKind.VAULT -> R.plurals.account_unsent_vault
     UnsentKind.TRANSFERS -> R.plurals.account_unsent_transfers
+    UnsentKind.INPUTS -> R.plurals.account_unsent_inputs
+    UnsentKind.DOWNLOADS -> R.plurals.account_unsent_downloads
 }

@@ -4,7 +4,14 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import androidx.core.content.edit
+import com.gatecontrol.android.data.HoldsUnsent
+import com.gatecontrol.android.data.KeepsSignInData
+import com.gatecontrol.android.data.SettingsRepository
+import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.dataOwner
 import com.gatecontrol.android.familie.emergency.AesGcmCipher
+import com.gatecontrol.android.familie.emergency.CacheCipher
 import com.gatecontrol.android.media.MediaHub
 import com.gatecontrol.android.media.MediaPhoneSettings
 import com.gatecontrol.android.media.MediaPlan
@@ -16,11 +23,18 @@ import com.gatecontrol.android.media.MediaTrackChoice
 import com.gatecontrol.android.media.MediaVersion
 import com.gatecontrol.android.media.PlayMethod
 import com.gatecontrol.android.media.jellyfin.JellyfinLibrary
+import com.gatecontrol.android.profile.ProfileJson
+import com.gatecontrol.android.profile.ProfileRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import timber.log.Timber
 import java.io.File
@@ -38,13 +52,39 @@ enum class OfflineAllowed { YES, NO, UNKNOWN }
  * what is watched there is kept ([record]) and told to Jellyfin at the next contact ([sync]).
  */
 @Singleton
-class MediaOffline @Inject constructor(
-    @ApplicationContext private val context: Context,
+class MediaOffline internal constructor(
+    private val context: Context,
     private val hub: MediaHub,
     private val settings: MediaPhoneSettings,
-) {
-    val store: MediaOfflineStore by lazy {
-        MediaOfflineStore(File(context.noBackupFilesDir, DIR), AesGcmCipher { AesGcmCipher.keystoreKey(KEY_ALIAS) })
+    private val setup: SetupRepository,
+    private val appSettings: SettingsRepository,
+    private val profile: dagger.Lazy<ProfileRepository>,
+    private val cipher: () -> CacheCipher,
+) : KeepsSignInData, HoldsUnsent {
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        hub: MediaHub,
+        settings: MediaPhoneSettings,
+        setup: SetupRepository,
+        appSettings: SettingsRepository,
+        profile: dagger.Lazy<ProfileRepository>,
+    ) : this(context, hub, settings, setup, appSettings, profile, { AesGcmCipher { AesGcmCipher.keystoreKey(KEY_ALIAS) } })
+
+    val store: MediaOfflineStore by lazy { MediaOfflineStore(File(context.noBackupFilesDir, DIR), cipher()) }
+
+    /** Whose the downloads are. */
+    private val owners by lazy {
+        val prefs = context.getSharedPreferences("media_offline_people", Context.MODE_PRIVATE)
+        MediaOfflineOwner(
+            store, setup,
+            people = object : MediaOfflineOwner.People {
+                override fun get(owner: String): String? = prefs.getString(owner, null)
+                override fun put(owner: String, person: String) = prefs.edit { putString(owner, person) }
+                override fun keep(owners: Set<String>) = prefs.edit { prefs.all.keys.filter { it !in owners }.forEach { remove(it) } }
+            },
+            ownAccess = { id -> hub.store.source(id)?.managed == false },
+        )
     }
 
     val items: StateFlow<List<OfflineItem>> get() = store.items
@@ -78,6 +118,16 @@ class MediaOffline @Inject constructor(
                 if (ids.isEmpty()) return@collect
                 ids.forEach { id -> runCatching { store.removeSource(id) } }
                 hub.store.takeGone(ids)
+            }
+        }
+        // who is signed in, as soon as the server said so: another person's downloads go, the same person's stay theirs
+        scope.launch {
+            // also once Jellyfin takes the device again: what waited for that is told
+            val access = hub.store.sources.map { l -> l.filter { it.token != null }.map { it.id }.toSet() }.distinctUntilChanged()
+            combine(appSettings.getProfileCache().distinctUntilChanged(), setup.revision, access) { raw, _, _ -> raw }.collect { raw ->
+                runCatching { owners.known { owner -> ProfileJson.decode(raw, owner)?.id } }
+                    .onFailure { Timber.w("Medien offline: owner not looked at (%s)", it.javaClass.simpleName) }
+                ensure()
             }
         }
     }
@@ -119,7 +169,7 @@ class MediaOffline @Inject constructor(
     /** [titles] (a film, an episode, the episodes of a season) to be loaded in [quality]; the worker starts on Wi-Fi. */
     fun enqueue(titles: List<MediaTitle>, quality: OfflineQuality, audioIndex: Int? = null) {
         titles.filter { it.playable }.forEach { t ->
-            val item = store.add(t, quality)
+            val item = store.add(t, quality, setup.dataOwner())
             if (audioIndex != null && titles.size == 1 && item.state == OfflineState.QUEUED) store.update(item.id) { it.copy(audioIndex = audioIndex) }
         }
         MediaOfflineWork.download(context)
@@ -142,8 +192,8 @@ class MediaOffline @Inject constructor(
 
     /** Waiting downloads still have their worker (after a restart of the phone or the app). */
     fun ensure() {
-        if (store.items.value.any { it.active }) MediaOfflineWork.download(context)
-        if (store.items.value.any { it.dirty }) MediaOfflineWork.sync(context)
+        if (store.items.value.any { it.active && owners.mine(it) }) MediaOfflineWork.download(context)
+        if (store.items.value.any { it.dirty && owners.mine(it) }) MediaOfflineWork.sync(context)
     }
 
     /**
@@ -180,11 +230,10 @@ class MediaOffline @Inject constructor(
     suspend fun sync(): Boolean {
         var allDone = true
         for (item in store.items.value.filter { it.dirty }) {
-            val source = hub.store.source(item.sourceId)
-            if (source == null || source.token == null) {
-                store.update(item.id) { it.copy(dirty = false) }
-                continue
-            }
+            // watched under another sign-in: never told to this one's Jellyfin user
+            if (!owners.mine(item)) continue
+            // not signed in at Jellyfin for now (the app was just signed in anew): told once it is ([ensure])
+            val source = hub.store.source(item.sourceId)?.takeIf { it.token != null } ?: continue
             hub.check(source)
             val lib = hub.library(source) as? JellyfinLibrary ?: continue
             val server = when (val d = lib.detail(item.itemId)) {
@@ -202,6 +251,8 @@ class MediaOffline @Inject constructor(
                 store.update(item.id) { it.copy(dirty = false, title = it.title.copy(positionMs = server.positionMs, played = server.played, playedAt = server.playedAt), positionMs = server.positionMs, played = server.played, playedAt = server.playedAt ?: it.playedAt) }
                 continue
             }
+            // the app may have been signed in anew while Jellyfin answered
+            if (!owners.mine(item) || hub.store.source(item.sourceId)?.token != source.token) continue
             when (lib.saveUserData(item.itemId, item.positionMs, item.played, item.playedAt)) {
                 is MediaResult.Ok -> store.update(item.id) { if (it.playedAt == item.playedAt) it.copy(dirty = false) else it }
                 MediaResult.Offline -> allDone = false
@@ -211,8 +262,20 @@ class MediaOffline @Inject constructor(
         return allDone
     }
 
+    // ─── the sign-in ────────────────────────────────────────────────
+
+    /** What a change of the sign-in would delete here. */
+    override suspend fun unsent(): Int = withContext(Dispatchers.IO) { store.items.value.count { owners.mine(it) && hub.store.source(it.sourceId)?.managed != false } }
+
+    override suspend fun dropFormer(owner: String) = withContext(Dispatchers.IO) { owners.settle() }
+
+    /** Another sign-in: its profile says whether it is another person too ([MediaOfflineOwner]). */
+    override suspend fun changed() {
+        scope.launch { profile.get().refresh() }
+    }
+
     /** The loader of the worker. */
-    fun downloader(): MediaOfflineDownloader = MediaOfflineDownloader(store, link, limit = ::limitBytes, free = ::freeBytes)
+    fun downloader(): MediaOfflineDownloader = MediaOfflineDownloader(store, link, limit = ::limitBytes, free = ::freeBytes, mine = owners::mine)
 
     private val link = object : OfflineLink {
         override fun source(id: String): MediaSource? = hub.store.source(id)

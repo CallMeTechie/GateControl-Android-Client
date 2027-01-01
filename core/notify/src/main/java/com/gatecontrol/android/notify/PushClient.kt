@@ -144,7 +144,7 @@ class PushClient @Inject constructor(
                 kicks.receive()
                 continue
             }
-            if (store.bindServer(url)) repository.inbox.clear()
+            repository.bind(url)
 
             setStatus(PushStatus.Connecting)
             val outcome = connectOnce(url, base, runScope)

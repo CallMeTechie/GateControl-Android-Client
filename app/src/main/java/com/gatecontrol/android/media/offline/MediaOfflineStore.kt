@@ -69,7 +69,7 @@ class MediaOfflineStore(
     fun find(sourceId: String, itemId: String): OfflineItem? = get(MediaOfflineLogic.idOf(sourceId, itemId))
 
     /** [title] to be loaded in [quality]; one already there stays as it is (a failed one waits again). */
-    fun add(title: MediaTitle, quality: OfflineQuality): OfflineItem = synchronized(lock) {
+    fun add(title: MediaTitle, quality: OfflineQuality, owner: String? = null): OfflineItem = synchronized(lock) {
         val id = MediaOfflineLogic.idOf(title.sourceId, title.id)
         val list = _items.value
         list.firstOrNull { it.id == id }?.let { old ->
@@ -89,6 +89,7 @@ class MediaOfflineStore(
             played = title.played,
             playedAt = title.playedAt ?: 0,
             key = DriveVaultCrypto.randomBytes(DriveVaultCrypto.KEY_BYTES),
+            owner = owner,
         )
         write(list + item)
         item

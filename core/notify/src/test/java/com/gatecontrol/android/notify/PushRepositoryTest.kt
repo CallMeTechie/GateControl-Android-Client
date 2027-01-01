@@ -36,6 +36,8 @@ class PushRepositoryTest {
     private val platform = FakePlatform()
     private lateinit var repo: PushRepository
 
+    private lateinit var endpoint: TestEndpoint
+
     @BeforeEach
     fun setUp() {
         server = MockWebServer()
@@ -56,7 +58,8 @@ class PushRepositoryTest {
         server.start()
         store = testStore(dir)
         inbox = InboxCache(File(dir, "inbox.json"))
-        repo = PushRepository(TestEndpoint(server.url("/").toString()), store, inbox, presenter, platform)
+        endpoint = TestEndpoint(server.url("/").toString())
+        repo = PushRepository(endpoint, store, inbox, presenter, platform)
         runBlocking { store.setEnabled(true) }
     }
 
@@ -402,5 +405,65 @@ class PushRepositoryTest {
         repo.syncPrefs(force = true)
         val body = requests.last { it.first.startsWith("/api/v1/client/push/prefs") }.second
         assertTrue(body.contains("\"alarm\""), body)
+    }
+
+    private suspend fun kept(): Triple<Int, Long?, Int> = Triple(inbox.items.value.size, store.lastSeq(), store.pendingAcks().size)
+
+    /** Two messages and a report the server has not taken. */
+    private suspend fun fill() {
+        ackStatus = 500
+        repo.onNotification(message(id = 1, seq = 5))
+        repo.onNotification(message(id = 2, seq = 6))
+        store.saveLastSeq(6)
+    }
+
+    @Test
+    fun `another sign-in at the same server - messages and reports of the former one go`() = runBlocking {
+        endpoint.owner = "a"
+        repo.bind(endpoint.url)
+        fill()
+        // the same one again, and one nobody can read: nothing goes
+        repo.bind(endpoint.url)
+        repo.bind(endpoint.url, null)
+        repo.dropFormer("a")
+        repo.changed()
+        assertEquals(Triple(2, 6L, 2), kept())
+        endpoint.owner = "b"
+        repo.dropFormer("b")
+        assertEquals(Triple(0, null, 0), kept())
+        // what the new one got meanwhile is not cleared by the connection or the end of the clean-up
+        fill()
+        repo.bind(endpoint.url)
+        repo.changed()
+        assertEquals(Triple(2, 6L, 2), kept())
+    }
+
+    @Test
+    fun `messages kept by an older version go with the first change`() = runBlocking {
+        store.bindServer(endpoint.url)
+        fill()
+        endpoint.owner = "b"
+        repo.dropFormer("b")
+        assertEquals(2, inbox.items.value.size, "nobody knows whose they are")
+        repo.changed()
+        assertEquals(Triple(0, null, 0), kept())
+    }
+
+    @Test
+    fun `a refused sign-in - the texts go, the reports wait`() = runBlocking {
+        fill()
+        repo.signedOut()
+        assertEquals(Triple(0, 6L, 2), kept())
+    }
+
+    @Test
+    fun `a list that comes after the change is not stored`() = runBlocking {
+        val late = object : PushEndpoint by endpoint {
+            var asked = 0
+            override fun owner() = if (asked++ == 0) "a" else "b"
+        }
+        inboxBody = """{"ok":true,"unread":1,"items":[{"seq":6,"id":2,"topic":"devices","priority":"normal","title":"Title 2","state":"delivered"}]}"""
+        assertFalse(PushRepository(late, store, inbox, presenter, platform).refreshInbox())
+        assertEquals(0, inbox.items.value.size)
     }
 }

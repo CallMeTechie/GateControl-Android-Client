@@ -31,4 +31,16 @@
         <item quantity="one">%d Übertragung</item>
         <item quantity="other">%d Übertragungen</item>
     </plurals>
+    <!-- A screen opened before the change of the sign-in: shown instead of sending. -->
+    <string name="account_input_former">Die App ist inzwischen mit einem anderen Konto angemeldet. Das hier gehört zum vorherigen und wird nicht gesendet.</string>
+    <!-- Title of the question when only downloads would go. -->
+    <string name="account_downloads_title">Wird vom Handy gelöscht</string>
+    <plurals name="account_unsent_inputs">
+        <item quantity="one">%d angefangene Eingabe</item>
+        <item quantity="other">%d angefangene Eingaben</item>
+    </plurals>
+    <plurals name="account_unsent_downloads">
+        <item quantity="one">%d heruntergeladener Titel aus Medien</item>
+        <item quantity="other">%d heruntergeladene Titel aus Medien</item>
+    </plurals>
 </resources>

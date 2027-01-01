@@ -80,4 +80,21 @@ class UnsentDialogTest {
         rule.onNodeWithText("Abbrechen").performClick()
         assertEquals(listOf(false), answers)
     }
+
+    @Test
+    fun `downloads alone are not called unsent`() {
+        show(Unsent(mapOf(UnsentKind.DOWNLOADS to 2)), dark = false)
+        rule.onNodeWithText("Wird vom Handy gelöscht").assertIsDisplayed()
+        rule.onNodeWithText("• 2 heruntergeladene Titel aus Medien").assertIsDisplayed()
+        shoot("unsent-downloads-hell")
+    }
+
+    @Test
+    fun `open entries and downloads are named`() {
+        show(Unsent(mapOf(UnsentKind.INPUTS to 1, UnsentKind.DOWNLOADS to 1)), dark = true)
+        rule.onNodeWithText("Noch nicht gesendet").assertIsDisplayed()
+        rule.onNodeWithText("• 1 angefangene Eingabe").assertIsDisplayed()
+        rule.onNodeWithText("• 1 heruntergeladener Titel aus Medien").assertIsDisplayed()
+        shoot("unsent-eingaben-dunkel")
+    }
 }

@@ -11,6 +11,7 @@ import com.gatecontrol.android.data.signInUnreadable
 import com.gatecontrol.android.drive.DriveTransfers
 import com.gatecontrol.android.familie.shopping.ShoppingRepository
 import com.gatecontrol.android.gatedrop.GateDropStore
+import com.gatecontrol.android.media.offline.MediaOffline
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.notizen.NotizenRepository
 import com.gatecontrol.android.notizen.NotizenShopping
@@ -27,7 +28,7 @@ import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 
-enum class UnsentKind { MESSAGES, SHOPPING, NOTES, VAULT, TRANSFERS }
+enum class UnsentKind { MESSAGES, SHOPPING, NOTES, VAULT, TRANSFERS, INPUTS, DOWNLOADS }
 
 /** What a change of the sign-in would lose: how many of each kind have not reached the server yet. */
 data class Unsent(
@@ -81,6 +82,7 @@ class SignInSwitcher(
         vault: VaultRepository,
         gateDrop: GateDropStore,
         drive: DriveTransfers,
+        downloads: MediaOffline,
     ) : this(
         setup, apiClientProvider, settings,
         listOf(
@@ -91,6 +93,8 @@ class SignInSwitcher(
             UnsentKind.VAULT to vault,
             UnsentKind.TRANSFERS to gateDrop,
             UnsentKind.TRANSFERS to drive,
+            UnsentKind.INPUTS to OpenInputs,
+            UnsentKind.DOWNLOADS to downloads,
         ),
     )
 

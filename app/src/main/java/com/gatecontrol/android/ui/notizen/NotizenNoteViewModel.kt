@@ -3,6 +3,7 @@ package com.gatecontrol.android.ui.notizen
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.gatecontrol.android.account.BoundInput
 import com.gatecontrol.android.notizen.NAttachment
 import com.gatecontrol.android.notizen.NMe
 import com.gatecontrol.android.notizen.NNote
@@ -70,18 +71,21 @@ class NotizenNoteViewModel @Inject constructor(
     private val _message = MutableStateFlow<NMessage?>(null)
     val message: StateFlow<NMessage?> = _message.asStateFlow()
 
+    /** The note belongs to the sign-in it was opened under. */
+    private val input = BoundInput(repo.setup, viewModelScope) { _ui.value.let { it.dirty && (it.title.isNotBlank() || it.body.isNotBlank()) } }
+
     private var saveJob: Job? = null
 
     init {
         load()
         // what waited was sent or refused: the page as it is now (not while typing)
-        viewModelScope.launch { repo.changed.collect { if ((it.isEmpty() || "notes" in it) && !_ui.value.dirty && !_ui.value.editing) { delay(300); load() } } }
+        input.launch { repo.changed.collect { if ((it.isEmpty() || "notes" in it) && !_ui.value.dirty && !_ui.value.editing) { delay(300); load() } } }
     }
 
     fun consumeMessage() { _message.value = null }
 
     fun load() {
-        viewModelScope.launch {
+        input.launch {
             val me = repo.meOrCached()
             val area = repo.currentArea()
             val nbs = repo.nav(area).valueOrNull()?.value?.notebooks.orEmpty()
@@ -129,7 +133,7 @@ class NotizenNoteViewModel @Inject constructor(
         val wanted = NoteMd.attachments(_ui.value.body).toSet()
         val pics = n.attachments.filter { it.id in wanted && (it.encrypted || it.mime?.startsWith("image/") == true) && it.id !in _ui.value.pictures }
         if (pics.isEmpty()) return
-        viewModelScope.launch {
+        input.launch {
             for (a in pics.take(20)) {
                 val raw = a.url?.let { repo.api.download(it) } ?: continue
                 val bytes = if (a.encrypted) _ui.value.vaultId?.let { vault.openFile(it, raw) } ?: continue else raw
@@ -169,7 +173,7 @@ class NotizenNoteViewModel @Inject constructor(
 
     private fun saveSoon() {
         saveJob?.cancel()
-        saveJob = viewModelScope.launch {
+        saveJob = input.launch {
             delay(AUTOSAVE_MS)
             save()
         }
@@ -177,16 +181,20 @@ class NotizenNoteViewModel @Inject constructor(
 
     fun saveNow() {
         saveJob?.cancel()
-        viewModelScope.launch { save() }
+        input.launch { save() }
     }
 
     private suspend fun save() {
         val u = _ui.value
         if (!u.dirty || u.saving) return
         if (u.title.isBlank() && u.body.isBlank()) return
+        if (input.changed) {
+            _message.value = BoundInput.CHANGED
+            return
+        }
         _ui.update { it.copy(saving = true) }
         val vid = u.vaultId
-        val r = if (id == 0L) {
+        val r = input.told { if (id == 0L) {
             val nbId = notebookArg
             if (vid != null && nbId != null) {
                 // a Tresor: only ciphertext leaves the screen (also into the outbox)
@@ -210,7 +218,7 @@ class NotizenNoteViewModel @Inject constructor(
                 }
             }
             repo.patchNote(id, body)
-        }
+        } }
         when (r) {
             is NResult.Ok -> {
                 id = r.value.id
@@ -238,7 +246,7 @@ class NotizenNoteViewModel @Inject constructor(
 
     /** The other device's text wins: the note as it is now (this phone's text is offered to copy first). */
     fun takeTheirs() {
-        viewModelScope.launch {
+        input.launch {
             repo.conflictFor(NotizenOutbox.NOTE, id)?.let { repo.dropChange(it) }
             _ui.update { it.copy(dirty = false, conflict = false) }
             load()
@@ -247,7 +255,7 @@ class NotizenNoteViewModel @Inject constructor(
 
     /** This phone's text wins: saved over the newer one. */
     fun keepMine() {
-        viewModelScope.launch {
+        input.launch {
             val waiting = repo.conflictFor(NotizenOutbox.NOTE, id)
             if (waiting != null) {
                 // refused in the background: sent again without rev — a Tresor note sealed again with the key of now
@@ -273,7 +281,7 @@ class NotizenNoteViewModel @Inject constructor(
 
     private fun patch(body: JsonObject) {
         if (id == 0L) return
-        viewModelScope.launch {
+        input.launch {
             val r = repo.patchNote(id, body)
             when {
                 r is NResult.Ok && !r.value.queued -> _ui.update { it.copy(note = r.value.value ?: it.note) }
@@ -289,7 +297,7 @@ class NotizenNoteViewModel @Inject constructor(
 
     fun delete(done: () -> Unit) {
         if (id == 0L) { done(); return }
-        viewModelScope.launch {
+        input.launch {
             val r = repo.deleteNote(id)
             if (r is NResult.Ok) done() else _message.value = r.code()
         }
@@ -304,7 +312,7 @@ class NotizenNoteViewModel @Inject constructor(
             return
         }
         _ui.update { it.copy(body = local) }
-        viewModelScope.launch {
+        input.launch {
             val r = repo.api.checkLine(id, line, done)
             when {
                 r is NResult.Ok -> _ui.update { it.copy(note = r.value, body = r.value.body ?: local) }
@@ -323,7 +331,7 @@ class NotizenNoteViewModel @Inject constructor(
         val u = _ui.value
         if (u.vaultId != null) { _message.value = "vault_no_task"; return }
         if (NoteMd.lineText(u.body, line) == null) { _message.value = "line_empty"; return }
-        viewModelScope.launch {
+        input.launch {
             if (u.dirty || id == 0L) save()
             if (id == 0L) return@launch
             val sid = repo.serverId(id) ?: run { _message.value = "line_offline"; return@launch }
@@ -340,7 +348,7 @@ class NotizenNoteViewModel @Inject constructor(
 
     /** A picture (taken or picked) or a file → an attachment, linked in the text at the cursor. */
     fun attach(bytes: ByteArray, mime: String, name: String, cursor: Int, ocr: (suspend (ByteArray) -> String?)? = null) {
-        viewModelScope.launch {
+        input.launch {
             val u = _ui.value
             val limit = (u.me?.attachMB ?: 25) * 1024L * 1024L
             if (bytes.size > limit) { _message.value = "too_large"; return@launch }
@@ -383,7 +391,7 @@ class NotizenNoteViewModel @Inject constructor(
 
     override fun onCleared() {
         // what was typed last goes out even when the screen closes before the autosave
-        if (_ui.value.dirty) repo.saveLater { save() }
+        if (_ui.value.dirty && !input.changed) repo.saveLater(input.signIn) { save() }
     }
 
     private companion object {

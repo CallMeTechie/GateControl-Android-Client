@@ -3,6 +3,7 @@ package com.gatecontrol.android.ui.notizen
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.gatecontrol.android.account.BoundInput
 import com.gatecontrol.android.notizen.NArea
 import com.gatecontrol.android.notizen.NAttachment
 import com.gatecontrol.android.notizen.NCached
@@ -480,10 +481,13 @@ class NotizenTaskViewModel @Inject constructor(
     private val geofences: com.gatecontrol.android.notizen.NotizenGeofences,
     saved: SavedStateHandle,
 ) : ViewModel() {
+    /** What is typed here belongs to the sign-in the screen was opened under. */
+    private val input = BoundInput(repo.setup, viewModelScope)
+
     val id: Long = saved.get<String>("id")?.toLongOrNull() ?: 0L
 
     /** Plugin 1.5.0 (`places`): the choice „Welcher Baumarkt?“ for this task's place. */
-    val placeChooser = PlaceChooser(repo, viewModelScope) { geofences.position() }
+    val placeChooser = PlaceChooser(repo, input.bound) { geofences.position() }
 
     /** Can this phone remind at a place (Play services, the location also in the background). */
     fun placeReadiness() = geofences.readiness()
@@ -498,7 +502,7 @@ class NotizenTaskViewModel @Inject constructor(
 
     /** What the choice gave ([place] as `PATCH tasks` takes it; null: „Ohne Ort“). A place needs the server: never queued. */
     fun setPlace(place: JsonObject?) {
-        viewModelScope.launch {
+        input.launch {
             _ui.update { it.copy(busy = true) }
             val r = repo.setTaskPlace(id, place)
             _ui.update { it.copy(busy = false, detail = (r as? NResult.Ok)?.value ?: it.detail) }
@@ -512,7 +516,7 @@ class NotizenTaskViewModel @Inject constructor(
 
     /** „Annehmen“ / „Ablehnen“: someone else set the place — my phone watches it only once I agree. */
     fun placeConsent(accept: Boolean) {
-        viewModelScope.launch {
+        input.launch {
             val r = repo.placeConsent(id, accept)
             _message.value = when {
                 r is NResult.Ok -> null
@@ -548,10 +552,10 @@ class NotizenTaskViewModel @Inject constructor(
 
     init {
         load()
-        viewModelScope.launch { repo.api.people().valueOrNull()?.let { p -> _ui.update { it.copy(people = p) } } }
+        input.launch { repo.api.people().valueOrNull()?.let { p -> _ui.update { it.copy(people = p) } } }
         // what waits was sent (or refused): the page as it is now
         // … or the entries of the list it carries changed („Einkauf 3/8“)
-        viewModelScope.launch { repo.changed.collect { if (it.isEmpty() || "tasks" in it || "shopping" in it) { delay(300); load() } } }
+        input.launch { repo.changed.collect { if (it.isEmpty() || "tasks" in it || "shopping" in it) { delay(300); load() } } }
         // the lists to choose from for „Angehängte Liste“
         hub.syncAsync()
     }
@@ -559,7 +563,7 @@ class NotizenTaskViewModel @Inject constructor(
     fun consumeMessage() { _message.value = null }
 
     fun load() {
-        viewModelScope.launch {
+        input.launch {
             val me = repo.meOrCached()
             when (val r = repo.task(id)) {
                 is NResult.Ok -> {
@@ -584,10 +588,10 @@ class NotizenTaskViewModel @Inject constructor(
     }
 
     private fun patch(vararg fields: Pair<String, Any?>) {
-        viewModelScope.launch {
+        input.launch {
             _ui.update { it.copy(busy = true) }
             val body = NotizenJson.patch(*fields)
-            val r = repo.patchTask(id, body, _ui.value.detail)
+            val r = input.told { repo.patchTask(id, body, _ui.value.detail) }
             when {
                 r is NResult.Ok && !r.value.queued -> _ui.update { it.copy(detail = r.value.value ?: it.detail, busy = false) }
                 r is NResult.Ok -> {
@@ -610,7 +614,7 @@ class NotizenTaskViewModel @Inject constructor(
 
     /** „Meine behalten“: this phone's change over the other one. */
     fun keepMine() {
-        viewModelScope.launch {
+        input.launch {
             val now = refused
             refused = null
             _ui.update { it.copy(conflict = false) }
@@ -626,7 +630,7 @@ class NotizenTaskViewModel @Inject constructor(
 
     /** „Die andere laden“: this phone's change is dropped, the task as it is now. */
     fun takeTheirs() {
-        viewModelScope.launch {
+        input.launch {
             refused = null
             _ui.update { it.copy(conflict = false) }
             repo.conflictFor(NotizenOutbox.TASK, id)?.let { repo.dropChange(it) }
@@ -666,7 +670,7 @@ class NotizenTaskViewModel @Inject constructor(
 
     /** A parent ticks the task off for [userId] of the family (the stars go to that person). */
     fun completeFor(userId: Long) {
-        viewModelScope.launch {
+        input.launch {
             _ui.update { it.copy(busy = true) }
             val r = repo.completeTaskFor(id, userId)
             _ui.update { it.copy(busy = false) }
@@ -688,7 +692,7 @@ class NotizenTaskViewModel @Inject constructor(
     /** „Neue Liste“ in the choice: made (also offline), sent, then attached by the number the server gave it. */
     fun attachNew(name: String) {
         if (name.isBlank()) return
-        viewModelScope.launch {
+        input.launch {
             _ui.update { it.copy(busy = true) }
             val uid = hub.addList(name, _ui.value.detail?.listArea ?: repo.currentArea())
             hub.sync()
@@ -700,7 +704,7 @@ class NotizenTaskViewModel @Inject constructor(
 
     fun complete() {
         val t = _ui.value.detail?.task ?: return
-        viewModelScope.launch {
+        input.launch {
             val (tick, next) = repo.completeTask(id, !t.done)
             _message.value = when (tick) {
                 NotizenRepository.Tick.QUEUED -> "queued"
@@ -714,15 +718,15 @@ class NotizenTaskViewModel @Inject constructor(
 
     fun addSubtask(title: String) {
         if (title.isBlank()) return
-        viewModelScope.launch {
-            val r = repo.createTask(NotizenJson.taskBody(title.trim(), parentId = id))
+        input.launch {
+            val r = input.told { repo.createTask(NotizenJson.taskBody(title.trim(), parentId = id)) }
             _message.value = r.code() ?: if (r.valueOrNull()?.offline == true) "queued" else null
             load()
         }
     }
 
     fun toggleSub(subId: Long, done: Boolean) {
-        viewModelScope.launch {
+        input.launch {
             _message.value = when (repo.completeTask(subId, done).first) {
                 NotizenRepository.Tick.FAILED -> "failed"
                 NotizenRepository.Tick.READ_ONLY -> "read_only"
@@ -733,7 +737,7 @@ class NotizenTaskViewModel @Inject constructor(
     }
 
     fun deleteSub(subId: Long) {
-        viewModelScope.launch {
+        input.launch {
             _message.value = repo.deleteTask(subId).code()
             load()
         }
@@ -743,7 +747,7 @@ class NotizenTaskViewModel @Inject constructor(
     fun notHere() { _message.value = "not_here" }
 
     fun delete(done: () -> Unit) {
-        viewModelScope.launch {
+        input.launch {
             val r = repo.deleteTask(id)
             if (r is NResult.Ok) done() else _message.value = r.code()
         }
@@ -751,7 +755,7 @@ class NotizenTaskViewModel @Inject constructor(
 
     /** A picture or file of the phone (read by the screen) → an attachment of the task. */
     fun attach(bytes: ByteArray, mime: String, name: String) {
-        viewModelScope.launch {
+        input.launch {
             _ui.update { it.copy(busy = true) }
             val limit = (_ui.value.me?.attachMB ?: 25) * 1024L * 1024L
             if (bytes.size > limit) {
@@ -774,7 +778,7 @@ class NotizenTaskViewModel @Inject constructor(
     }
 
     fun removeAttachment(a: NAttachment) {
-        viewModelScope.launch {
+        input.launch {
             _message.value = repo.api.deleteAttachment(a.id).code()
             load()
         }
@@ -847,9 +851,12 @@ class NotizenQuickViewModel @Inject constructor(
     private val geofences: com.gatecontrol.android.notizen.NotizenGeofences,
     saved: SavedStateHandle,
 ) : ViewModel() {
+    /** What is typed here belongs to the sign-in the screen was opened under. */
+    private val input = BoundInput(repo.setup, viewModelScope) { _ui.value.let { it.text.isNotBlank() && !it.done } }
+
 
     /** Plugin 1.5.0 (`places`): the choice „Welcher Baumarkt?“ for the place the line names. */
-    val placeChooser = PlaceChooser(repo, viewModelScope) { geofences.position() }
+    val placeChooser = PlaceChooser(repo, input.bound) { geofences.position() }
 
     /** The chip of the place was tapped: the choice — and, for a kind without a remembered place, the search (the tap confirms it). */
     fun openPlace() {
@@ -952,7 +959,7 @@ class NotizenQuickViewModel @Inject constructor(
 
     private fun loadCalendars() {
         if (_ui.value.me?.calendarEvents != true) return
-        viewModelScope.launch {
+        input.launch {
             repo.eventCalendars().valueOrNull()?.value?.let { c -> _ui.update { it.copy(calendars = c) } }
         }
     }
@@ -1024,7 +1031,7 @@ class NotizenQuickViewModel @Inject constructor(
             _ui.update { it.copy(busy = false) }
             return
         }
-        val r = repo.createEvent(com.gatecontrol.android.notizen.NotizenEvents.body(d, null))
+        val r = input.told { repo.createEvent(com.gatecontrol.android.notizen.NotizenEvents.body(d, null)) }
         val refused = (r as? NResult.Failed)?.takeIf { it.http == 503 }?.let { NotizenJson.reason(it.body) ?: "no_calendar" }
         // made (also waiting): „Termin angelegt – Rückgängig“ on the page the entry goes back to
         (r as? NResult.Ok)?.value?.let { w -> repo.offerEventUndo(com.gatecontrol.android.notizen.NotizenEvents.undoOf(w.id, w.queued, System.currentTimeMillis())) }
@@ -1073,7 +1080,7 @@ class NotizenQuickViewModel @Inject constructor(
             _ui.update { it.copy(attach = null, place = null, serverTitle = null) }
             return
         }
-        attachJob = viewModelScope.launch {
+        attachJob = input.launch {
             delay(SUGGEST_MS)
             // one question for both: the list (1.4.0) and the place (1.5.0) — an older plugin leaves the field out
             val v = (repo.api.parse(u.text, u.area, targetList(u)?.takeIf { u.me?.taskTurns == true }) as? NResult.Ok)?.value
@@ -1095,7 +1102,7 @@ class NotizenQuickViewModel @Inject constructor(
     val message: StateFlow<NMessage?> = _message.asStateFlow()
 
     init {
-        viewModelScope.launch {
+        input.launch {
             val me = repo.meOrCached()
             val area = repo.currentArea()
             val nav = repo.nav(area).valueOrNull()?.value
@@ -1122,7 +1129,7 @@ class NotizenQuickViewModel @Inject constructor(
     fun setArea(a: String) {
         _ui.update { it.copy(area = NArea.of(a), listId = null, attachPick = null) }
         suggest()
-        viewModelScope.launch {
+        input.launch {
             val nav = repo.nav(NArea.of(a)).valueOrNull()?.value
             _ui.update { it.copy(nav = nav) }
             reparse()
@@ -1191,7 +1198,7 @@ class NotizenQuickViewModel @Inject constructor(
     fun save() {
         val u = _ui.value
         if (u.text.isBlank() || u.busy) return
-        viewModelScope.launch {
+        input.launch {
             _ui.update { it.copy(busy = true) }
             if (u.event) {
                 saveEvent(u)
@@ -1199,7 +1206,7 @@ class NotizenQuickViewModel @Inject constructor(
             }
             if (u.note) {
                 val (title, body) = NoteMd.splitTitle(u.text)
-                val r = repo.createNote(NotizenJson.noteBody(null, u.area, title, body))
+                val r = input.told { repo.createNote(NotizenJson.noteBody(null, u.area, title, body)) }
                 _ui.update { it.copy(busy = false, done = r is NResult.Ok) }
                 _message.value = r.code() ?: if (r.valueOrNull()?.offline == true) "queued" else "note_saved"
                 return@launch
@@ -1227,7 +1234,7 @@ class NotizenQuickViewModel @Inject constructor(
                 }
                 e.turns?.stars?.takeIf { com.gatecontrol.android.notizen.NotizenTurns.mayGiveStars(u.me, listId) }?.let { addProperty("stars", it) }
             }
-            val r = repo.createTask(body)
+            val r = input.told { repo.createTask(body) }
             _ui.update { it.copy(busy = false, done = r is NResult.Ok) }
             _message.value = r.code() ?: if (r.valueOrNull()?.offline == true) "queued" else "task_saved"
         }

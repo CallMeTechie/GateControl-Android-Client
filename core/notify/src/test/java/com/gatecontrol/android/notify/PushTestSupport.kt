@@ -77,6 +77,8 @@ class TestEndpoint(var url: String, var token: String = "gc_test") : PushEndpoin
     private val http = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
     override fun serverUrl(): String = url
     override fun credentialKey(): String = "$url|$token"
+    var owner: String? = null
+    override fun owner(): String? = owner
     override fun api(serverUrl: String): ApiClient = Retrofit.Builder()
         .baseUrl(if (serverUrl.endsWith("/")) serverUrl else "$serverUrl/")
         .client(http.newBuilder().readTimeout(5, TimeUnit.SECONDS).build())

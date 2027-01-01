@@ -1,5 +1,7 @@
 package com.gatecontrol.android.ui.mail
 
+import com.gatecontrol.android.account.BoundInput
+import com.gatecontrol.android.mail.MResult
 import com.gatecontrol.android.ui.components.rememberLoaded
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -494,10 +496,18 @@ internal fun MailDivider() {
 }
 
 /** A refusal or failure of the Mail plugin as a sentence (the virus scan's codes too, Mail 1.8). */
+/** The answer of [ask], or why it is not asked (any more): the app is signed in as somebody else by now. */
+internal inline fun <T> BoundInput.told(ask: () -> MResult<T>): MResult<T> {
+    if (changed) return MResult.Failed(BoundInput.CHANGED, 0)
+    val r = ask()
+    return if (r !is MResult.Ok && changed) MResult.Failed(BoundInput.CHANGED, 0) else r
+}
+
 internal fun mailText(context: Context, code: String?): String = scanCodeText(context, code) ?: context.getString(
     when (code) {
         "offline", "http_0" -> R.string.mail_err_offline
         "not_configured" -> R.string.mail_err_not_configured
+        BoundInput.CHANGED -> R.string.account_input_former
         "not_allowed", "http_403" -> R.string.mail_err_not_allowed
         "limit" -> R.string.mail_err_limit
         "auth_failed" -> R.string.mail_err_auth_failed

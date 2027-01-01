@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,6 +122,7 @@ fun StoryViewerScreen(
     viewModel: StatusViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val openedFor = rememberSaveable { viewModel.openedFor() }
     val ctx = LocalContext.current
     val res = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
@@ -362,14 +364,14 @@ fun StoryViewerScreen(
                     onReply = { reply = it.take(1000) },
                     busy = ui.busy,
                     onTyping = { typing = it },
-                    onReact = { e -> viewModel.reactBridged(story, e) },
-                    onSend = { viewModel.replyBridged(story, reply.trim()) { reply = "" } },
+                    onReact = { e -> viewModel.reactBridged(openedFor, story, e) },
+                    onSend = { viewModel.replyBridged(openedFor, story, reply.trim()) { reply = "" } },
                 )
             } else if (story != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     REACTIONS.forEach { e ->
                         Box(
-                            Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).clickable(role = Role.Button) { viewModel.react(story, e) },
+                            Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).clickable(role = Role.Button) { viewModel.react(openedFor, story, e) },
                             contentAlignment = Alignment.Center,
                         ) { Text(e, fontSize = 22.sp) }
                     }
@@ -396,7 +398,7 @@ fun StoryViewerScreen(
                     GcIconButton(
                         Icons.AutoMirrored.Filled.Send,
                         stringResource(R.string.chat_send),
-                        onClick = { viewModel.reply(item.user, story, reply.trim()) { reply = "" } },
+                        onClick = { viewModel.reply(openedFor, item.user, story, reply.trim()) { reply = "" } },
                         enabled = reply.isNotBlank() && !ui.busy,
                         tint = Color.White,
                         size = 44.dp,
@@ -430,7 +432,7 @@ fun StoryViewerScreen(
     if (confirmDelete && story != null) {
         ConfirmDialog(stringResource(R.string.chat_story_delete), null, stringResource(R.string.chat_story_delete), {
             confirmDelete = false
-            viewModel.deleteStory(story) { if (item.stories.size <= 1) onClose() }
+            viewModel.deleteStory(openedFor, story) { if (item.stories.size <= 1) onClose() }
         }) { confirmDelete = false }
     }
 }

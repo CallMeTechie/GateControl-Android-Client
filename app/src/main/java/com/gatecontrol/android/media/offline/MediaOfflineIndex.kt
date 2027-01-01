@@ -47,6 +47,7 @@ object MediaOfflineIndex {
         addProperty("dirty", i.dirty)
         addProperty("key", Base64.getEncoder().encodeToString(i.key))
         if (i.restarted) addProperty("restarted", true)
+        i.owner?.let { addProperty("owner", it) }
     }
 
     private fun item(o: JsonObject): OfflineItem? {
@@ -75,6 +76,7 @@ object MediaOfflineIndex {
             playedAt = o.l("playedAt") ?: 0,
             dirty = o.b("dirty") == true,
             restarted = o.b("restarted") == true,
+            owner = o.s("owner"),
             key = key,
         )
     }

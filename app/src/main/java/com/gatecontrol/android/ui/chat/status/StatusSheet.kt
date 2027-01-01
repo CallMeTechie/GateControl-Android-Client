@@ -113,6 +113,7 @@ fun StatusSheet(
     viewModel: StatusViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val openedFor = rememberSaveable { viewModel.openedFor() }
     val people by viewModel.people.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val res = androidx.compose.ui.platform.LocalResources.current
@@ -278,13 +279,13 @@ fun StatusSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GcSecondaryButton(
                     text = stringResource(R.string.chat_status_clear),
-                    onClick = { viewModel.clear(onDismiss) },
+                    onClick = { viewModel.clear(openedFor, onDismiss) },
                     enabled = own != null && !ui.busy,
                     modifier = Modifier.weight(1f),
                 )
                 GcPrimaryButton(
                     text = stringResource(R.string.chat_status_save),
-                    onClick = { viewModel.save(text, preset, until, visibility, chosen.toList(), eta, dest, onDismiss) },
+                    onClick = { viewModel.save(openedFor, text, preset, until, visibility, chosen.toList(), eta, dest, onDismiss) },
                     enabled = !ui.busy && (visibility != ChatStatus.VIS_CUSTOM || chosen.isNotEmpty()),
                     loading = ui.busy,
                     modifier = Modifier.weight(1f),
