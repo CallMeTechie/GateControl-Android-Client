@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.183.2] - 2027-01-01
+
+### Fixes
+- Beim Wechsel des Kontos verwirft die App Antworten, die noch unterwegs sind (#362)
+
+---
+
 ## [1.183.1] - 2027-01-01
 
 ### Fixes
