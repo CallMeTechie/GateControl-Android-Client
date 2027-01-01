@@ -41,6 +41,7 @@ import com.gatecontrol.android.ui.components.GcIcons
 import com.gatecontrol.android.ui.components.GcOutlineButton
 import com.gatecontrol.android.ui.drive.openInBrowser
 import com.gatecontrol.android.ui.remote.ScreenShareSection
+import com.gatecontrol.android.ui.remotefiles.FilesActivity
 import com.gatecontrol.android.ui.terminal.SshConnectSheet
 import com.gatecontrol.android.ui.terminal.SshDeviceCard
 import com.gatecontrol.android.ui.theme.GateControlTheme
@@ -199,6 +200,10 @@ fun RdpContent(
                             isSessionActive = active,
                             onClick = { if (active) TerminalActivity.open(context) else sshViewModel.select(device) },
                             onBrowser = { viewModel.portalUrl()?.let { openInBrowser(context, it) } },
+                            onFiles = {
+                                sshViewModel.openFiles(device)
+                                context.startActivity(FilesActivity.intent(context))
+                            },
                         )
                     }
                 }
@@ -212,6 +217,7 @@ fun RdpContent(
                 onDismiss = { sshViewModel.dismiss() },
                 onOpenWindow = { session, window, record -> sshViewModel.connect(TmuxChoice.Attach(session), record, window) },
                 onKill = { sshViewModel.kill(it) },
+                onConfirm = { sshViewModel.confirm(it) },
             )
         }
 

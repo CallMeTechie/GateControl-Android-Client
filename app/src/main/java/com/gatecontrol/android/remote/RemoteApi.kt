@@ -3,6 +3,8 @@ package com.gatecontrol.android.remote
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.network.ApiClient
 import com.gatecontrol.android.network.ApiClientProvider
+import com.gatecontrol.android.network.FormerSignIn
+import com.gatecontrol.android.remotefiles.FilesJson
 import com.gatecontrol.android.terminal.SshDevices
 import com.gatecontrol.android.terminal.TermJson
 import com.gatecontrol.android.terminal.TermTicket
@@ -14,6 +16,7 @@ import com.gatecontrol.android.terminal.TmuxWindow
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import retrofit2.Response
@@ -24,6 +27,18 @@ import javax.inject.Singleton
 
 /** The answer of ending tmux sessions or windows: the new list of the device, when the server sent one. */
 data class TmuxKillAnswer(val list: TmuxList?)
+
+/** Which server and which sign-in of this app something belongs to. Compared only; the token is in no text of it. */
+class RemoteAccess(val url: String, private val token: String) {
+    override fun equals(other: Any?) = other is RemoteAccess && other.url == url && other.token == token
+    override fun hashCode() = url.hashCode()
+    override fun toString() = "RemoteAccess"
+
+    /** Only for a request to [url]: with this sign-in, whatever the app's is by now. */
+    fun sign(r: okhttp3.Request.Builder) {
+        r.header("X-API-Token", token).tag(FormerSignIn::class.java, FormerSignIn)
+    }
+}
 
 /** Outcome of a call of the screen sharing (plugin „Fernzugriff“ and the core's token). */
 sealed interface RemoteResult<out T> {
@@ -170,14 +185,40 @@ class RemoteApi @Inject constructor(
     }
 
     /** A ticket of the terminal for this app (`via: 'app'`); `record` follows the device's policy for this person. */
-    suspend fun termTicket(deviceId: Long, tmux: TmuxChoice?, recordingPolicy: String, record: Boolean): RemoteResult<TermTicket> {
+    suspend fun termTicket(
+        deviceId: Long,
+        tmux: TmuxChoice?,
+        recordingPolicy: String,
+        record: Boolean,
+        files: Boolean = false,
+        confirm: Boolean = false,
+    ): RemoteResult<TermTicket> {
         if (deviceId <= 0) return RemoteResult.Failed(CODE_INVALID, 0)
-        return call(post("devices/$deviceId/connect", TermJson.connectBody(tmux, recordingPolicy, record))) { TermJson.ticket(it) }
+        return call(post("devices/$deviceId/connect", TermJson.connectBody(tmux, recordingPolicy, record, files, confirm))) { TermJson.ticket(it) }
+    }
+
+    /** A ticket for the files of an SSH device alone (plugin 1.16) → its ref. [confirm]: the person was asked. */
+    suspend fun filesTicket(deviceId: Long, confirm: Boolean): RemoteResult<String> {
+        if (deviceId <= 0) return RemoteResult.Failed(CODE_INVALID, 0)
+        return call(post("devices/$deviceId/files", JsonObject().apply { if (confirm) addProperty("confirm", true) }), FilesJson::ticket)
     }
 
     /** A single-use token (60 s) of GateControl for [ref] — one for every (re)connection. */
     suspend fun termToken(ref: String): RemoteResult<TermToken> =
         call({ remoteTermToken(JsonObject().apply { addProperty("ref", ref) }) }, TermJson::token)
+
+    /** Changes with every new, changed or deleted sign-in ([access] says whether it is another one). */
+    val accessRevision: StateFlow<Long> get() = setupRepository.revision
+
+    /** The sign-in of this app now; null: signed out. */
+    fun access(): RemoteAccess? = if (setupRepository.isConfigured()) RemoteAccess(setupRepository.getServerUrl(), setupRepository.getApiToken()) else null
+
+    /** Is [a] still the sign-in of this app? One that Android cannot read for a moment has not changed. */
+    fun still(a: RemoteAccess): Boolean {
+        val now = access() ?: return (setupRepository.getServerUrl().isNotEmpty() || setupRepository.hasStoredServerUrl()) &&
+            setupRepository.getApiToken().isEmpty() && setupRepository.hasStoredApiToken()
+        return now == a
+    }
 
     /** The server's base address and an OkHttp client with its DNS and headers (for the WebSocket of the relay). */
     fun relayClient(): Pair<String, OkHttpClient>? {

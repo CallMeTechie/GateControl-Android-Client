@@ -2,6 +2,7 @@ package com.gatecontrol.android.terminal
 
 import com.gatecontrol.android.familie.PluginAvailability
 import com.gatecontrol.android.familie.PluginDirectory
+import com.gatecontrol.android.remote.RemoteAccess
 import com.gatecontrol.android.remote.RemoteApi
 import com.gatecontrol.android.remote.RemoteResult
 import com.gatecontrol.android.remote.TmuxKillAnswer
@@ -14,6 +15,7 @@ import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -37,6 +39,9 @@ class SshDevicesViewModelTest {
     private val api = mockk<RemoteApi>()
     private val sessions = mockk<TermSessions>(relaxed = true)
     private val plugins = mockk<PluginDirectory>()
+    private var access: RemoteAccess? = RemoteAccess("https://eins.beispiel/", "eins")
+    private val revision = MutableStateFlow(0L)
+    private val files = mockk<com.gatecontrol.android.remotefiles.RemoteFiles>(relaxed = true)
 
     private val device = SshDevice(2, "appserver", null, true, "term", "gc-appserver", "off")
     private val win0 = TmuxWindow("@1", 0, "bash", true, "bash")
@@ -50,6 +55,10 @@ class SshDevicesViewModelTest {
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         every { sessions.ui } returns MutableStateFlow(null)
+        every { api.access() } answers { access }
+        every { api.still(any()) } answers { firstArg<RemoteAccess>() == access }
+        every { api.accessRevision } returns revision
+        every { sessions.start(any(), any(), any(), any()) } returns true
         every { plugins.state } returns MutableStateFlow(PluginAvailability())
         coEvery { api.tmuxSessions(2) } returns RemoteResult.Ok(list)
     }
@@ -57,7 +66,7 @@ class SshDevicesViewModelTest {
     @AfterEach
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun model() = SshDevicesViewModel(api, sessions, plugins)
+    private fun model() = SshDevicesViewModel(api, sessions, plugins, files)
 
     private fun loaded(vm: SshDevicesViewModel) = (vm.sheet.value!!.tmux as TmuxState.Loaded).list
 
@@ -127,7 +136,108 @@ class SshDevicesViewModelTest {
         advanceUntilIdle()
         vm.connect(TmuxChoice.Attach("gc-appserver"), false, 1)
         advanceUntilIdle()
-        verify { sessions.start(ticket, "appserver", 1) }
+        verify { sessions.start(ticket, "appserver", any(), 1) }
         assertNull(vm.sheet.value)
+    }
+
+    @Test
+    fun `a device that wants a yes before every session gets it once, files are asked for only where they are offered`() = runTest(dispatcher) {
+        val asks = device.copy(confirm = true, files = com.gatecontrol.android.remotefiles.FilesOffer(control = true, sudo = false))
+        coEvery { api.termTicket(2, null, "off", false, files = true, confirm = true) } returns RemoteResult.Failed("offline", 503)
+        val vm = model()
+        vm.select(asks)
+        advanceUntilIdle()
+        vm.connect(null, false)
+        advanceUntilIdle()
+        assertEquals(ConnectAsk(null, false, null), vm.sheet.value!!.confirm)
+        vm.confirm(false)
+        assertNull(vm.sheet.value!!.confirm)
+        coVerify(exactly = 0) { api.termTicket(any(), any(), any(), any(), any(), any()) }
+        vm.connect(null, false)
+        vm.confirm(true)
+        advanceUntilIdle()
+        assertEquals("offline", vm.sheet.value!!.error)
+
+        // an older server says it only when asked: then the question comes
+        coEvery { api.termTicket(2, null, "off", false, files = false, confirm = false) } returns RemoteResult.Failed("confirm_required", 409)
+        vm.select(device)
+        advanceUntilIdle()
+        vm.connect(null, false)
+        advanceUntilIdle()
+        assertNull(vm.sheet.value!!.error)
+        assertEquals(ConnectAsk(null, false, null), vm.sheet.value!!.confirm)
+    }
+
+    @Test
+    fun `signed in otherwise while the ticket was asked for - it is handed over with the sign-in of before`() = runTest(dispatcher) {
+        val before = access!!
+        val ticket = TermTicket("R".repeat(43), 1L, false, null, 2, "appserver")
+        coEvery { api.termTicket(any(), any(), any(), any(), any(), any()) } coAnswers {
+            access = RemoteAccess("https://zwei.beispiel/", "zwei")
+            RemoteResult.Ok(ticket)
+        }
+        every { sessions.start(any(), any(), any(), any()) } answers { api.still(thirdArg()) }
+        val vm = model()
+        vm.select(device)
+        advanceUntilIdle()
+        var opened = 0
+        val job = launch { vm.openTerminal.collect { opened++ } }
+        vm.connect(null, false)
+        advanceUntilIdle()
+        io.mockk.verify(exactly = 1) { sessions.start(ticket, "appserver", before, null) }
+        assertEquals(0, opened)
+        job.cancel()
+    }
+
+    @Test
+    fun `devices of the account before are not shown after the change`() = runTest(dispatcher) {
+        every { plugins.state } returns MutableStateFlow(PluginAvailability(remote = true))
+        coEvery { api.sshDevices() } coAnswers {
+            if (access == RemoteAccess("https://eins.beispiel/", "eins")) {
+                access = RemoteAccess("https://zwei.beispiel/", "zwei")
+                RemoteResult.Ok(SshDevices(listOf(device), true))
+            } else {
+                RemoteResult.Ok(SshDevices(listOf(device.copy(id = 5, name = "neu")), true))
+            }
+        }
+        val vm = model()
+        advanceUntilIdle()
+        assertEquals(emptyList<SshDevice>(), vm.devices.value)
+        revision.value++
+        advanceUntilIdle()
+        assertEquals(listOf("neu"), vm.devices.value.map { it.name })
+    }
+
+    @Test
+    fun `a late refusal of the server before does not lock the same number on the new one`() = runTest(dispatcher) {
+        fun changed() {
+            access = RemoteAccess("https://zwei.beispiel/", "zwei")
+        }
+        coEvery { api.termTicket(any(), any(), any(), any(), any(), any()) } coAnswers {
+            changed()
+            RemoteResult.Failed("host_key_mismatch", 409)
+        }
+        val vm = model()
+        vm.select(device)
+        advanceUntilIdle()
+        vm.connect(null, false)
+        advanceUntilIdle()
+        assertEquals(emptySet<Long>(), vm.locked.value)
+
+        // the same while the tmux sessions are asked for
+        access = RemoteAccess("https://eins.beispiel/", "eins")
+        coEvery { api.tmuxSessions(2) } coAnswers {
+            changed()
+            RemoteResult.Failed("host_key_mismatch", 409)
+        }
+        vm.select(device)
+        advanceUntilIdle()
+        assertEquals(emptySet<Long>(), vm.locked.value)
+
+        // from the server of now it locks
+        coEvery { api.tmuxSessions(2) } returns RemoteResult.Failed("host_key_mismatch", 409)
+        vm.select(device)
+        advanceUntilIdle()
+        assertEquals(setOf(2L), vm.locked.value)
     }
 }

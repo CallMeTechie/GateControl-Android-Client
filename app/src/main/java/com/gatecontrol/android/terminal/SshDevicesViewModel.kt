@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.remote.RemoteApi
 import com.gatecontrol.android.remote.RemoteResult
+import com.gatecontrol.android.remotefiles.FilesTarget
+import com.gatecontrol.android.remotefiles.RemoteFiles
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -12,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -48,7 +51,12 @@ data class SshSheet(
     val error: String? = null,
     val killing: Boolean = false,
     val killError: String? = null,
+    /** „Vor jeder Sitzung bestätigen“: what to do once the person said yes. */
+    val confirm: ConnectAsk? = null,
 )
+
+/** A connection that waits for the person's yes. */
+data class ConnectAsk(val choice: TmuxChoice?, val record: Boolean, val window: Int?)
 
 /**
  * The SSH devices of the plugin „Fernzugriff“ in the Remote segment (app contract stage 3 §1–4) and the sheet that
@@ -59,6 +67,7 @@ class SshDevicesViewModel @Inject constructor(
     private val api: RemoteApi,
     private val sessions: TermSessions,
     plugins: PluginDirectory,
+    private val files: RemoteFiles,
 ) : ViewModel() {
     private val _devices = MutableStateFlow<List<SshDevice>>(emptyList())
     val devices: StateFlow<List<SshDevice>> = _devices.asStateFlow()
@@ -90,6 +99,19 @@ class SshDevicesViewModel @Inject constructor(
                 if (p is TermPhase.Failed && p.verdict == TermProtocol.Verdict.LOCKED) lock(u.deviceId)
             }
         }
+        // another server or account: nothing of the devices before stays on the page
+        viewModelScope.launch {
+            var access = api.access()
+            api.accessRevision.drop(1).collect {
+                if (access?.let(api::still) == true) return@collect
+                access = api.access()
+                dismiss()
+                _devices.value = emptyList()
+                _locked.value = emptySet()
+                files.offered(false)
+                load()
+            }
+        }
         viewModelScope.launch {
             plugins.state.map { it.remote }.distinctUntilChanged().collect { on ->
                 available = on
@@ -100,11 +122,17 @@ class SshDevicesViewModel @Inject constructor(
 
     fun load() {
         if (!available) return
+        val access = api.access() ?: return
         viewModelScope.launch {
-            when (val r = api.sshDevices()) {
+            val r = api.sshDevices()
+            // signed in otherwise meanwhile: these are the devices of the one before
+            if (!api.still(access)) return@launch
+            when (r) {
                 is RemoteResult.Ok -> {
                     _devices.value = r.value.devices
                     _sshRight.value = r.value.sshRight
+                    // „Zu Server hochladen“ in the share sheet only while a device takes files
+                    files.offered(r.value.devices.any { it.files?.control == true })
                 }
                 // keep what is shown; an older plugin without SSH simply has none
                 is RemoteResult.Failed, RemoteResult.Offline -> Unit
@@ -125,8 +153,11 @@ class SshDevicesViewModel @Inject constructor(
     private fun loadTmux(device: SshDevice, quiet: Boolean = false) {
         tmuxJob?.cancel()
         if (!quiet) _sheet.value = _sheet.value?.copy(tmux = TmuxState.Loading)
+        val access = api.access() ?: return
         tmuxJob = viewModelScope.launch {
-            val state = when (val r = api.tmuxSessions(device.id)) {
+            val r = api.tmuxSessions(device.id)
+            if (!api.still(access)) return@launch
+            val state = when (r) {
                 is RemoteResult.Ok -> stateOf(r.value)
                 is RemoteResult.Failed -> when (r.code) {
                     "tmux_unavailable" -> TmuxState.Missing
@@ -158,6 +189,7 @@ class SshDevicesViewModel @Inject constructor(
         val s = _sheet.value ?: return
         if (s.killing || s.connecting || (s.tmux as? TmuxState.Loaded)?.list?.kill != true) return
         val device = s.device
+        val access = api.access() ?: return
         _sheet.value = s.copy(killing = true, killError = null)
         tmuxJob?.cancel()
         viewModelScope.launch {
@@ -166,7 +198,7 @@ class SshDevicesViewModel @Inject constructor(
                 is TmuxKill.Window -> api.tmuxKill(device.id, k.session, k.window)
                 is TmuxKill.Detached -> api.tmuxKillDetached(device.id, k.sessions)
             }
-            if (_sheet.value?.device?.id != device.id) return@launch
+            if (_sheet.value?.device?.id != device.id || !api.still(access)) return@launch
             when (r) {
                 is RemoteResult.Ok -> {
                     val list = r.value.list
@@ -193,27 +225,53 @@ class SshDevicesViewModel @Inject constructor(
     }
 
     /** After the recording hint (when one is due): the ticket, then the terminal; [window]: „Fenster öffnen“. */
-    fun connect(choice: TmuxChoice?, record: Boolean, window: Int? = null) {
+    fun connect(choice: TmuxChoice?, record: Boolean, window: Int? = null) = connect(ConnectAsk(choice, record, window), confirmed = false)
+
+    /** The answer to „Vor jeder Sitzung bestätigen“. */
+    fun confirm(yes: Boolean) {
+        val a = _sheet.value?.confirm ?: return
+        _sheet.value = _sheet.value?.copy(confirm = null)
+        if (yes) connect(a, confirmed = true)
+    }
+
+    private fun connect(a: ConnectAsk, confirmed: Boolean) {
         val s = _sheet.value ?: return
         if (s.connecting || s.killing || s.tmux == TmuxState.Locked) return
-        _sheet.value = s.copy(connecting = true, error = null)
+        if (s.device.confirm && !confirmed) {
+            _sheet.value = s.copy(confirm = a, error = null)
+            return
+        }
+        val (choice, record, window) = a
+        val access = api.access() ?: return
+        _sheet.value = s.copy(connecting = true, error = null, confirm = null)
         viewModelScope.launch {
-            when (val r = api.termTicket(s.device.id, choice, s.device.recording, record)) {
+            val r = api.termTicket(s.device.id, choice, s.device.recording, record, files = s.device.files != null, confirm = confirmed)
+            // a refusal of the server of before says nothing about the device with this number on the new one
+            if (r !is RemoteResult.Ok && !api.still(access)) return@launch
+            when (r) {
                 is RemoteResult.Ok -> {
-                    sessions.start(r.value, s.device.name, window.takeIf { choice is TmuxChoice.Attach })
+                    val started = sessions.start(r.value, s.device.name, access, window.takeIf { choice is TmuxChoice.Attach })
                     _sheet.value = null
-                    _open.trySend(Unit)
+                    if (started) _open.trySend(Unit)
                 }
                 is RemoteResult.Failed -> {
                     if (r.code == "host_key_mismatch") lock(s.device.id)
+                    // switched on since the list was loaded
+                    val ask = r.code == "confirm_required" && !confirmed
                     _sheet.value = _sheet.value?.copy(
-                        connecting = false, error = r.code,
+                        connecting = false, error = r.code.takeIf { !ask }, confirm = a.takeIf { ask },
                         tmux = if (r.code == "host_key_mismatch") TmuxState.Locked else _sheet.value?.tmux ?: TmuxState.None,
                     )
                 }
                 RemoteResult.Offline -> _sheet.value = _sheet.value?.copy(connecting = false, error = "network")
             }
         }
+    }
+
+    /** „Dateien“ on the card: with the running terminal's ticket when there is one, else a ticket of its own. */
+    fun openFiles(device: SshDevice) {
+        if (device.files == null) return
+        files.open(FilesTarget(device.id, device.name, device.confirm), ofTerminal = sessions.ui.value?.deviceId == device.id)
     }
 
     fun dismiss() {

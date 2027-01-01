@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +53,7 @@ fun SshDeviceCard(
     onClick: () -> Unit,
     onBrowser: () -> Unit,
     modifier: Modifier = Modifier,
+    onFiles: () -> Unit = {},
 ) {
     val extra = GateControlTheme.extraColors
     val (statusLabel, statusTone, dotColor) = when {
@@ -129,6 +131,13 @@ fun SshDeviceCard(
                 }
             }
             if (tappable) GcChevron()
+        }
+        // „Dateien“ only where server, plugin and the person's right offer it (contract §2)
+        if (device.files != null && device.online && !device.maintenance && !locked) {
+            GcOutlineButton(
+                text = stringResource(R.string.files_button), onClick = onFiles, icon = GcIcons.Folder, fillWidth = false, minHeight = 40.dp,
+                modifier = Modifier.padding(start = 70.dp, end = 12.dp, bottom = 10.dp).testTag("ssh_files_${device.id}"),
+            )
         }
         when {
             !device.native -> Row(
