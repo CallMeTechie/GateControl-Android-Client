@@ -422,12 +422,14 @@ object DriveJson {
         takenAt: String? = null,
         geo: com.gatecontrol.android.drive.work.GeoPoint? = null,
         durationMs: Long? = null,
+        baseRev: Int? = null,
     ) = JsonObject().apply {
         addProperty("mediaId", mediaId)
         addProperty("parentId", parentId)
         addProperty("name", name)
         if (mtimeMs != null && mtimeMs > 0) addProperty("mtime", mtimeMs)
         addProperty("onConflict", onConflict)
+        if (baseRev != null) addProperty("baseRev", baseRev)
         // The recognised text of a scan (Drive 1.3+ makes it searchable; older ones ignore it).
         if (!text.isNullOrBlank()) addProperty("text", text.take(TEXT_MAX))
         // When a photo was taken (only sent when the server has `takenAt`).
@@ -439,12 +441,13 @@ object DriveJson {
     }
 
     /** An empty file (feature `emptyFiles`): no media, just its place, name and size 0. */
-    fun emptyCommitBody(parentId: Long, name: String, mime: String?, onConflict: String) = JsonObject().apply {
+    fun emptyCommitBody(parentId: Long, name: String, mime: String?, onConflict: String, baseRev: Int? = null) = JsonObject().apply {
         addProperty("parentId", parentId)
         addProperty("name", name)
         addProperty("size", 0)
         mime?.takeIf { it.isNotBlank() && it.length <= 100 }?.let { addProperty("mime", it) }
         addProperty("onConflict", onConflict)
+        if (baseRev != null) addProperty("baseRev", baseRev)
     }
 
     fun linkBody(nodeId: Long, mode: String, expires: String, pin: String?) = JsonObject().apply {

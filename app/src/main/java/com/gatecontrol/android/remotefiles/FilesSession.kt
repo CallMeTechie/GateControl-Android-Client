@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** What the choice of a folder shows. */
-data class BrowseUi(val dir: String? = null, val crumbs: List<Crumb> = emptyList(), val folders: List<FEntry> = emptyList(), val loading: Boolean = true, val fault: Words? = null)
+data class BrowseUi(val dir: String? = null, val crumbs: List<Crumb> = emptyList(), val folders: List<FEntry> = emptyList(), val loading: Boolean = true, val fault: Words? = null, val becomes: String? = null)
 
 /** „Kopieren nach …“: the folders of the device, one level at a time. */
 class FolderBrowser(private val core: FilesCore, private val w: Where) {
@@ -27,7 +27,7 @@ class FolderBrowser(private val core: FilesCore, private val w: Where) {
             _ui.value = try {
                 val l = FilesJson.listing(core.act(w.copy(dir = dir), "list")) ?: throw FilesFault("other")
                 val all = l.entries.filter { it.isFolder && (core.now.hidden || !it.hidden) }
-                BrowseUi(l.dir, l.crumbs, FilesKit.sort(all, SortBy.NAME, false, core.locale()), loading = false)
+                BrowseUi(l.dir, l.crumbs, FilesKit.sort(all, SortBy.NAME, false, core.locale()), loading = false, becomes = l.becomes)
             } catch (e: FilesFault) {
                 // where it stood still counts, there is a way back
                 _ui.value.copy(loading = false, folders = emptyList(), fault = core.fault(e.code, null, w))
@@ -207,7 +207,7 @@ class FilesSession(
             val name = askName(t(R.string.files_new_folder), "", t(R.string.files_create)) ?: return@go
             try {
                 val r = FilesJson.finished(core.during { core.act(w, "mkdir", "name" to name) })
-                val notes = core.notes(r.root, r.special)
+                val notes = core.notes(r.root, r.special, r.group)
                 after(w)
                 if (notes.isNotEmpty()) core.tell(p(name), *notes.toTypedArray())
             } catch (e: FilesFault) {
@@ -369,6 +369,8 @@ class FilesSession(
         var tight = 0
         var root = 0
         var special = 0
+        var group = 0
+        var given = 0
         var always: String? = null
         var error: String? = null
         try {
@@ -401,6 +403,8 @@ class FilesSession(
                             tight += r.tight
                             root += r.root
                             special += r.special
+                            group += r.group
+                            given += r.given
                             if (r.error != null) {
                                 core.lost(r.error, w)
                                 throw FilesFault(r.error)
@@ -429,7 +433,7 @@ class FilesSession(
         val says = failures(bad, of, w).toMutableList()
         if (kept.isNotEmpty()) says += j(t(R.string.files_paste_kept, of[kept[0]]?.name ?: "?"), if (kept.size > 1) n(R.plurals.files_and_more, kept.size - 1) else null)
         if (tight > 0) says += n(R.plurals.files_paste_tight, tight)
-        says += core.notes(root, special)
+        says += core.notes(root, special, group, given)
         if (error != null && error != "stopped" && !row.stopped) says += partly(done.size, list.size, error, w)
         if (says.isNotEmpty()) core.tell(t(if (move) R.string.files_move_short else R.string.files_copy_short), *says.toTypedArray())
         val e = failed.firstOrNull { it.second == "system" }?.let { of[it.first] } ?: return

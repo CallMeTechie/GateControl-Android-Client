@@ -3,6 +3,7 @@ package com.gatecontrol.android.notizen
 import android.content.Context
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.dataOwner
 import com.gatecontrol.android.data.readSignIn
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -34,10 +35,9 @@ class NotizenCache @Inject constructor(
 
     /** The directory of the sign-in the work began under; null once it changed (nothing is read or stored) or cannot be read. */
     private fun ownerDir(): File? {
-        val now = setupRepository.readSignIn() ?: return null
-        val mine = SignIn.bound() ?: now
-        if (mine.owner != now.owner) return null
-        return mine.owner.takeIf { it.isNotEmpty() }?.let { File(root(), it) }
+        val now = setupRepository.dataOwner() ?: return null
+        if (SignIn.bound().let { it != null && it.owner != now }) return null
+        return now.takeIf { it.isNotEmpty() }?.let { File(root(), it) }
     }
 
     private fun name(key: String): String = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
@@ -45,7 +45,7 @@ class NotizenCache @Inject constructor(
     private suspend fun <T> io(block: (File) -> T?): T? = withContext(Dispatchers.IO) {
         mutex.withLock {
             val dir = ownerDir() ?: return@withLock null
-            root().listFiles()?.filter { it.name != dir.name }?.forEach { runCatching { it.deleteRecursively() } }
+            if (setupRepository.readSignIn()?.owner == dir.name) root().listFiles()?.filter { it.name != dir.name }?.forEach { runCatching { it.deleteRecursively() } }
             runCatching { block(dir) }.getOrNull()
         }
     }
@@ -89,8 +89,13 @@ class NotizenCache @Inject constructor(
 
     // ── the outbox ──────────────────────────────────────────
 
-    /** The outbox ([NotizenOutbox.State]: what waits, the ids the server gave things made offline). */
-    suspend fun outbox(): NotizenOutbox.State = io { dir -> read(File(dir, OUTBOX))?.let { NotizenOutbox.stateFromJson(it) } } ?: NotizenOutbox.State()
+    /**
+     * The outbox ([NotizenOutbox.State]: what waits, the ids the server gave things made offline). Null: nobody knows right
+     * now whose it is — that is not an empty one, which would be written over what waits.
+     */
+    suspend fun outbox(): NotizenOutbox.State? = io { dir ->
+        runCatching { read(File(dir, OUTBOX))?.let { NotizenOutbox.stateFromJson(it) } }.getOrNull() ?: NotizenOutbox.State()
+    }
 
     suspend fun putOutbox(state: NotizenOutbox.State) {
         io { dir -> write(File(dir, OUTBOX), NotizenOutbox.stateToJson(state)) }
@@ -117,12 +122,12 @@ class NotizenCache @Inject constructor(
         io { dir -> write(File(dir, "places-state.json"), state.toJson()) }
     }
 
-    /** Everything of this plugin on the phone goes (another login, the plugin gone). */
     /** The server no longer takes the token: the copies go, the outbox stays (the same person may sign in again). */
     suspend fun wipeCopies() {
         io { dir -> dir.listFiles()?.filter { it.name != OUTBOX }?.forEach { it.deleteRecursively() } }
     }
 
+    /** Everything of this plugin on the phone goes (another login, the plugin gone). */
     suspend fun wipe() {
         withContext(Dispatchers.IO) { mutex.withLock { runCatching { root().deleteRecursively() } } }
     }

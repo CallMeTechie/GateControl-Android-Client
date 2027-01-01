@@ -5,11 +5,12 @@ import com.gatecontrol.android.common.ServerAddress
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
-class SetupRepository @Inject constructor(private val storage: EncryptedStorage) {
+/** The app's sign-in; one for the whole process (DataModule). */
+class SetupRepository(
+    private val storage: EncryptedStorage,
+    private val last: LastOwner = object : LastOwner { override var owner: String? = null },
+) {
 
     companion object {
         private const val KEY_SERVER_URL = "server_url"
@@ -28,14 +29,21 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
 
     private val _revision = MutableStateFlow(0L)
 
-    /** Bumped whenever server URL or token are saved or the setup is reset (never carries them). */
+    /** Bumped whenever server URL or token are saved or the setup is reset (never carries them); together with them ([atOneMoment]). */
     val revision: StateFlow<Long> = _revision.asStateFlow()
 
     init {
+        SignIn.last = this to last
         LoginOwner.kept = object : LoginOwner.Kept {
             override fun keyOf(raw: String): String? = keptPair()?.takeIf { it.first == raw }?.second
             override fun unreadable(): Boolean = storage.contains(KEY_KEPT) && keptPair() == null
         }
+        rememberOwner()
+    }
+
+    /** Here, in [save] and after [restoreServerUrl] only: a look at the sign-in takes no lock and writes nothing. */
+    private fun rememberOwner() {
+        readSignIn()?.takeIf { it.complete }?.let { if (last.owner != it.owner) last.owner = it.owner }
     }
 
     private fun keptPair(): Pair<String, String>? = storage.getString(KEY_KEPT, "").split(' ').takeIf { it.size == 2 }?.let { it[0] to it[1] }
@@ -72,8 +80,9 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
                 )
                 if (storage.contains(KEY_EXPIRED)) storage.remove(KEY_EXPIRED)
                 if (storage.contains(KEY_PERSON)) storage.remove(KEY_PERSON)
+                last.owner = LoginOwner.key(url, apiToken)
+                _revision.value += 1
             }
-            _revision.value += 1
         }
     }
 
@@ -92,8 +101,10 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
     fun expire() {
         synchronized(SignIn.lock) {
             storage.putString(KEY_EXPIRED, "1")
-            SignIn.changing { storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY, KEY_SERVER_URL, KEY_API_TOKEN, KEY_KEPT, KEY_EXPIRED)) }
-            _revision.value += 1
+            SignIn.changing {
+                storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY, KEY_SERVER_URL, KEY_API_TOKEN, KEY_KEPT, KEY_EXPIRED))
+                _revision.value += 1
+            }
         }
     }
 
@@ -115,8 +126,11 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
     fun restoreServerUrl(serverUrl: String): Boolean {
         if (serverUrl.isBlank() || hasStoredServerUrl()) return false
         synchronized(SignIn.lock) {
-            SignIn.changing { storage.commitBatch(KEY_SERVER_URL to serverUrl) }
-            _revision.value += 1
+            SignIn.changing {
+                storage.commitBatch(KEY_SERVER_URL to serverUrl)
+                _revision.value += 1
+            }
+            rememberOwner()
         }
         return true
     }
@@ -148,8 +162,11 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
     /** Reset the setup. The device ID stays so machine binding survives a reset. */
     fun clear() {
         synchronized(SignIn.lock) {
-            SignIn.changing { storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY)) }
-            _revision.value += 1
+            SignIn.changing {
+                storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY))
+                last.owner = null
+                _revision.value += 1
+            }
         }
     }
 }

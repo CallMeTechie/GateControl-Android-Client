@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.holds
 import com.gatecontrol.android.data.signIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,7 +44,7 @@ class DrivePlacesPrefs @Inject constructor(
     private fun owner() = setup.signIn().owner
 
     private fun mine() {
-        if (prefs.getString(KEY_OWNER, null) == owner()) return
+        if (setup.holds(prefs.getString(KEY_OWNER, null))) return
         prefs.edit {
             clear()
             putString(KEY_OWNER, owner())
@@ -60,7 +61,7 @@ class DrivePlacesPrefs @Inject constructor(
     val geo: StateFlow<GeoProgress> = _geo.asStateFlow()
 
     private fun read(): PlacesSettings {
-        if (prefs.getString(KEY_OWNER, null) != owner()) return PlacesSettings()
+        if (!setup.holds(prefs.getString(KEY_OWNER, null))) return PlacesSettings()
         return PlacesSettings(
             keepGeo = prefs.getBoolean(KEY_KEEP_GEO, true),
             stripGeoOnShare = if (prefs.contains(KEY_STRIP)) prefs.getBoolean(KEY_STRIP, true) else null,
@@ -71,7 +72,7 @@ class DrivePlacesPrefs @Inject constructor(
         )
     }
 
-    private fun readGeo(): GeoProgress = if (prefs.getString(KEY_OWNER, null) != owner()) GeoProgress() else GeoProgress(
+    private fun readGeo(): GeoProgress = if (!setup.holds(prefs.getString(KEY_OWNER, null))) GeoProgress() else GeoProgress(
         looked = prefs.getInt(KEY_GEO_LOOKED, 0),
         located = prefs.getInt(KEY_GEO_LOCATED, 0),
         lastRunAt = prefs.getLong(KEY_GEO_LAST, 0L),
@@ -122,7 +123,7 @@ class DrivePlacesPrefs @Inject constructor(
     }
 
     fun pending(): List<Pending> {
-        if (prefs.getString(KEY_OWNER, null) != owner()) return emptyList()
+        if (!setup.holds(prefs.getString(KEY_OWNER, null))) return emptyList()
         return prefs.getString(KEY_PENDING, null).orEmpty().split(';').mapNotNull { e ->
             val (n, m) = e.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
             Pending(n.toLongOrNull() ?: return@mapNotNull null, m.toLongOrNull() ?: return@mapNotNull null)
@@ -136,14 +137,14 @@ class DrivePlacesPrefs @Inject constructor(
 
     // ─── the backfill's place in Drive's lists ───────────────────────
 
-    fun cursor(key: String): String? = if (prefs.getString(KEY_OWNER, null) == owner()) prefs.getString(key, null) else null
+    fun cursor(key: String): String? = if (setup.holds(prefs.getString(KEY_OWNER, null))) prefs.getString(key, null) else null
 
     fun setCursor(key: String, value: String?) {
         mine()
         prefs.edit { if (value == null) remove(key) else putString(key, value) }
     }
 
-    fun passAt(key: String): Long = if (prefs.getString(KEY_OWNER, null) == owner()) prefs.getLong("$key.at", 0L) else 0L
+    fun passAt(key: String): Long = if (setup.holds(prefs.getString(KEY_OWNER, null))) prefs.getLong("$key.at", 0L) else 0L
 
     fun setPassAt(key: String, at: Long) {
         mine()

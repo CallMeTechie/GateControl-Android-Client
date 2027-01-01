@@ -2,6 +2,7 @@ package com.gatecontrol.android.vault
 
 import android.content.Context
 import com.gatecontrol.android.data.SetupRepository
+import com.gatecontrol.android.data.dataOwner
 import com.gatecontrol.android.data.signIn
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -107,9 +108,9 @@ class VaultStore @Inject constructor(
 
     private fun file(owner: String) = File(dir, "state-$owner.json")
 
+    /** [owner]: as the caller looked it up, so its copy is never taken for an empty one because of a second look. */
     @Synchronized
-    fun load(): VaultState {
-        val owner = owner()
+    fun load(owner: String): VaultState {
         if (owner.isEmpty()) return VaultState()
         val f = file(owner)
         if (!f.exists()) return VaultState()
@@ -121,7 +122,8 @@ class VaultStore @Inject constructor(
     @Synchronized
     fun save(state: VaultState, owner: String) {
         // Another sign-in meanwhile: the former one's entries are not written into its copy.
-        if (owner.isEmpty() || owner != owner()) return
+        // (Not readable for a moment: the file is [owner]'s own, so it is written.)
+        if (owner.isEmpty() || setupRepository.dataOwner().let { it != null && it != owner }) return
         dir.mkdirs()
         val tmp = File(dir, "state-$owner.json.tmp")
         tmp.writeText(state.toJson(owner).toString())

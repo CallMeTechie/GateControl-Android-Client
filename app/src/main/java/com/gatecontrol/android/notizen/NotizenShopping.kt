@@ -90,7 +90,7 @@ class NotizenShopping @Inject constructor(
         store.current()
     }
 
-    override suspend fun unsent(): Int = store.current().outbox.size
+    override suspend fun unsent(): Int = store.unsent()
 
     init {
         // the server says lists or entries changed (or the stream is back): the copy follows

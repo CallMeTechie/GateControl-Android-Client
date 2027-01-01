@@ -381,6 +381,8 @@ internal fun driveText(context: Context, code: String): String = driveScanText(c
     "no_seat" -> context.getString(R.string.drive_no_seat)
     "exists", "conflict" -> context.getString(R.string.drive_code_exists)
     "forbidden", "login_required" -> context.getString(R.string.drive_code_forbidden)
+    com.gatecontrol.android.drive.DriveWritten.WHOSE -> context.getString(R.string.drive_code_whose)
+    "waiting_full" -> context.getString(R.string.drive_code_waiting_full)
     "quota" -> context.getString(R.string.drive_code_quota)
     "invalid" -> context.getString(R.string.drive_code_invalid)
     "not_found" -> context.getString(R.string.drive_code_not_found)
@@ -472,7 +474,8 @@ internal fun DriveFab(
     jobs: List<DriveOps.Job> = emptyList(),
 ) {
     val uploading = uploads.any { it.state == DriveTransfers.State.QUEUED || it.state == DriveTransfers.State.RUNNING || it.state == DriveTransfers.State.CONFLICT }
-    val failed = uploads.any { it.state == DriveTransfers.State.FAILED }
+    // a failed one stays until it was seen, one that landed beside a newer state too
+    val failed = uploads.any { it.state == DriveTransfers.State.FAILED || it.beside != null }
     LaunchedEffect(uploading, failed, uploads.size) {
         if (!uploading && !failed && uploads.isNotEmpty()) {
             delay(1_200)
@@ -553,6 +556,7 @@ internal fun UploadsSheet(
     uploads: List<DriveTransfers.Upload>,
     onConflict: (DriveTransfers.Upload) -> Unit,
     onClear: () -> Unit,
+    onRetry: (DriveTransfers.Upload) -> Unit = {},
     jobs: List<DriveOps.Job> = emptyList(),
     onCancelJob: (String) -> Unit = {},
 ) {
@@ -575,20 +579,23 @@ internal fun UploadsSheet(
                         when (u.code) {
                             "device_locked" -> stringResource(R.string.drive_upload_paused_locked)
                             "wifi_wait" -> stringResource(R.string.drive_upload_wifi_wait)
+                            "network_wait" -> stringResource(R.string.drive_upload_network_wait)
                             else -> stringResource(R.string.drive_upload_waiting)
                         }
                     DriveTransfers.State.RUNNING -> if (u.total > 0) "${DriveLogic.size(u.sent)} / ${DriveLogic.size(u.total)}" else DriveLogic.size(u.sent)
                     DriveTransfers.State.CONFLICT -> stringResource(R.string.drive_upload_conflict)
-                    DriveTransfers.State.DONE -> stringResource(R.string.drive_upload_done)
+                    DriveTransfers.State.DONE -> u.beside?.let { stringResource(R.string.drive_upload_beside, it) } ?: stringResource(R.string.drive_upload_done)
                     DriveTransfers.State.SAME -> stringResource(R.string.drive_upload_same)
                     DriveTransfers.State.SKIPPED -> stringResource(R.string.drive_upload_skipped)
                     // the virus scan rejected it (`422 infected`): "<Name> abgelehnt – Schadsoftware gefunden."
                     DriveTransfers.State.FAILED -> if (u.code == MediaScanJson.INFECTED) {
                         scanCodeText(LocalContext.current, u.code, name = u.name).orEmpty()
                     } else {
-                        stringResource(R.string.drive_upload_failed, driveMessage(u.code).orEmpty())
+                        stringResource(R.string.drive_upload_failed, driveMessage(u.code).orEmpty()) +
+                            if (u.kept) " " + stringResource(if (u.code == com.gatecontrol.android.drive.DriveWritten.WHOSE) R.string.drive_upload_kept_whose else R.string.drive_upload_kept) else ""
                     }
                 }
+                val context = LocalContext.current
                 val tint = when {
                     u.state == DriveTransfers.State.FAILED -> MaterialTheme.colorScheme.error
                     u.state == DriveTransfers.State.CONFLICT || u.code == "device_locked" -> x.warn
@@ -596,9 +603,9 @@ internal fun UploadsSheet(
                 }
                 Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                     GcListRow(
-                        title = u.name,
-                        description = line,
-                        onClick = if (u.state == DriveTransfers.State.CONFLICT) ({ onConflict(u) }) else null,
+                        title = if (u.name.isEmpty()) stringResource(R.string.drive_upload_unknown) else u.name,
+                        description = u.writtenMs?.let { com.gatecontrol.android.drive.DriveUploadNotice.unknown(context, it, u.total) + "\n" + line } ?: line,
+                        onClick = if (u.state == DriveTransfers.State.CONFLICT) ({ onConflict(u) }) else if (u.kept) ({ onRetry(u) }) else null,
                         titleColor = MaterialTheme.colorScheme.onSurface,
                     )
                     val p = when {

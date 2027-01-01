@@ -8,6 +8,7 @@ import androidx.core.content.edit
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.holds
 import com.gatecontrol.android.data.keep
 import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
@@ -99,7 +100,7 @@ class DriveFolderBackup @Inject constructor(
 
     private fun owner() = setup.signIn().owner
 
-    private fun mine() = prefs.getString(KEY_OWNER, null) == owner()
+    private fun mine() = setup.holds(prefs.getString(KEY_OWNER, null))
 
     private fun readSettings(): DriveFolderSettings = if (!mine()) {
         DriveFolderSettings()

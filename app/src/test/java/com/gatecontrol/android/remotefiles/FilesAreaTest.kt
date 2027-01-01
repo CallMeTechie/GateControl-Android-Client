@@ -622,6 +622,33 @@ class FilesAreaTest {
     }
 
     @Test
+    fun `no bin of the account, no further channel - each says what it is`() {
+        val s = session()
+        assertEquals(s.core.why("no_trash", false).id(), s.core.why("no_own_trash", false).id())
+        // as administrator too: not the advice to end it
+        assertEquals(R.string.files_err_no_trash, s.core.why("no_own_trash", true).id())
+        assertEquals(R.string.files_err_exec_refused, s.core.why("exec_refused", true).id())
+        assertEquals(R.string.files_err_exec_failed, s.core.why("exec_failed", false).id())
+    }
+
+    @Test
+    fun `uploads that lost their group are said once, counted together`() = runBlocking {
+        val s = opened()
+        server.before = { op, b, _ ->
+            if (op == "upload_finish") {
+                server.uploads.remove(b!!["upload"].asString)
+                ok("id" to "YQ", "group" to 1)
+            } else {
+                null
+            }
+        }
+        s.send(Bytes("a.txt", "a".toByteArray()), Bytes("b.txt", "b".toByteArray()))
+        val line = s.reply<FilesAsk.Choice>(null).lines.single() as Words.Count
+        assertEquals(R.plurals.files_group_gone, line.id)
+        assertEquals(2, line.n)
+    }
+
+    @Test
     fun `the lost rights of an account - as administrator another way out than as root himself`() {
         val s = session()
         assertEquals(R.string.files_err_account_lost_root, s.core.why("account_lost", true).id())
@@ -658,7 +685,7 @@ class FilesAreaTest {
                     3 -> ok("state" to "ask", "at" to 0, "of" to 1, "asks" to com.google.gson.JsonParser.parseString("""{"id":"${id("a.txt")}"}"""))
                     else -> {
                         assertEquals("replace", b!!["answer"].asJsonObject["taken"].asString)
-                        ok("state" to "done", "at" to 1, "of" to 1, "done" to com.google.gson.JsonParser.parseString("""["${id("a.txt")}"]"""), "tight" to 1)
+                        ok("state" to "done", "at" to 1, "of" to 1, "done" to com.google.gson.JsonParser.parseString("""["${id("a.txt")}"]"""), "tight" to 1, "given" to 2)
                     }
                 }
                 else -> null
@@ -668,7 +695,7 @@ class FilesAreaTest {
         on { s.paste(s.state.value.entries, false) }
         s.reply<FilesAsk.Folder>(id("/home"))
         assertEquals("a.txt", s.reply<FilesAsk.Taken>(TakenAnswer("replace", false)).name)
-        assertEquals(R.plurals.files_paste_tight, s.reply<FilesAsk.Choice>(null).lines.single().id())
+        assertEquals(listOf(R.plurals.files_paste_tight, R.plurals.files_paste_given), s.reply<FilesAsk.Choice>(null).lines.map { it.id() })
         assertFalse(s.state.value.transferring)
         assertEquals(id("/home"), server.bodies.last { it["op"].asString == "paste" }["to"].asString)
     }

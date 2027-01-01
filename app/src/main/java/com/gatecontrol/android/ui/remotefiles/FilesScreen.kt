@@ -304,7 +304,7 @@ private fun Head(session: FilesSession, s: FilesState, onBack: () -> Unit, onTra
                 }
                 if (s.sudo && !s.root) item(GcIcons.ShieldCheck, stringResource(R.string.files_root_open), run = session::becomeRoot)
                 if (s.bin == null) item(GcIcons.Trash, stringResource(R.string.files_bin), run = session::openBin)
-                if (s.bin != null && s.write && s.bin.isNotEmpty()) item(GcIcons.Trash, stringResource(R.string.files_bin_empty), danger = true, run = session::emptyBin)
+                if (s.bin != null && s.write && s.bin.isNotEmpty() && s.unread == null) item(GcIcons.Trash, stringResource(R.string.files_bin_empty), danger = true, run = session::emptyBin)
                 if (s.transfers.isNotEmpty()) item(GcIcons.Download, stringResource(R.string.files_show_transfers), run = onTransfers)
             }
         }
@@ -505,7 +505,7 @@ private fun BinList(session: FilesSession, s: FilesState, items: List<BinItem>) 
     // what is missing is said above the list, not to be missed
     s.unread?.let { code ->
         Text(
-            stringResource(R.string.files_bin_unread) + " " + words(session.core.why(code, s.root)), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+            (if (code == "account_trash") "" else stringResource(R.string.files_bin_unread) + " ") + words(session.core.why(code, s.root)), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(GateControlTheme.extraColors.errorBg).padding(12.dp).testTag("bin_unread"),
         )
     }

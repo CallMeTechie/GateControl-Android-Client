@@ -408,6 +408,17 @@ class FilesUiTest {
         shoot("loeschen-konto")
     }
 
+    @Test
+    fun `a bin with unsafe rights says only that, and cannot be emptied`() {
+        folder()
+        session.core.set { copy(unread = "account_trash", bin = listOf(BinItem("b", "nginx.conf", "/etc/nginx", (now - day) * 1000, "file", 90, "root"))) }
+        show()
+        rule.onNodeWithText("Der Papierkorb dieses Kontos hat unsichere Rechte", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("lässt sich gerade nicht lesen", substring = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("Mehr").performClick()
+        rule.onNodeWithText("Papierkorb leeren").assertDoesNotExist()
+    }
+
     @Test fun `two bins light`() = twoBins()
 
     @Test

@@ -14,9 +14,11 @@ import kotlin.coroutines.CoroutineContext
  * The sign-in (server and token) something was asked for with. Remembered before a request, compared after it: an
  * answer, or a change on its way, never ends up with the sign-in that came after it. Never prints the token.
  */
-class SignIn(val serverUrl: String, private val token: String) {
+class SignIn internal constructor(val serverUrl: String, private val token: String, known: String?) {
+    constructor(serverUrl: String, token: String) : this(serverUrl, token, null)
+
     /** Under this key the caches keep their data ([LoginOwner]), as it was when the sign-in was looked at. */
-    val owner: String = LoginOwner.key(serverUrl, token)
+    val owner: String = known ?: LoginOwner.key(serverUrl, token)
 
     /** A server and a token. */
     val complete: Boolean get() = serverUrl.isNotEmpty() && token.isNotEmpty()
@@ -36,6 +38,9 @@ class SignIn(val serverUrl: String, private val token: String) {
 
         /** Held while the sign-in changes ([SetupRepository]) and while an answer is stored ([keep]). */
         internal val lock = Any()
+
+        /** The app's sign-in and where its last known owner is kept ([SetupRepository]). */
+        @Volatile internal var last: Pair<SetupRepository, LastOwner>? = null
 
         /** Odd while address and token are being replaced: whoever looks then would get one of each ([consistent]). */
         private val change = java.util.concurrent.atomic.AtomicLong()
@@ -77,14 +82,41 @@ class SignIn(val serverUrl: String, private val token: String) {
     }
 }
 
+/**
+ * The key ([SignIn.owner]) of the last sign-in that could be read, kept outside the encrypted storage (it is a hash). While
+ * the sign-in cannot be read, or its address got lost, the data on the phone is still that one's.
+ */
+interface LastOwner {
+    var owner: String?
+}
+
 /** The app was signed in anew (or out) meanwhile: what was under way belongs to the former sign-in. */
 class SignInChangedException : IOException("sign-in changed")
 
 /** For a screen: what it starts belongs to the sign-in it was opened under (`launch(signIn.asContext())`). */
 fun SignIn.asContext(): CoroutineContext = SignIn.Bound(this)
 
-/** The sign-in now (not [SignIn.complete] when signed out). */
-fun SetupRepository.signIn(): SignIn = SignIn.consistent { SignIn(getServerUrl(), getApiToken()) }
+/**
+ * The sign-in now (not [SignIn.complete] when signed out). While nobody can read it ([readSignIn]) its [SignIn.owner] is
+ * the last one known: what is stored then lands with the data it belongs to.
+ */
+fun SetupRepository.signIn(): SignIn = SignIn.consistent {
+    readSignIn() ?: SignIn(getServerUrl(), getApiToken(), lastOwner()?.owner)
+}
+
+/**
+ * Whose the data on the phone is, for loading it and adding to it — not for deleting ([readSignIn]). Null: neither the
+ * sign-in nor the last one is known, then nothing counts as loaded and nothing is written over it.
+ */
+fun SetupRepository.dataOwner(): String? = SignIn.consistent { readSignIn()?.owner ?: lastOwner()?.owner }
+
+/**
+ * Is what was kept under the key [kept] the present sign-in's? Yes as long as nobody knows who is signed in: settings are
+ * not emptied because of a passing error ([KeepsSignInData.dropFormer] does it after a real change).
+ */
+fun SetupRepository.holds(kept: String?): Boolean = dataOwner().let { if (it == null) kept != null else kept == it }
+
+private fun SetupRepository.lastOwner(): LastOwner? = SignIn.last?.takeIf { it.first === this }?.second
 
 /**
  * The sign-in now, or null while nobody knows it: Android cannot read it though it is there (a passing error of its key
@@ -116,7 +148,8 @@ fun SetupRepository.signInUnreadable(): Boolean = SignIn.consistent { signInUnre
 fun SetupRepository.isStill(s: SignIn): Boolean {
     fun same(now: String, then: String, stored: () -> Boolean) = now == then || (now.isEmpty() && stored())
     if (same(getServerUrl(), s.serverUrl, ::hasStoredServerUrl) && same(getApiToken(), s.header(), ::hasStoredApiToken)) return true
-    return s.complete && signIn().let { it.complete && it.owner == s.owner }
+    // complete, or nobody knows it and the last one known is that of [s]
+    return atOneMoment { signIn().let { it.owner.isNotEmpty() && it.owner == s.owner && (it.complete || readSignIn() == null) } }
 }
 
 /**

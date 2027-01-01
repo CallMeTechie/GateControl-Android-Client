@@ -289,4 +289,45 @@ class ShoppingHubSyncTest {
         assertNull(store.current().server.serverTime)
         scope.cancel()
     }
+
+    // ── the copy on the phone ───────────────────────────────
+
+    private class Disk(var data: ShoppingData?, @Volatile var owner: String?) : ShoppingStore.Files {
+        override fun ownerKey(): String = owner.orEmpty()
+        override fun ownerNow(): String? = owner
+        override fun read(): ShoppingData? = data
+        override fun write(data: ShoppingData) { this.data = data }
+    }
+
+    @Test
+    fun `an edit while the copy cannot be loaded waits and is added to it`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val before = queue(synced(), checkMilch).copy(owner = "me")
+        val disk = Disk(before, null)
+        val store = ShoppingStore(scope, disk, Hub(server), debounceMs = 60_000)
+        store.edit(checkBrot)
+        store.sync()
+        store.clear()
+        kotlinx.coroutines.delay(400)
+        assertEquals(before, disk.data)
+        assertEquals(1, store.unsent())
+        disk.owner = "me"
+        kotlinx.coroutines.withTimeout(5_000) { while (disk.data!!.outbox.size < 2) kotlinx.coroutines.delay(20) }
+        assertEquals(listOf(checkMilch, checkBrot), disk.data!!.outbox.map { it.op })
+        assertEquals(2, store.unsent())
+        scope.cancel()
+    }
+
+    @Test
+    fun `such an edit never lands with somebody else`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val disk = Disk(queue(synced(), checkMilch).copy(owner = "me"), null)
+        val store = ShoppingStore(scope, disk, Hub(server), debounceMs = 60_000)
+        store.edit(checkBrot)
+        disk.owner = "you"
+        kotlinx.coroutines.delay(800)
+        assertEquals("you", disk.data!!.owner)
+        assertTrue(disk.data!!.outbox.isEmpty())
+        scope.cancel()
+    }
 }

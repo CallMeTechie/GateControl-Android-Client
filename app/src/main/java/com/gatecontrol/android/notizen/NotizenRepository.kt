@@ -11,10 +11,10 @@ import androidx.work.WorkerParameters
 import com.gatecontrol.android.data.HoldsUnsent
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.dataOwner
 import com.gatecontrol.android.data.keepSuspending
 import com.gatecontrol.android.data.launchSignedIn
 import com.gatecontrol.android.data.signIn
-import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.support.CrashReports
 import com.google.gson.JsonElement
@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -102,10 +103,11 @@ class NotizenRepository @Inject constructor(
 
     private suspend fun ensureLoaded() {
         // Android cannot read the sign-in for a moment: nothing has changed
-        if (loadedFor == (setup.readSignIn() ?: return).owner) return
+        if (loadedFor == (setup.dataOwner() ?: return)) return
         outboxLock.withLock {
-            val owner = (setup.readSignIn() ?: return@withLock).owner
+            val owner = setup.dataOwner() ?: return@withLock
             if (loadedFor == owner) return@withLock
+            val stored = cache.outbox() ?: return@withLock
             if (loadedFor != null) {
                 // another sign-in: what waited for the former one is not sent under this one
                 _me.value = null
@@ -114,11 +116,21 @@ class NotizenRepository @Inject constructor(
                 sentEvents.clear()
             }
             // every op gets a uid of its own (the outbox of 1.0 had none)
-            val s = cache.outbox().let { st -> st.copy(ops = st.ops.map { if (it.uid.isEmpty()) it.copy(uid = newUid()) else it }) }
+            val s = stored.let { st -> st.copy(ops = st.ops.map { if (it.uid.isEmpty()) it.copy(uid = newUid()) else it }) }
             _state.value = s
             _pending.value = s.ops
             loadedFor = owner
         }
+    }
+
+    /** Before a change: the outbox is loaded, if need be after a moment. False: it is not, and a change would be lost with the next load. */
+    private suspend fun ready(): Boolean {
+        repeat(READY_TRIES) {
+            ensureLoaded()
+            if (loadedFor != null) return true
+            delay(READY_MS)
+        }
+        return false
     }
 
     private fun newUid() = java.util.UUID.randomUUID().toString()
@@ -281,7 +293,7 @@ class NotizenRepository @Inject constructor(
         setup.withSignIn(changed = { Tick.FAILED to null }) { tickNow(kind, id, done) }
 
     private suspend fun tickNow(kind: String, id: Long, done: Boolean): Pair<Tick, NTask?> {
-        ensureLoaded()
+        if (!ready()) return Tick.FAILED to null
         val sid = if (kind == NotizenOutbox.TASK) serverId(id) else id
         // what waits goes first: this one joins the queue behind it
         if (sid == null || hasWaiting()) {
@@ -367,7 +379,7 @@ class NotizenRepository @Inject constructor(
         setup.withSignIn(changed = { Acted.FAILED }) { actNow(what, id, body, direct) }
 
     private suspend fun actNow(what: String, id: Long, body: JsonObject, direct: suspend (Long) -> NResult<*>): Acted {
-        ensureLoaded()
+        if (!ready()) return Acted.FAILED
         val sid = serverId(id)
         if (sid == null || hasWaiting()) {
             enqueueAction(what, id, body)
@@ -403,7 +415,7 @@ class NotizenRepository @Inject constructor(
         setup.withSignIn(changed = { Acted.FAILED }) { yesterdayNow(action, ids, to) }
 
     private suspend fun yesterdayNow(action: String, ids: List<Long>, to: String?): Acted {
-        ensureLoaded()
+        if (!ready()) return Acted.FAILED
         if (ids.isEmpty()) return Acted.DONE
         val target = if (action == "today") "today" else to
         if (action != "done" && NotizenJson.moveTarget(target) == null) return Acted.FAILED
@@ -471,7 +483,7 @@ class NotizenRepository @Inject constructor(
         clientId: String?,
         direct: suspend (Long, JsonObject) -> NResult<Pair<Long, T?>>,
     ): NResult<NWritten<T>> {
-        ensureLoaded()
+        if (!ready()) return NResult.Offline
         val queue = offlineEdits()
         val sid = if (kind == NotizenOutbox.CREATE) 0L else serverId(id)
         if (queue && (sid == null || hasWaiting())) {
@@ -860,3 +872,6 @@ class NotizenOutboxWorker(appContext: Context, params: WorkerParameters) : Corou
         }
     }
 }
+
+private const val READY_TRIES = 12
+private const val READY_MS = 250L

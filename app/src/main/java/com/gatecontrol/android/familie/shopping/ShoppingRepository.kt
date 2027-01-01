@@ -105,7 +105,7 @@ class ShoppingRepository @Inject constructor(
         store.current()
     }
 
-    override suspend fun unsent(): Int = store.current().outbox.size
+    override suspend fun unsent(): Int = store.unsent()
 
     fun syncAsync() = store.syncAsync()
 

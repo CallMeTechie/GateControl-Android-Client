@@ -124,7 +124,7 @@ class FilesViewer(
                 return@go core.tell(t(R.string.files_new_file), core.fault(x.code, name, w))
             }
             after(w)
-            val notes = core.notes(r.root, r.special)
+            val notes = core.notes(r.root, r.special, r.group)
             if (notes.isNotEmpty()) core.tell(p(name), *notes.toTypedArray())
             r.id?.let { textNow(w, FEntry(it, name, "file", 0)) }
         }
@@ -269,7 +269,9 @@ class FilesViewer(
     private suspend fun refused(t: TextEdit, e: FilesFault, text: String, bytes: ByteArray): Boolean {
         saving(t, false)
         if (e.code == "keeps_owner") {
-            val says = j(t(R.string.files_err_keeps_owner), if (core.now.sudo) t(R.string.files_text_as_root) else null, t(R.string.files_text_kept))
+            // as administrator it is the group that would go; the advice to become one helps nobody then
+            val says = if (t.w.root) j(t(R.string.files_text_keeps_group), t(R.string.files_text_kept))
+            else j(t(R.string.files_err_keeps_owner), if (core.now.sudo) t(R.string.files_text_as_root) else null, t(R.string.files_text_kept))
             return agree(t(R.string.files_text_not_saved), listOf(says), t(R.string.files_text_copy)) && edit === t && asCopy(t, bytes)
         }
         if (core.now.over) {
@@ -325,7 +327,7 @@ class FilesViewer(
 
     /** Saved, but not with the rights that were meant. */
     private suspend fun rightsOf(t: TextEdit, x: Finished) {
-        val n = listOfNotNull(if (x.tight) t(R.string.files_text_tight) else null) + core.notes(x.root, x.special)
+        val n = listOfNotNull(if (x.tight) t(R.string.files_text_tight) else null) + core.notes(x.root, x.special, x.group)
         if (n.isNotEmpty()) core.tell(t(R.string.files_text_saved, t.name), *n.toTypedArray())
     }
 

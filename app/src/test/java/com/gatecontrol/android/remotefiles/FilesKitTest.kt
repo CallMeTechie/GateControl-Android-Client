@@ -146,4 +146,12 @@ class FilesKitTest {
         assertTrue(FilesKit.isId(Base64.getUrlEncoder().withoutPadding().encodeToString("/home".toByteArray())))
         assertFalse(FilesKit.isId("a/b"))
     }
+
+    @Test
+    fun `where a copy will belong to another account is said, otherwise nothing`() {
+        fun whose(rest: String) = FilesJson.listing(com.google.gson.JsonParser.parseString("""{"ok":true,"dir":"Lw","crumbs":[],"entries":[]$rest}""").asJsonObject)!!.becomes
+        assertEquals("demo", whose(""","way":"account","as":"demo""""))
+        assertNull(whose(""","way":"lost","as":"demo""""))
+        assertNull(whose(""))
+    }
 }

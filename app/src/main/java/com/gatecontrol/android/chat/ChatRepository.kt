@@ -1138,7 +1138,7 @@ class ChatRepository @Inject constructor(
         val step = ChatOutboxLogic.step(r, e.attempts, hadUpload, clock())
         when (step) {
             OutboxStep.Done -> Unit
-            is OutboxStep.Retry -> write { upsertOutbox(e.copy(nextAttemptMs = step.atMs, error = codeOf(r))) }
+            is OutboxStep.Retry -> write { upsertOutbox(e.copy(nextAttemptMs = step.atMs, error = codeOf(r), attempts = if (step.counts) e.attempts else e.attempts - 1)) }
             OutboxStep.Reupload -> write { upsertOutbox(e.copy(mediaId = null, thumbMediaId = null, nextAttemptMs = 0L)) }
             is OutboxStep.GiveUp -> return giveUp(e, step.code)
         }

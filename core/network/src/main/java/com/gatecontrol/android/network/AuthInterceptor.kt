@@ -45,7 +45,9 @@ class AuthInterceptor(
         // server (setup code, company sign-in, connection test) must not hand
         // that server the old one's token.
         val revision = signInRevision()
-        val signIn = (chain.request().tag(SignIn::class.java) ?: signInNow())
+        val made = chain.request().tag(SignIn::class.java) ?: signInNow()
+        // made while the sign-in could not be read, and it is the same one: never out without its token
+        val signIn = (if (!made.complete && stillSignedIn(made)) SignIn(serverUrlProvider(), tokenProvider()) else made)
             .takeIf { it.complete && chain.request().header("X-API-Token") == null && isServer(chain.request().url, it.serverUrl) }
         if (signIn != null) {
             if (!stillSignedIn(signIn)) throw SignInChangedException()

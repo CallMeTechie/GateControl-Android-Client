@@ -4,10 +4,13 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -138,6 +141,51 @@ class SignInTest {
         run = false
         readers.forEach { it.join(5_000) }
         assertEquals(emptySet<String>(), seen - whole)
+    }
+
+    @Test
+    fun `while nobody can read the sign-in the data stays the last one's`() {
+        val owner = setup.signIn().owner
+        readable = false
+        assertNull(setup.readSignIn())
+        assertEquals(owner, setup.signIn().owner)
+        assertEquals(owner, setup.dataOwner())
+        val during = setup.signIn()
+        readable = true
+        assertTrue(setup.isStill(during), "what began meanwhile goes on")
+        stored.remove("server_url")
+        assertEquals(owner, setup.signIn().owner)
+        assertTrue(setup.isStill(during), "a lost address is no other sign-in")
+        setup.restoreServerUrl("https://one.example")
+        setup.save("https://two.example", "t2", 1)
+        assertFalse(setup.isStill(during), "but not under another sign-in")
+        stored.remove("server_url")
+        assertNotEquals(owner, setup.dataOwner())
+        // nothing known at all: nobody's
+        setup.clear()
+        stored["api_token"] = "t2"
+        assertNull(setup.dataOwner())
+    }
+
+    @Test
+    fun `the sign-in and its number change together`() {
+        var early = 0
+        // called where the number changes: whoever looks at both then has to wait until the change is through
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            setup.revision.drop(1).collect {
+                val reader = thread { setup.atOneMoment { revision.value to readSignIn() } }
+                reader.join(150)
+                if (!reader.isAlive) early++
+            }
+        }
+        setup.save("https://two.example", "t2", 1)
+        setup.expire()
+        setup.save("https://two.example", "t3", 1)
+        stored.remove("server_url")
+        setup.restoreServerUrl("https://two.example")
+        setup.clear()
+        job.cancel()
+        assertEquals(0, early)
     }
 
     @Test

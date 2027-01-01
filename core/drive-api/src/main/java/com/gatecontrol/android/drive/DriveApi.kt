@@ -874,7 +874,8 @@ class DriveApi @Inject constructor(
 
     /**
      * Makes the uploaded [mediaId] a file `name` in folder [parentId]; [onConflict] `rename` | `version`; [takenAt] when
-     * a photo was taken (ISO 8601, only for a Drive with `takenAt`).
+     * a photo was taken (ISO 8601, only for a Drive with `takenAt`). [baseRev]: the revision this is a change of — still the
+     * one in Drive: a new version; otherwise [onConflict] counts (`rename`: both stay).
      */
     suspend fun commit(
         mediaId: String,
@@ -886,12 +887,13 @@ class DriveApi @Inject constructor(
         takenAt: String? = null,
         geo: com.gatecontrol.android.drive.work.GeoPoint? = null,
         durationMs: Long? = null,
+        baseRev: Int? = null,
     ): DResult<Pair<DNode, Boolean>> =
-        post("uploads/commit", DriveJson.commitBody(mediaId, parentId, name, mtimeMs, onConflict, text, takenAt, geo, durationMs), DriveJson::commit)
+        post("uploads/commit", DriveJson.commitBody(mediaId, parentId, name, mtimeMs, onConflict, text, takenAt, geo, durationMs, baseRev), DriveJson::commit)
 
     /** An empty file `name` in [parentId] without media (feature `emptyFiles`, Drive 1.5+). */
-    suspend fun commitEmpty(parentId: Long, name: String, mime: String?, onConflict: String): DResult<Pair<DNode, Boolean>> =
-        post("uploads/commit", DriveJson.emptyCommitBody(parentId, name, mime, onConflict), DriveJson::commit)
+    suspend fun commitEmpty(parentId: Long, name: String, mime: String?, onConflict: String, baseRev: Int? = null): DResult<Pair<DNode, Boolean>> =
+        post("uploads/commit", DriveJson.emptyCommitBody(parentId, name, mime, onConflict, baseRev), DriveJson::commit)
 
     /**
      * The file [nodeId] (or one of its [versionId]s) as a stream. `GET …/content` comes first: it names the media and
