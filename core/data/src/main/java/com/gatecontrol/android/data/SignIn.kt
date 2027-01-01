@@ -148,7 +148,8 @@ fun SetupRepository.signInUnreadable(): Boolean = SignIn.consistent { signInUnre
 fun SetupRepository.isStill(s: SignIn): Boolean {
     fun same(now: String, then: String, stored: () -> Boolean) = now == then || (now.isEmpty() && stored())
     if (same(getServerUrl(), s.serverUrl, ::hasStoredServerUrl) && same(getApiToken(), s.header(), ::hasStoredApiToken)) return true
-    return signIn().let { it.complete && it.owner == s.owner }
+    // complete, or nobody knows it and the last one known is that of [s]
+    return atOneMoment { signIn().let { it.owner.isNotEmpty() && it.owner == s.owner && (it.complete || readSignIn() == null) } }
 }
 
 /**

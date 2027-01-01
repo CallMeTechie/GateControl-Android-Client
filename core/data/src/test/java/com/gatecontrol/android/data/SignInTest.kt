@@ -153,6 +153,7 @@ class SignInTest {
         assertTrue(setup.isStill(during), "what began meanwhile goes on")
         stored.remove("server_url")
         assertEquals(owner, setup.signIn().owner)
+        assertTrue(setup.isStill(during), "a lost address is no other sign-in")
         setup.restoreServerUrl("https://one.example")
         setup.save("https://two.example", "t2", 1)
         assertFalse(setup.isStill(during), "but not under another sign-in")

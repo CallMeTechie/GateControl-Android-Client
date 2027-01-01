@@ -334,7 +334,13 @@ class DriveTransfers @Inject constructor(
                     }
                 } ?: break
                 runCatching {
-                    withContext(job.signIn.asContext()) { setup.withSignIn(changed = { drop(job) }) { run(job) } }
+                    val gone = withContext(job.signIn.asContext()) { setup.withSignIn(changed = { true }) { run(job); false } }
+                    when {
+                        !gone -> Unit
+                        setup.readSignIn() != null -> drop(job)
+                        // nobody knows who is signed in: that is no change, [job] waits (unless it came to its end or waits already)
+                        mutex.withLock { job !in queue && job !in resting && job.id !in waiting } && job.file?.exists() != false -> park(job, null)
+                    }
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
                     Timber.d("Drive: upload failed (%s)", e.javaClass.simpleName)

@@ -38,7 +38,8 @@ class DriveWrittenTest {
         every { clear(any()) } answers { stored.keys.retainAll(firstArg<Set<String>>()); Unit }
         every { commitBatch(*anyVararg()) } answers { firstArg<Array<Pair<String, Any>>>().forEach { stored[it.first] = it.second } }
     }
-    private val setup = SetupRepository(secure).apply { save("https://one.example", "gc_one", 1) }
+    private val last = object : com.gatecontrol.android.data.LastOwner { override var owner: String? = null }
+    private val setup = SetupRepository(secure, last).apply { save("https://one.example", "gc_one", 1) }
     private val api = mockk<DriveApi>(relaxed = true)
     private val dir get() = File(context.noBackupFilesDir, "drive-written")
 
@@ -317,21 +318,34 @@ class DriveWrittenTest {
         assertEquals(null, server.files["Brief (2).txt"])
     }
 
-    @Test
-    fun `the sign-in cannot be read for a moment - the queue goes on by itself`() = runBlocking {
-        val token = stored["api_token"]!!
-        coEvery { api.uploadCheck(any(), any(), any(), any()) } answers { stored.remove("api_token"); DResult.NotConfigured }
+    /** The sign-in gets lost during the upload and is back later: no change of it, nobody uploads anything meanwhile. */
+    private fun lost(key: String, known: Boolean) = runBlocking {
+        val before = stored[key]!!
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } answers {
+            if (!known) last.owner = null
+            stored.remove(key)
+            DResult.NotConfigured
+        }
         val t = transfers()
         t.retryMs = 50
         t.scan()
         withTimeout(5_000) { while (setup.isConfigured()) delay(20) }
         delay(300)
         assertEquals(DriveTransfers.State.QUEUED, t.uploads.value.single().state)
+        assertEquals(listOf("bin", "json"), files())
         there()
-        // readable again: no change of the sign-in, nobody uploads anything
-        stored["api_token"] = token
+        stored[key] = before
         t.until { it.state == DriveTransfers.State.SAME }
     }
+
+    @Test
+    fun `the token is not there for a moment - the scan stays and the queue goes on by itself`() = lost("api_token", known = true)
+
+    @Test
+    fun `the address is not there for a moment - the same`() = lost("server_url", known = true)
+
+    @Test
+    fun `and when not even the last sign-in is known`() = lost("server_url", known = false)
 
     private fun written() = dir.listFiles().orEmpty().filter { it.extension == "bin" }
 
