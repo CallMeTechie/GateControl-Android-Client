@@ -125,7 +125,8 @@ object RuleJson {
         val last = o.el("lastResult")
         val lastOk = when {
             last == null -> null
-            last.isJsonObject -> last.asJsonObject.bool("ok")
+            // Familie 1.33 `open`: under way or not confirmed — neither worked nor failed
+            last.isJsonObject -> last.asJsonObject.let { l -> if (openOf(l) != null) null else l.bool("ok") }
             last.isJsonPrimitive && last.asJsonPrimitive.isBoolean -> last.asBoolean
             last.isJsonPrimitive -> when (last.asString) {
                 "ok", "fired" -> true
@@ -304,10 +305,14 @@ object RuleJson {
             // Familie 1.9: `skipped` (a condition was not met); `fired: false` of earlier drafts too.
             fired = o.bool("skipped") != true && o.bool("fired") != false,
             text = (o.str("text") ?: o.str("summary"))?.let { clean(it, 200) }?.takeIf { it.isNotBlank() },
-            open = o.str("open")?.takeIf { it == RuleLogEntry.OPEN_PENDING || it == RuleLogEntry.OPEN_UNCONFIRMED },
+            open = openOf(o),
             lateFailures = o.arr("results")?.objects()?.mapNotNull(::lateFailure)?.take(10).orEmpty(),
         )
     }
+
+    /** `open` of a protocol line or of `lastResult` (Familie ≥ 1.33); null for anything else. */
+    private fun openOf(o: JsonObject): String? =
+        o.str("open")?.takeIf { it == RuleLogEntry.OPEN_PENDING || it == RuleLogEntry.OPEN_UNCONFIRMED }
 
     /** A step of `results[]` with `endedAt` (only Familie ≥ 1.33 has it) that failed; null for every other one. */
     private fun lateFailure(r: JsonObject): RuleLateFailure? {

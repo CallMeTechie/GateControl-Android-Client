@@ -302,6 +302,12 @@ class RuleJsonTest {
         assertTrue(old.lateFailures.isEmpty())
         assertEquals(R.string.rules_log_fired, logText(entry(""""ok":true,"results":[{$lock,"ok":true}]""")))
         assertEquals(R.string.rules_log_not_fired, logText(entry(""""ok":false,"skipped":true,"open":"strange"""")))
+        // lastResult: under way or not confirmed is neither worked nor failed
+        fun lastOk(fields: String) = RuleJson.rule(json("""{"id":1,"title":"Nacht","trigger":{"type":"schedule","weekdays":[1],"time":"22:00"},"lastResult":{"at":"2026-12-31T22:00:00Z",$fields}}"""))!!.lastOk
+        assertNull(lastOk(""""ok":true,"open":"pending""""))
+        assertNull(lastOk(""""ok":false,"open":"unconfirmed""""))
+        assertEquals(true, lastOk(""""ok":true,"open":null"""))
+        assertEquals(false, lastOk(""""ok":false"""))
     }
 
     @Test
