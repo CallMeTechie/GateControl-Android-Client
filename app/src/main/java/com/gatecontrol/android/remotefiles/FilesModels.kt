@@ -213,7 +213,8 @@ object FilesJson {
     }
 
     private fun way(b: JsonObject): Way? {
-        val name = b.str("as")?.take(100)?.takeIf { it.isNotBlank() }
+        // nothing that turns the direction of the sentence around it
+        val name = b.str("as")?.take(100)?.let { FilesKit.plainName(it) }?.trim()?.takeIf { it.isNotBlank() }
         return when (b.str("way")) {
             "move" -> Way.Move
             "account" -> name?.let { Way.Account(it) }

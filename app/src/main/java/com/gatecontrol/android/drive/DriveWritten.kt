@@ -136,6 +136,13 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
             runCatching { if (value.first == 0) File(dir, REST).delete() else { dir.mkdirs(); File(dir, REST).writeText("${value.first} ${value.second}") } }
         }
 
+    /** As [rest], while Drive does not answer at all. */
+    var offline: Pair<Int, Long>
+        get() = runCatching { File(dir, OFFLINE).readText().split(' ').let { it[0].toInt() to it[1].toLong() } }.getOrNull() ?: (0 to 0L)
+        set(value) {
+            runCatching { if (value.first == 0) File(dir, OFFLINE).delete() else { dir.mkdirs(); File(dir, OFFLINE).writeText("${value.first} ${value.second}") } }
+        }
+
     /** Before the first use of a run: what was refused long ago and the remains of an interrupted [take] go. */
     fun tidy(nowMs: Long = System.currentTimeMillis()) {
         // the app ended in the middle of [take]: both are here, only the last step is missing
@@ -143,7 +150,7 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
             .forEach { it.renameTo(json(it.nameWithoutExtension)) }
         val files = dir.listFiles().orEmpty()
         files.filter { f -> f.extension == "refused" && refusal(f.nameWithoutExtension).let { it != null && nowMs - it.sinceMs > REFUSED_DAYS * DAY_MS } }.forEach { drop(it.nameWithoutExtension) }
-        files.filter { it.extension != "json" && it.name != REST && it.exists() && (!json(it.nameWithoutExtension).isFile || it.extension in PASSING) && nowMs - it.lastModified() > DAY_MS }.forEach { it.delete() }
+        files.filter { it.extension != "json" && it.name != REST && it.name != OFFLINE && it.exists() && (!json(it.nameWithoutExtension).isFile || it.extension in PASSING) && nowMs - it.lastModified() > DAY_MS }.forEach { it.delete() }
     }
 
     fun drop(id: String) {
@@ -179,6 +186,7 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
         const val REFUSED_DAYS = 30L
         const val MAX_BYTES = 500L * 1024 * 1024
         private const val REST = "rest"
+        private const val OFFLINE = "offline"
         /** On the way to their final name; old ones were left behind. */
         private val PASSING = setOf("tmp", "rtmp", "part")
 

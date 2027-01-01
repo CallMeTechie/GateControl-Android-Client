@@ -390,6 +390,7 @@ internal fun driveText(context: Context, code: String): String = driveScanText(c
     "links_disabled" -> context.getString(R.string.drive_code_links_disabled)
     "no_unlimited" -> context.getString(R.string.drive_code_no_unlimited)
     "no_public_url" -> context.getString(R.string.drive_code_no_public_url)
+    com.gatecontrol.android.drive.DriveScanner.PHONE_FULL -> context.getString(R.string.drive_code_phone_full)
     "scan_read" -> context.getString(R.string.drive_scan_read_failed)
     "read" -> context.getString(R.string.drive_share_read_failed)
     "device_locked" -> context.getString(R.string.drive_code_device_locked)

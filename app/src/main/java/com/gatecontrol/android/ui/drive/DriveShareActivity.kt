@@ -353,14 +353,21 @@ class DriveShareViewModel @Inject constructor(
         viewModelScope.launch {
             var queued = 0
             for (item in u.items) {
-                val file = withContext(Dispatchers.IO) { copy(item) } ?: continue
+                val file = withContext(Dispatchers.IO) { copy(item) } ?: if (context.cacheDir.usableSpace < 20L * 1024 * 1024) return@launch phoneFull(u.items, item) else continue
                 val mime = if (item.uri == null) "text/plain" else runCatching { context.contentResolver.getType(item.uri) }.getOrNull()
-                transfers.uploadWritten(file, item.name, mime, folderId, DriveLogic.ON_CONFLICT_RENAME)
+                if (!transfers.uploadWritten(file, item.name, mime, folderId, DriveLogic.ON_CONFLICT_RENAME, onlyKept = true)) {
+                    file.delete()
+                    return@launch phoneFull(u.items, item)
+                }
                 queued++
             }
             _ui.update { if (queued == 0) it.copy(saving = false, error = "read") else it.copy(saving = false, queued = queued) }
         }
     }
+
+    /** No room to keep [at]: the page stays, with what is not taken over yet. */
+    private fun phoneFull(all: List<Item>, at: Item) =
+        _ui.update { it.copy(saving = false, items = all.drop(all.indexOf(at)), error = com.gatecontrol.android.drive.DriveScanner.PHONE_FULL) }
 
     private fun copy(item: Item): File? {
         val dir = File(context.cacheDir, "drive-share").apply { mkdirs() }

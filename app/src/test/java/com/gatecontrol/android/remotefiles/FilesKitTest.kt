@@ -161,6 +161,7 @@ class FilesKitTest {
         assertEquals(Way.Move, way(""","way":"move""""))
         assertEquals(Way.Account("demo"), way(""","way":"account","as":"demo""""))
         assertEquals(Way.Lost("demo"), way(""","way":"lost","as":"demo""""))
+        assertEquals(Way.Account("demo"), way(""","way":"account","as":"\u202ede\u2066mo""""))
         // simply root, an older server, something new, no name
         listOf(""","way":"root"""", "", ""","way":"neu","as":"demo"""", ""","way":"lost"""").forEach { assertNull(way(it)) }
     }

@@ -1009,8 +1009,18 @@ class DriveApi @Inject constructor(
     suspend fun upload(file: File, mime: String?, onProgress: (Long) -> Unit = {}): DResult<String> =
         upload(DriveSource.of(file), mime, onProgress)
 
+    /**
+     * As [upload], for a file that is tried again later, also after the app ended: under the same [uploadId] (8 to 64 of
+     * `A-Za-z0-9_-`, its own for each file) a large one goes on where the server has it. The server forgets a part after 24 h.
+     */
+    suspend fun uploadKept(file: File, mime: String?, uploadId: String, onProgress: (Long) -> Unit = {}): DResult<String> =
+        send(DriveSource.of(file), mime, uploadId, onProgress)
+
     /** Uploads [source] (a file, or a photo straight from the media store) as [mime] → its media id. */
-    suspend fun upload(source: DriveSource, mime: String?, onProgress: (Long) -> Unit = {}): DResult<String> {
+    suspend fun upload(source: DriveSource, mime: String?, onProgress: (Long) -> Unit = {}): DResult<String> = send(source, mime, null, onProgress)
+
+    /** [known]: an upload id used before, perhaps; null: a new one. */
+    private suspend fun send(source: DriveSource, mime: String?, known: String?, onProgress: (Long) -> Unit): DResult<String> {
         val type = mime?.toMediaTypeOrNull() ?: DEFAULT_MIME.toMediaTypeOrNull()!!
         val length = source.length
         if (length <= RESUMABLE_FROM) {
@@ -1019,8 +1029,9 @@ class DriveApi @Inject constructor(
         val url = setupRepository.getServerUrl()
         if (url.isBlank() || !setupRepository.isConfigured()) return DResult.NotConfigured
         val client = apiClientProvider.mediaClient(url)
-        val uploadId = newUploadId()
-        var offset = 0L
+        val uploadId = known ?: newUploadId()
+        var offset = known?.let { uploadOffset(it) }?.takeIf { it in 0 until length } ?: 0L
+        if (offset > 0) onProgress(offset)
         var failures = 0
         while (true) {
             val part = minOf(PART_BYTES, length - offset)
@@ -1071,16 +1082,14 @@ class DriveApi @Inject constructor(
         return Base64.getUrlEncoder().withoutPadding().encodeToString(b)
     }
 
-    /** How far a resumable upload got (`GET …/media?uploadId`, else `HEAD` with `Upload-Offset`); null when unknown. */
+    /** How far a resumable upload got (`HEAD …/media/uploads/<uploadId>`: `Upload-Offset`); null when unknown or forgotten. */
     private suspend fun uploadOffset(uploadId: String): Long? {
         val url = setupRepository.getServerUrl()
         if (url.isBlank()) return null
         return try {
             val client = apiClientProvider.getClient(url)
-            withTimeoutOrNull(TIMEOUT_MS) { client.pluginMediaStatus(DRIVE_PLUGIN, uploadId) }
-                ?.takeIf { it.isSuccessful }?.body()?.let { DriveJson.uploadOffset(it) }
-                ?: withTimeoutOrNull(TIMEOUT_MS) { client.pluginMediaHead(DRIVE_PLUGIN, uploadId) }
-                    ?.takeIf { it.isSuccessful }?.headers()?.get("Upload-Offset")?.trim()?.toLongOrNull()
+            withTimeoutOrNull(TIMEOUT_MS) { client.pluginMediaUploadHead(DRIVE_PLUGIN, uploadId) }
+                ?.takeIf { it.isSuccessful }?.headers()?.get("Upload-Offset")?.trim()?.toLongOrNull()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
