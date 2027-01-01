@@ -32,11 +32,13 @@ class PersonMarkTest {
         check(PersonMark.Verdict.NEW_NUMBER, mark(7, "", x), mark(8, "", x))
         check(PersonMark.Verdict.NEW_INSTALLATION, mark(7, "Anna Probe", x), mark(7, "Anna Probe", y))
         check(PersonMark.Verdict.NEW_NAME, mark(7, "Anna Probe", x), mark(7, "Ben Muster", y))
-        check(PersonMark.Verdict.NEW_NUMBER, mark(7, "Anna Probe", x), mark(8, "Anna Probe", y))
+        check(PersonMark.Verdict.NEW_INSTALLATION, mark(7, "Anna Probe", x), mark(8, "Anna Probe", y))
         check(PersonMark.Verdict.OTHER, mark(7, "Anna Probe", x), mark(8, "Ben Muster", y))
         // one side does not name it: nothing follows from that
         check(PersonMark.Verdict.SAME, mark(7, "Anna Probe"), mark(7, "Anna Probe", y))
         check(PersonMark.Verdict.NEW_NAME, mark(7, "Anna Probe", x), mark(7, "Ben Muster"))
+        // it was named before and is not now: that is no proof
+        check(PersonMark.Verdict.NEW_INSTALLATION, mark(7, "Anna Probe", x), mark(7, "Anna Probe"))
     }
 
     @Test

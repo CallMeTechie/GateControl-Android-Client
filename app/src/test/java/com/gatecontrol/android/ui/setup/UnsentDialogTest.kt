@@ -102,8 +102,9 @@ class UnsentDialogTest {
 
     @Test
     fun `the server was set up anew - the person says whether it is theirs`() {
-        show(Unsent(mapOf(UnsentKind.MESSAGES to 1), unclear = Unclear(null)), dark = false)
+        show(Unsent(mapOf(UnsentKind.MESSAGES to 1, UnsentKind.SHOPPING to 3, UnsentKind.DOWNLOADS to 2), unclear = Unclear(null)), dark = false)
         rule.onNodeWithText("Gehört das zu dir?").assertIsDisplayed()
+        rule.onNodeWithText("Das liegt noch auf diesem Handy:").assertIsDisplayed()
         rule.onNodeWithText("• 1 Nachricht").assertIsDisplayed()
         rule.onNodeWithText("Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt.").assertIsDisplayed()
         shoot("unsent-neuer-server-hell")
@@ -127,5 +128,13 @@ class UnsentDialogTest {
         rule.onNodeWithText("Behalten").performClick()
         rule.onNodeWithText("Löschen").performClick()
         assertEquals(listOf(UnsentAnswer.KEEP, UnsentAnswer.SWITCH), answers)
+    }
+
+    @Test
+    fun `another number with the same name - both reasons are named`() {
+        show(Unsent(mapOf(UnsentKind.MESSAGES to 2, UnsentKind.SHOPPING to 3, UnsentKind.TRANSFERS to 1), unclear = Unclear(null, newNumber = true)), dark = false)
+        rule.onNodeWithText("Das liegt noch auf diesem Handy und ist nicht gesendet:").assertIsDisplayed()
+        rule.onNodeWithText("Auf dem Server gibt es zwei Konten mit diesem Namen, oder deins hat eine neue Nummer bekommen.").assertIsDisplayed()
+        shoot("unsent-neue-nummer-hell")
     }
 }

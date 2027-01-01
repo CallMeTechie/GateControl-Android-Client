@@ -1,5 +1,7 @@
 package com.gatecontrol.android.ui.setup
 
+import com.gatecontrol.android.account.decide
+import com.gatecontrol.android.account.store
 import com.gatecontrol.android.account.UnsentAnswer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -522,15 +524,18 @@ class SetupViewModel @Inject constructor(
                 val client = apiClientProvider.getClient(url)
                 client.pingWithToken(token)
                 val check = signInSwitch.check(url, token) ?: throw SignInUnreadable()
-                val answer = confirmed(check.unsent)
-                if (answer == UnsentAnswer.LATER) return@launch
+                val decided = check.decide(::confirmed) ?: return@launch
                 val response = register(url, token)
 
                 // the old token still counts: this device is signed out of Jellyfin first (never blocks the setup)
                 leaving = MediaServerSwitch.changes(previousUrl, setupRepository.getApiToken(), url, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
-                setupRepository.save(url, token, response.peerId, check.samePerson || answer == UnsentAnswer.KEEP)
-                if (answer == UnsentAnswer.SWITCH) signInSwitch.letGo(check)
+                signInSwitch.store(
+                    setupRepository, decided, again = { signInSwitch.check(url, token) ?: throw SignInUnreadable() }, ask = ::confirmed,
+                ) { samePerson -> setupRepository.save(url, token, response.peerId, samePerson) } ?: run {
+                    if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
+                    return@launch
+                }
                 // Invalidate cached clients so new token is picked up
                 apiClientProvider.invalidate()
 
@@ -609,9 +614,10 @@ class SetupViewModel @Inject constructor(
             try {
                 // Another server: asked before the one-time code is used up.
                 val other = !ServerAddress.same(previousUrl, serverUrl)
-                if (other && confirmed((signInSwitch.check(serverUrl, null) ?: throw SignInUnreadable()).unsent) == UnsentAnswer.LATER) return@launch
+                val decided = if (!other) null else (signInSwitch.check(serverUrl, null) ?: throw SignInUnreadable()).decide(::confirmed) ?: return@launch
                 apiClientProvider.invalidate()
-                val response = apiClientProvider.getClient(serverUrl).enroll(
+                // a code counts once: after „Später“ the same one goes on with what it gave
+                val response = enrolled?.takeIf { it.first == serverUrl && it.second == code }?.third ?: apiClientProvider.getClient(serverUrl).enroll(
                     EnrollRequest(
                         code = code,
                         hostname = android.os.Build.MODEL ?: "android",
@@ -624,10 +630,9 @@ class SetupViewModel @Inject constructor(
                 if (!response.ok || token.isNullOrBlank()) {
                     throw IllegalStateException(response.error ?: "enroll_failed")
                 }
+                enrolled = Triple(serverUrl, code, response)
                 // The same server: only the new token says whether it is the same person.
-                val check = if (other) null else signInSwitch.check(serverUrl, token) ?: throw SignInUnreadable()
-                val answer = check?.let { confirmed(it.unsent) }
-                if (answer == UnsentAnswer.LATER) return@launch
+                val checked = decided ?: (signInSwitch.check(serverUrl, token) ?: throw SignInUnreadable()).decide(::confirmed) ?: return@launch codeKept()
                 // the old token still counts: this device is signed out of Jellyfin first (never blocks the setup)
                 leaving = MediaServerSwitch.changes(previousUrl, setupRepository.getApiToken(), serverUrl, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
@@ -647,8 +652,13 @@ class SetupViewModel @Inject constructor(
                     throw IllegalStateException("invalid_config")
                 }
 
-                setupRepository.save(serverUrl, token, peerId, samePerson = check?.samePerson == true || answer == UnsentAnswer.KEEP)
-                if (check != null && answer == UnsentAnswer.SWITCH) signInSwitch.letGo(check)
+                signInSwitch.store(
+                    setupRepository, checked, again = { signInSwitch.check(serverUrl, token) ?: throw SignInUnreadable() }, ask = ::confirmed,
+                ) { samePerson -> setupRepository.save(serverUrl, token, peerId, samePerson) } ?: run {
+                    if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
+                    return@launch codeKept()
+                }
+                enrolled = null
                 setupRepository.saveWireGuardConfig(config)
                 hash?.let { setupRepository.saveConfigHash(it) }
                 apiClientProvider.invalidate()
@@ -678,6 +688,12 @@ class SetupViewModel @Inject constructor(
             }
         }
     }
+
+    /** What the one-time code gave, until it is stored: only as long as this page is open, the token in it is a secret. */
+    private var enrolled: Triple<String, String, com.gatecontrol.android.network.EnrollResponse>? = null
+
+    /** „Später“ after the code was used up: the person reads how long it still does. */
+    private fun codeKept() = _uiState.update { it.copy(isLoading = false, statusMessage = UiText.Res(R.string.setup_code_kept), statusType = StatusType.INFO) }
 
     /** Registers this device with a [token] that is not stored yet. */
     private suspend fun register(serverUrl: String, token: String): com.gatecontrol.android.network.RegisterResponse {

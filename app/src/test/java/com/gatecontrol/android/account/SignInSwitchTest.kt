@@ -620,15 +620,18 @@ class SignInSwitchTest {
         // the same name may have got another number when a backup was put back
         coEvery { client.getMyProfileWithToken("gc_new") } returns person(8)
         installed("a".repeat(64))
-        assertEquals(Unclear(null), app.switch.check(one, "gc_new")!!.unsent.unclear)
+        assertEquals(Unclear(null, newNumber = true), app.switch.check(one, "gc_new")!!.unsent.unclear)
         installed("b".repeat(64))
         // the profile may name it itself: no second question
         coEvery { client.getMyProfileWithToken("gc_new") } returns Response.success(person(7, "Anna Muster").body()!!.apply { addProperty("installation", "a".repeat(64)) })
         assertTrue(app.switch.check(one, "gc_new")!!.samePerson)
         coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
-        // without an answer to that the name decides
+        // without an answer to that nobody knows
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
         coEvery { client.pingWithToken(any()) } throws java.io.IOException("offline")
-        assertTrue(app.switch.check(one, "gc_new")!!.samePerson)
+        val silent = app.switch.check(one, "gc_new")!!
+        assertFalse(silent.samePerson)
+        assertEquals(Unclear(null), silent.unsent.unclear)
     }
 
     @Test
@@ -704,5 +707,89 @@ class SignInSwitchTest {
         setup.save(one, "gc_one", 3, samePerson = true)
         unclear(UnsentAnswer.SWITCH)
         assertEquals(listOf(former), letGo)
+    }
+
+    /** The question for gc_new is open. */
+    private suspend fun App.asked(): SetupViewModel {
+        fill()
+        profile.value = ProfileJson.encode(ProfileJson.parse(person(7).body()!!)!!.copy(installation = "a".repeat(64)), setup.signIn().owner)
+        installed("b".repeat(64))
+        coEvery { client.getMyProfileWithToken(any()) } returns person(7)
+        coEvery { client.registerWithToken(any(), any()) } returns RegisterResponse(ok = true, peerId = 4, peerName = "p", config = null, hash = null)
+        return setupScreen().apply {
+            onServerUrlChanged(one)
+            onApiTokenChanged("gc_new")
+            saveAndRegister()
+            question()
+        }
+    }
+
+    /** The open question; after an answer the next one, not [before]. */
+    private suspend fun SetupViewModel.question(before: Unsent? = null): Unsent {
+        withTimeout(5_000) { while (uiState.value.unsent.let { it == null || it === before }) delay(20) }
+        return uiState.value.unsent!!
+    }
+
+    @Test
+    fun `somebody else signed in on the other page while the question was open - the answer does not count for theirs`() = runBlocking {
+        val app = App()
+        val vm = app.asked()
+        setup.save(one, "gc_third", 5)
+        keepProfile(9)
+        app.cleanup.clean()
+        app.shopping.addList("Liste von C")
+        val first = vm.question()
+        vm.answerUnsent(UnsentAnswer.KEEP)
+        val anew = vm.question(before = first)
+        assertEquals("nothing is stored for them unasked", "gc_third", setup.getApiToken())
+        assertEquals(listOf(UnsentKind.SHOPPING to 1), anew.waiting)
+        vm.answerUnsent(UnsentAnswer.LATER)
+        withTimeout(5_000) { while (vm.uiState.value.isLoading) delay(20) }
+        assertEquals("gc_third", setup.getApiToken())
+        assertEquals(1, app.shopping.unsent())
+    }
+
+    @Test
+    fun `more came while the question was open - not sending asks again, going on sending does not`() = runBlocking {
+        val app = App()
+        downloads = 1
+        val vm = app.asked()
+        downloads = 2
+        val first = vm.question()
+        vm.answerUnsent(UnsentAnswer.SWITCH)
+        assertEquals(2, vm.question(before = first).counts[UnsentKind.DOWNLOADS])
+        assertEquals("gc_one", setup.getApiToken())
+        assertEquals(emptyList<String>(), letGo)
+        downloads = 3
+        vm.answerUnsent(UnsentAnswer.KEEP)
+        withTimeout(5_000) { while (setup.getApiToken() != "gc_new") delay(20) }
+        assertEquals(emptyList<String>(), letGo)
+    }
+
+    private val link = com.gatecontrol.android.common.EnrollmentLink("https://one.example", "AB12-CD34-EF56-7890")
+    private val enrollConfig = "[Interface]\nPrivateKey = YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY=\nAddress = 10.8.0.5/32\n\n[Peer]\nPublicKey = c2VydmVycHVibGlja2V5YmFzZTY0ZW5jb2RlZHh5eiE=\nEndpoint = vpn.example.com:51820\nAllowedIPs = 0.0.0.0/0"
+
+    @Test
+    fun `later after the one-time code was used up - the same code goes on`() = runBlocking {
+        val app = App().apply { fill() }
+        profile.value = ProfileJson.encode(ProfileJson.parse(person(7).body()!!)!!.copy(installation = "a".repeat(64)), setup.signIn().owner)
+        installed("b".repeat(64))
+        coEvery { client.getMyProfileWithToken(any()) } returns person(7)
+        coEvery { client.enroll(any()) } returns com.gatecontrol.android.network.EnrollResponse(ok = true, token = "gc_code", peerId = 6, peerName = "p", config = enrollConfig, hash = "h")
+        val vm = app.setupScreen()
+        vm.onEnrollmentLink(link)
+        vm.confirmEnrollment()
+        vm.question()
+        vm.answerUnsent(UnsentAnswer.LATER)
+        withTimeout(5_000) { while (vm.uiState.value.isLoading) delay(20) }
+        assertEquals(com.gatecontrol.android.ui.UiText.Res(com.gatecontrol.android.R.string.setup_code_kept), vm.uiState.value.statusMessage)
+        assertEquals("gc_one", setup.getApiToken())
+        vm.onEnrollmentLink(link)
+        vm.confirmEnrollment()
+        vm.question()
+        vm.answerUnsent(UnsentAnswer.KEEP)
+        withTimeout(5_000) { while (setup.getApiToken() != "gc_code") delay(20) }
+        coVerify(exactly = 1) { client.enroll(any()) }
+        app.assertAllThere()
     }
 }

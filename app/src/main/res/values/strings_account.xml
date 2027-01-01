@@ -5,7 +5,12 @@
     <string name="account_unsent_switch">Switch</string>
     <string name="account_person_unknown">The server does not say right now whether this is still your account. If you try again later and it is yours, everything stays.</string>
     <string name="account_unclear_title">Is this yours?</string>
+    <string name="account_unclear_waiting">This is still on this phone and not sent:</string>
+    <!-- As above, with downloads among it: they are kept or deleted, never sent. -->
+    <string name="account_unclear_here">This is still on this phone:</string>
+    <string name="setup_code_kept">Nothing changed. The code still works while this page is open. After that you need a new one.</string>
     <string name="account_unclear_server">The server was set up anew or restored from an older backup.</string>
+    <string name="account_unclear_number">There are two accounts with this name on the server, or yours got a new number.</string>
     <string name="account_unclear_name">It was saved under another name. %1$s is being signed in now.</string>
     <string name="account_unclear_name_unknown">It was saved under another name.</string>
     <string name="account_unclear_discard">“Do not send” deletes it from this phone.</string>

@@ -1,5 +1,7 @@
 package com.gatecontrol.android.ui.settings
 
+import com.gatecontrol.android.account.decide
+import com.gatecontrol.android.account.store
 import com.gatecontrol.android.account.UnsentAnswer
 import com.gatecontrol.android.account.SignInSwitch
 import com.gatecontrol.android.account.Unsent
@@ -327,8 +329,8 @@ class SettingsViewModel @Inject constructor(
                     _uiState.update { it.copy(isLoading = false, error = UiText.Res(R.string.account_unreadable), connectionTestStatus = ConnectionTestStatus.Failure) }
                     return@launch
                 }
-                val answer = confirmed(check.unsent)
-                if (answer == UnsentAnswer.LATER) {
+                val decided = check.decide(::confirmed)
+                if (decided == null) {
                     _uiState.update { it.copy(isLoading = false) }
                     return@launch
                 }
@@ -338,8 +340,14 @@ class SettingsViewModel @Inject constructor(
                 val oldUrl = setupRepository.getServerUrl()
                 val leaving = MediaServerSwitch.changes(oldUrl, setupRepository.getApiToken(), url, token)
                 val signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
-                setupRepository.save(url, token, peerId.coerceAtLeast(0), check.samePerson || answer == UnsentAnswer.KEEP)
-                if (answer == UnsentAnswer.SWITCH) signInSwitch.letGo(check)
+                val stored = signInSwitch.store(
+                    setupRepository, decided, again = { signInSwitch.check(url, token) ?: throw IllegalStateException("sign-in unreadable") }, ask = ::confirmed,
+                ) { samePerson -> setupRepository.save(url, token, peerId.coerceAtLeast(0), samePerson) }
+                if (stored == null) {
+                    if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
+                    _uiState.update { it.copy(isLoading = false) }
+                    return@launch
+                }
                 apiClientProvider.invalidate()
                 if (leaving) mediaSwitch.switched(ok = true, sameServer = MediaServerSwitch.sameServer(oldUrl, url), signedOut = signedOut)
                 // New server / token: the old server's policy must not stick.

@@ -179,6 +179,16 @@ fun <T> SetupRepository.keep(s: SignIn, store: () -> T): T = synchronized(SignIn
     store()
 }
 
+/**
+ * Replaces the sign-in by [save] only while [former] is still the very one (server and token): what was decided about it
+ * does not count for another. False: it is another by now, nothing was stored.
+ */
+fun SetupRepository.replace(former: SignIn, save: () -> Unit): Boolean = synchronized(SignIn.lock) {
+    if (SignIn(getServerUrl(), getApiToken()) != former) return false
+    save()
+    true
+}
+
 /** As [keep] for a [store] that suspends: the caller's own mutex also covers its clean-up after a change. */
 suspend fun <T> SetupRepository.keepSuspending(s: SignIn, store: suspend () -> T): T {
     if (!isStill(s)) throw SignInChangedException()

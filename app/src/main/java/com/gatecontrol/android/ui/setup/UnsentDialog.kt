@@ -38,9 +38,15 @@ fun UnsentDialog(unsent: Unsent, onAnswer: (UnsentAnswer) -> Unit) {
                 if (messages != null) {
                     Text(pluralStringResource(R.plurals.account_unsent_messages_only, messages, messages))
                 } else {
+                    if (unclear != null) {
+                        // downloads are not sent: they are kept or deleted
+                        val sent = waiting.none { it.first == UnsentKind.DOWNLOADS }
+                        Text(stringResource(if (sent) R.string.account_unclear_waiting else R.string.account_unclear_here))
+                    }
                     Column { waiting.forEach { (kind, n) -> Text("• " + pluralStringResource(labelOf(kind), n, n)) } }
                     when {
                         unclear == null -> Text(stringResource(R.string.account_unsent_question))
+                        unclear.newNumber -> Text(stringResource(R.string.account_unclear_number))
                         unclear.newName == null -> Text(stringResource(R.string.account_unclear_server))
                         unclear.newName.isBlank() -> Text(stringResource(R.string.account_unclear_name_unknown))
                         else -> Text(stringResource(R.string.account_unclear_name, unclear.newName))

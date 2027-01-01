@@ -6,6 +6,7 @@ import com.gatecontrol.android.data.HoldsUnsent
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.replace
 import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.signInUnreadable
 import com.gatecontrol.android.drive.DriveTransfers
@@ -30,8 +31,11 @@ import javax.inject.Singleton
 
 enum class UnsentKind { MESSAGES, SHOPPING, NOTES, VAULT, TRANSFERS, INPUTS, DOWNLOADS }
 
-/** Why ([PersonMark.Verdict]): [newName] the name the number has now, null when the name fits and only the installation or the number is another. */
-data class Unclear(val newName: String?)
+/**
+ * Why ([PersonMark.Verdict]): [newName] the name the number has now; null when the name fits and the installation is another,
+ * or ([newNumber]) the number.
+ */
+data class Unclear(val newName: String?, val newNumber: Boolean = false)
 
 /** What the person says to what waits ([Unsent]). */
 enum class UnsentAnswer {
@@ -62,13 +66,16 @@ data class Unsent(
 /** Before another server or token is saved: is it still the same person, and what would be lost if not? */
 interface SignInSwitch {
     /** [samePerson]: everything on the phone stays theirs. Otherwise [unsent] is asked about first. */
-    data class Check(val samePerson: Boolean, val unsent: Unsent, /** The key of the sign-in before. */ val former: String = "")
+    data class Check(val samePerson: Boolean, val unsent: Unsent, /** The sign-in this is about; null: nobody asked (tests). */ val former: SignIn? = null)
 
     /**
      * [token] null: not known yet (a setup code) — only says something about another server. Null: Android does not give
      * the stored sign-in away at the moment, so nobody knows what would be lost — stop and try again.
      */
     suspend fun check(serverUrl: String, token: String?): Check?
+
+    /** Does more wait by now than [check] named? Then its answer does not cover it. */
+    suspend fun grown(check: Check): Boolean = false
 
     /**
      * The person read in [check] what goes and switched all the same; the new sign-in is stored. Downloads named there go
@@ -81,6 +88,42 @@ interface SignInSwitch {
         val NONE: SignInSwitch = object : SignInSwitch {
             override suspend fun check(serverUrl: String, token: String?) = Check(false, Unsent())
         }
+    }
+}
+
+/** What was decided about the former sign-in: [check] and the person's [answer]. */
+class Decided(val check: SignInSwitch.Check, val answer: UnsentAnswer) {
+    val samePerson: Boolean get() = check.samePerson || answer == UnsentAnswer.KEEP
+}
+
+/** Asks the person ([ask]) about [check]; null: later. */
+suspend fun SignInSwitch.Check.decide(ask: suspend (Unsent) -> UnsentAnswer): Decided? =
+    ask(unsent).takeIf { it != UnsentAnswer.LATER }?.let { Decided(this, it) }
+
+/**
+ * Stores the new sign-in by [save] as [decided]. Time went by since the person was asked: when another sign-in came
+ * meanwhile, or more waits now than was named, the answer does not count for it — it is looked at ([again]) and asked about
+ * anew. Null: the person said later to that, and nothing is stored.
+ */
+suspend fun SignInSwitch.store(
+    setup: SetupRepository,
+    decided: Decided,
+    again: suspend () -> SignInSwitch.Check,
+    ask: suspend (Unsent) -> UnsentAnswer,
+    save: (samePerson: Boolean) -> Unit,
+): Decided? {
+    var now = decided
+    while (true) {
+        val former = now.check.former
+        if (now.answer == UnsentAnswer.KEEP || !grown(now.check)) {
+            if (former == null) save(now.samePerson) else if (!setup.replace(former) { save(now.samePerson) }) {
+                now = again().decide(ask) ?: return null
+                continue
+            }
+            if (now.answer == UnsentAnswer.SWITCH && !now.samePerson) letGo(now.check)
+            return now
+        }
+        now = again().decide(ask) ?: return null
     }
 }
 
@@ -127,27 +170,32 @@ class SignInSwitcher(
         if (setup.signInUnreadable()) return null
         val old = setup.signIn()
         // nothing there before; only half of it (an address that got lost): nobody can say whose the rest is
-        if (!old.complete) return SignInSwitch.Check(false, if (old.serverUrl.isEmpty() && old.header().isEmpty()) Unsent() else unsent())
+        if (!old.complete) return SignInSwitch.Check(false, if (old.serverUrl.isEmpty() && old.header().isEmpty()) Unsent() else unsent(), old)
         if (token != null && ServerAddress.same(old.serverUrl, serverUrl)) {
-            if (token == old.header()) return SignInSwitch.Check(true, Unsent())
+            if (token == old.header()) return SignInSwitch.Check(true, Unsent(), old)
             val now = personOf(old.serverUrl, token)
             val before = formerPerson(old)
             val verdict = if (now is Person.Known && before is Person.Known) now.compare(before) else null
-            if (verdict == PersonMark.Verdict.SAME) return SignInSwitch.Check(true, Unsent())
+            if (verdict == PersonMark.Verdict.SAME) return SignInSwitch.Check(true, Unsent(), old)
             val unclear = when (verdict) {
-                PersonMark.Verdict.NEW_INSTALLATION, PersonMark.Verdict.NEW_NUMBER -> Unclear(null)
+                PersonMark.Verdict.NEW_INSTALLATION -> Unclear(null)
+                PersonMark.Verdict.NEW_NUMBER -> Unclear(null, newNumber = true)
                 PersonMark.Verdict.NEW_NAME, PersonMark.Verdict.UNKNOWN -> Unclear((now as Person.Known).name)
                 else -> null
             }
-            return SignInSwitch.Check(false, unsent().copy(unclear = unclear, personUnknown = now == Person.NoAnswer || before == Person.NoAnswer), old.owner)
+            return SignInSwitch.Check(false, unsent().copy(unclear = unclear, personUnknown = now == Person.NoAnswer || before == Person.NoAnswer), old)
         }
-        return SignInSwitch.Check(false, unsent())
+        return SignInSwitch.Check(false, unsent(), old)
     }
 
+    override suspend fun grown(check: SignInSwitch.Check): Boolean =
+        !check.samePerson && unsent().counts.any { (kind, n) -> n > (check.unsent.counts[kind] ?: 0) }
+
     override suspend fun letGo(check: SignInSwitch.Check) {
-        if (check.former.isNotEmpty() && (check.unsent.counts[UnsentKind.DOWNLOADS] ?: 0) > 0) {
+        val former = check.former?.owner?.takeIf { it.isNotEmpty() } ?: return
+        if ((check.unsent.counts[UnsentKind.DOWNLOADS] ?: 0) > 0) {
             try {
-                letDownloadsGo(check.former)
+                letDownloadsGo(former)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

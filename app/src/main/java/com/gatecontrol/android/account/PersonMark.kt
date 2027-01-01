@@ -32,7 +32,7 @@ object PersonMark {
         OTHER,
         /** Another number, but the name fits or is not known: a backup may have been put back where the old number was taken already. */
         NEW_NUMBER,
-        /** Number and name fit, the installation is another: set up anew, or an older backup put back on a fresh server. */
+        /** The name fits, the installation is another or not named any more, whatever the number: set up anew, or an older backup put back on a fresh server. */
         NEW_INSTALLATION,
         /** The number fits, the name does not, and no installation says that it is the same one: renamed, or somebody else. */
         NEW_NAME,
@@ -46,10 +46,15 @@ object PersonMark {
         val y = now?.split(' ')?.takeIf { it.size == 3 && it[0] != NONE } ?: return Verdict.UNKNOWN
         val named = x[2] != NONE && y[2] != NONE
         return when {
-            x[0] != y[0] -> if (x[1] == NONE || y[1] == NONE || x[1] == y[1]) Verdict.NEW_NUMBER else Verdict.OTHER
+            x[0] != y[0] -> when {
+                x[1] != NONE && y[1] != NONE && x[1] != y[1] -> Verdict.OTHER
+                named && x[2] != y[2] -> Verdict.NEW_INSTALLATION
+                else -> Verdict.NEW_NUMBER
+            }
             named && x[2] == y[2] -> Verdict.SAME
             x[1] == NONE || x[1] != y[1] -> Verdict.NEW_NAME
-            named -> Verdict.NEW_INSTALLATION
+            // the former one was named, this one is not (an older server now, or it did not answer): that says nothing for it
+            x[2] != NONE -> Verdict.NEW_INSTALLATION
             else -> Verdict.SAME
         }
     }

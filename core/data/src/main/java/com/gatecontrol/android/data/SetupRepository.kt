@@ -99,8 +99,9 @@ class SetupRepository(
 
     fun rememberFormerPerson(userId: Int, mark: String) = synchronized(SignIn.lock) {
         if (isExpired()) {
-            storage.putInt(KEY_PERSON, userId)
+            // the number last: with it alone only the number would be compared
             storage.putString(KEY_PERSON_MARK, mark)
+            storage.putInt(KEY_PERSON, userId)
         }
     }
 
