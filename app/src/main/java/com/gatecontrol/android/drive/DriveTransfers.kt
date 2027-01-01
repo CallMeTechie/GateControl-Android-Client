@@ -185,6 +185,8 @@ class DriveTransfers @Inject constructor(
     /** No connection: what is kept here waits and is tried again ([waitForNetwork]). */
     @Volatile private var offlineWait: kotlinx.coroutines.Job? = null
     private var offlineTries = 0
+    /** Jobs in a row that got nothing into Drive ([DriveWritten.idle]). */
+    @Volatile private var idle = 0
     /** So often in a row there was a network and Drive did not answer ([DriveWritten.offline]). */
     private var silent = 0
     /** The pauses by the clock, for [due] and [planNext]: without a connection, and after [park]. */
@@ -348,8 +350,9 @@ class DriveTransfers @Inject constructor(
         val taken = written.take(file, entry)
         val kept = taken ?: file
         if (taken == null && onlyKept) return false
-        if (taken != null) plan(0)
+        // first this, then the plan: the job may start at once
         taking.incrementAndGet()
+        if (taken != null) plan(0)
         scope.launch {
             try {
                 val sha = runCatching { sha256(kept) }.getOrNull()
@@ -378,9 +381,12 @@ class DriveTransfers @Inject constructor(
      */
     suspend fun work() {
         restored.await()
-        due()
+        idle = maxOf(idle, written.idle.first) + 1
+        written.idle = idle to 0L
+        // never in the job itself: Android ends that (its time is over, a new plan takes its place), and the upload goes on
+        scope.launch { due() }.join()
         while (taking.get() > 0 || mutex.withLock { running }) delay(SETTLE_MS)
-        planNext()
+        scope.launch { planNext() }.join()
     }
 
     /** Ends every pause that is over by the clock; the rules of the pauses stay as they are. */
@@ -414,15 +420,17 @@ class DriveTransfers @Inject constructor(
         if (taking.get() > 0) return
         val now = System.currentTimeMillis()
         val (sending, rests) = mutex.withLock { (queue + listOfNotNull(current)).any { it.kept != null } to resting.any { it.kept != null } }
-        when {
-            !sending && !rests || setup.isExpired() || _paused.value -> unplan()
-            // the network it needs is the condition of the job itself
-            sending && (network.waitsForWifi() || (offlineWait?.isActive == true && !network.online())) -> plan(0)
-            sending && offlineWait?.isActive == true -> plan((offlineUntil - now).coerceAtLeast(0))
-            sending && signedOut -> plan((goOnAt - now).coerceAtLeast(0))
-            sending -> plan(RETRY_MAX_MS)
-            else -> plan((written.rest.second - now).coerceAtLeast(0))
+        if (!sending && !rests || setup.isExpired() || _paused.value) return unplan()
+        val wanted = when {
+            sending && network.waitsForWifi() -> 0
+            sending && offlineWait?.isActive == true -> offlineUntil - now
+            sending && signedOut -> goOnAt - now
+            sending -> RETRY_MAX_MS
+            else -> written.rest.second - now
         }
+        // The app and Android may see the same thing differently (is there a network, does it cost something, can the sign-in
+        // be read): without a pause of its own, growing while the jobs achieve nothing, they would start each other for ever.
+        plan(maxOf(wanted, (retryMs shl idle.coerceAtMost(20)).coerceAtMost(REST_MAX_MS)))
     }
 
     /** False: too much waits already, another app should not save here now ([DriveWritten.room]). */
@@ -493,6 +501,11 @@ class DriveTransfers @Inject constructor(
             if (!ended) withContext(NonCancellable) {
                 mutex.withLock {
                     running = false
+                    // ended in the middle of one: it is the next again
+                    current?.takeIf { j -> j.file?.exists() != false && _uploads.value.any { it.id == j.id && it.state == State.RUNNING } }?.let { j ->
+                        set(j.id) { it.copy(state = State.QUEUED, sent = 0, code = null) }
+                        if (j !in queue) queue.addFirst(j)
+                    }
                     current = null
                     if (wanted) scope.launch { pump() }
                 }
@@ -542,6 +555,14 @@ class DriveTransfers @Inject constructor(
             set(job.id) { it.copy(total = copied.first.length()) }
         }
         val file = job.file!!
+        // The copy is gone: that is no empty file, and never an empty version of the one in Drive.
+        if (!file.exists()) {
+            discard(job)
+            set(job.id) { it.copy(state = State.FAILED, code = "read") }
+            if (job.uri == null) DriveUploadNotice.refused(context, job.kept ?: "upload-${job.id}", job.name, "read", kept = false)
+            job.onDone?.invoke(null)
+            return
+        }
         // An empty file: Drive 1.5+ keeps it without media; else a "save as" without content is dropped as before.
         val empty = file.length() == 0L && live.supports(DMe.FEATURE_EMPTY_FILES)
         if (file.length() == 0L && !empty && job.dropEmpty) {
@@ -594,7 +615,7 @@ class DriveTransfers @Inject constructor(
         } else {
             val progress = { sent: Long -> set(job.id) { it.copy(sent = sent) } }
             // one that is kept goes on where it stopped, whatever ended it: a cut, the pauses, the end of the app
-            val media = if (job.kept != null) api.uploadKept(file, job.mime, job.kept, progress) else api.upload(file, job.mime, progress)
+            val media = if (job.kept != null) api.uploadKept(file, job.mime, job.kept, sha, progress) else api.upload(file, job.mime, progress)
             if (media !is DResult.Ok) {
                 if (outOf(media)) return park(job, choice)
                 // it breaks off again and again: that costs the whole file each time, so it rests longer and longer too
@@ -807,6 +828,10 @@ class DriveTransfers @Inject constructor(
     /** Drive took something: the trouble is over, what rests goes up now. */
     private suspend fun answered() {
         offlineTries = 0
+        if (idle > 0) {
+            idle = 0
+            written.idle = 0 to 0L
+        }
         if (silent > 0) {
             silent = 0
             written.offline = 0 to 0L
@@ -826,14 +851,14 @@ class DriveTransfers @Inject constructor(
      * The network is back or costs nothing any more: no reason to wait on. What had no connection goes on, and one of
      * [resting] is tried — at most every [nudgeMs], and where data costs money not after several failures ([pause]).
      */
-    private suspend fun nudge() {
+    private suspend fun nudge(byPerson: Boolean = false) {
         val now = System.nanoTime() / 1_000_000
         val wait = lastNudge?.let { it + nudgeMs - now } ?: 0
         if (wait > 0) {
             if (nudgeLater?.isActive != true) nudgeLater = scope.launch {
                 delay(wait)
                 nudgeLater = null
-                nudge()
+                nudge(byPerson)
             }
             return
         }
@@ -841,13 +866,20 @@ class DriveTransfers @Inject constructor(
         offlineWait?.cancel()
         offlineWait = null
         mutex.withLock {
-            if (resting.isNotEmpty() && (few() || network.unmetered())) {
+            if (resting.isNotEmpty() && (byPerson || few() || network.unmetered())) {
                 restTimer?.cancel()
                 restTimer = null
                 queue.addLast(resting.removeAt(0))
             }
         }
         pump()
+    }
+
+    /** Drive is opened in the app: whoever looks wants it to go on, after a 500 or without an answer too ([nudge]). */
+    fun opened() {
+        scope.launch {
+            if (mutex.withLock { resting.isNotEmpty() || queue.isNotEmpty() }) nudge(byPerson = true)
+        }
     }
 
     /** The server stumbled only once or twice: a new upload is a good moment to try the others too. */

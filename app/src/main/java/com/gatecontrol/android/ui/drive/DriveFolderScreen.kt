@@ -197,6 +197,7 @@ internal fun DriveFolderContent(
 
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
+        viewModel.transfers.opened()
         onPauseOrDispose { viewModel.onPause() }
     }
     LaunchedEffect(message) {

@@ -33,7 +33,7 @@ class DriveUploadWorker(appContext: Context, params: WorkerParameters) : Corouti
     }
 
     override suspend fun doWork(): Result {
-        val transfers = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java).driveTransfers()
+        val transfers = DriveUploadWork.transfers(applicationContext)
         // not through by then: Android would stop this soon anyway, a large file goes on where it is ([DriveApi.uploadKept])
         val through = withTimeoutOrNull(LONGEST_MS) { transfers.work() } != null
         if (DriveUploadWork.isDaily(inputData)) {
@@ -49,8 +49,11 @@ class DriveUploadWorker(appContext: Context, params: WorkerParameters) : Corouti
 }
 
 object DriveUploadWork {
-    private const val NEXT = "drive-upload-next"
+    internal const val NEXT = "drive-upload-next"
     private const val DAY = "drive-upload-day"
+
+    /** The one queue of the app; another in a test. */
+    internal var transfers: (Context) -> DriveTransfers = { EntryPointAccessors.fromApplication(it, DriveUploadWorker.Deps::class.java).driveTransfers() }
 
     /** In [delayMs], once there is a network the uploads may use; takes the place of the time planned before. */
     fun plan(context: Context, delayMs: Long) = enqueue(context, NEXT, delayMs, ExistingWorkPolicy.REPLACE)

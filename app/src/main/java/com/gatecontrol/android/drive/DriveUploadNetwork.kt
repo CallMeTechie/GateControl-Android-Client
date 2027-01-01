@@ -68,7 +68,7 @@ class DriveUploadNetwork @Inject constructor(
     fun unmetered(): Boolean = _unmetered.value
 
     /** There is a network (whether Drive answers over it or not). */
-    fun online(): Boolean = !gone
+    fun online(): Boolean = runCatching { cm?.activeNetwork != null }.getOrDefault(!gone)
 
     /** Uploads must wait for WLAN now. */
     fun waitsForWifi(): Boolean = !_allowed.value

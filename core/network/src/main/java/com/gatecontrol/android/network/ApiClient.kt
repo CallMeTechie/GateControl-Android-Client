@@ -286,6 +286,8 @@ interface ApiClient {
     suspend fun pluginMediaUpload(
         @Path("id") plugin: String,
         @Body body: RequestBody,
+        /** `sha-256=:<base64>:` of the whole file: the server refuses anything else (`digest_mismatch`). */
+        @Header("Content-Digest") digest: String? = null,
     ): Response<JsonObject>
 
     /**
@@ -298,6 +300,8 @@ interface ApiClient {
         @QueryMap query: Map<String, String>,
         @Header("Content-Range") contentRange: String?,
         @Body body: RequestBody,
+        /** Of the whole file, as [pluginMediaUpload]. */
+        @Header("Content-Digest") digest: String? = null,
     ): Response<JsonObject>
 
     /** Status of a resumable upload: `HEAD …/media?uploadId=` (`Upload-Offset` header; core 1.193+). */

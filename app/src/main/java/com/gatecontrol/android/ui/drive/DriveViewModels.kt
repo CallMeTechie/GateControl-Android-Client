@@ -797,7 +797,7 @@ class DriveFolderViewModel @Inject constructor(
                     val code = convertScan(d, ids, target, name, base, text, reads)
                     if (code == null) {
                         _scan.value = null
-                        _message.value = "done_scan_doc"
+                        _message.value = scanDone(originalLost)
                     } else {
                         _scan.update { it?.copy(saving = false) }
                         _message.value = code
@@ -812,6 +812,9 @@ class DriveFolderViewModel @Inject constructor(
      * media and are filed with `scans/save`. A whiteboard's photo and handwritten pages go along as small pictures (too
      * large: once more without). "Original-Scan behalten": the scan goes next to it as a searchable PDF. Null when done.
      */
+    /** Why „Original-Scan behalten“ did not work for the document just made; null: it did, or nobody asked for it. */
+    private var originalLost: String? = null
+
     private suspend fun convertScan(
         d: ScanDraft,
         ids: List<String>,
@@ -821,6 +824,7 @@ class DriveFolderViewModel @Inject constructor(
         text: String?,
         reads: List<DriveScanner.Read?>?,
     ): String? {
+        originalLost = null
         val kind = d.kindNow
         val pictures = when (kind) {
             com.gatecontrol.android.drive.DriveKi.KIND_WHITEBOARD -> listOf(0)
@@ -849,7 +853,7 @@ class DriveFolderViewModel @Inject constructor(
         if (d.keepOriginal) {
             val pdf = scanner.searchablePdf(d.scan, reads.orEmpty())
             val stem = com.gatecontrol.android.drive.DriveKi.cleanName(saved.node.name.substringBeforeLast('.')) ?: base
-            if (pdf != null) {
+            originalLost = if (pdf != null) {
                 scanner.uploadMade(pdf, com.gatecontrol.android.drive.DriveKi.fileName("$stem (Scan)", com.gatecontrol.android.drive.DriveKi.Format.PDF), "application/pdf", saved.node.parentId ?: d.folderId, text, propose = false)
             } else {
                 scanner.savePictures(d.scan, reads?.map { it?.text }.orEmpty(), "$stem (Scan)", saved.node.parentId ?: d.folderId)
@@ -1229,3 +1233,6 @@ class DriveSearchViewModel @Inject constructor(
     /** A source of the answer, to open it. */
     suspend fun node(id: Long): DResult<DNode> = api.node(id)
 }
+
+/** What is said once the document made of a scan is in Drive: also that the original is not ([lost]: why). */
+internal fun scanDone(lost: String?): String = if (lost == null) "done_scan_doc" else "done_scan_original_lost"

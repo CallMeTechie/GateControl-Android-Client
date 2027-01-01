@@ -38,6 +38,9 @@ class DriveResumeTest {
         val uploads = HashMap<String, ByteArrayOutputStream>()
         var received = 0L
         var mismatches = 0
+        /** It is still at the last part of it. */
+        var stuck = false
+        val digests = mutableListOf<String?>()
         /** After so many bytes of this run the app is ended, in the middle of a part. */
         var endAfter = Long.MAX_VALUE
         val client = mockk<ApiClient>()
@@ -50,9 +53,11 @@ class DriveResumeTest {
                 if (up == null) Response.error(404, "".toResponseBody("application/json".toMediaType()))
                 else Response.success(null, Headers.headersOf("Upload-Offset", up.size().toString()))
             }
-            coEvery { client.pluginMediaUploadPart(any(), any(), any(), any()) } answers {
+            coEvery { client.pluginMediaUploadPart(any(), any(), any(), any(), any()) } answers {
                 val id = secondArg<Map<String, String>>()["uploadId"]!!
                 val (start, _, total) = Regex("bytes (\\d+)-(\\d+)/(\\d+)").matchEntire(thirdArg<String>())!!.destructured
+                digests += arg<String?>(4)
+                if (stuck) return@answers Response.error(409, """{"ok":false,"code":"busy"}""".toResponseBody("application/json".toMediaType()))
                 val at = uploads[id]?.size() ?: 0
                 if (start.toInt() != at) {
                     mismatches++
@@ -78,6 +83,8 @@ class DriveResumeTest {
         )
     }
 
+    private fun sha(f: File) = java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+
     private fun file(size: Int) = File(dir, "f").apply { writeBytes(ByteArray(size) { (it * 31 / 7).toByte() }) }
 
     @Test
@@ -92,7 +99,7 @@ class DriveResumeTest {
             server.endAfter = server.received + 10 * mb
             val seen = mutableListOf<Long>()
             done = try {
-                server.api().uploadKept(f, "application/pdf", "3f2c9a10-1111-2222-3333-444455556666") { seen += it }
+                server.api().uploadKept(f, "application/pdf", "3f2c9a10-1111-2222-3333-444455556666", sha(f)) { seen += it }
             } catch (_: CancellationException) {
                 null
             }
@@ -110,10 +117,32 @@ class DriveResumeTest {
         val server = Server()
         val f = file(12 * mb)
         server.endAfter = 9L * mb
-        runCatching { server.api().uploadKept(f, null, "abcdefgh") }
+        runCatching { server.api().uploadKept(f, null, "abcdefgh", sha(f)) }
         server.uploads.clear()
         server.endAfter = Long.MAX_VALUE
-        assertTrue(server.api().uploadKept(f, null, "abcdefgh") is DResult.Ok)
+        assertTrue(server.api().uploadKept(f, null, "abcdefgh", sha(f)) is DResult.Ok)
         assertArrayEquals(f.readBytes(), server.uploads.values.single().toByteArray())
+    }
+
+    @Test
+    fun `all of it is there without an id - trouble of the server, no refusal of the file`() = runBlocking {
+        val server = Server()
+        val f = file(9 * mb)
+        server.uploads["abcdefgh"] = ByteArrayOutputStream().apply { write(f.readBytes()) }
+        assertEquals(DResult.Failed("incomplete", 503), server.api().uploadKept(f, null, "abcdefgh", sha(f)))
+        // busy for good
+        server.uploads.clear()
+        server.stuck = true
+        val r = server.api().uploadKept(f, null, "abcdefgh", sha(f)) as DResult.Failed
+        assertEquals("busy" to 503, r.code to r.http)
+    }
+
+    @Test
+    fun `every part says what the whole file is`() = runBlocking {
+        val server = Server()
+        val f = file(17 * mb)
+        assertTrue(server.api().uploadKept(f, null, "abcdefgh", sha(f)) is DResult.Ok)
+        val want = "sha-256=:" + java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes())) + ":"
+        assertEquals(listOf(want, want, want), server.digests)
     }
 }

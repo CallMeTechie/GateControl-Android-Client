@@ -50,10 +50,11 @@ class DriveWrittenTest {
     private val better = MutableStateFlow(0)
     @Volatile private var online = true
     @Volatile private var wifiOnly = false
+    @Volatile private var emptyFiles = false
 
     private fun transfers() = DriveTransfers(
         context, api, mockk(relaxed = true), mockk(relaxed = true),
-        mockk<DriveLive>(relaxed = true) { every { locked } returns MutableStateFlow(false); coEvery { supports(any()) } returns false },
+        mockk<DriveLive>(relaxed = true) { every { locked } returns MutableStateFlow(false); coEvery { supports(any()) } answers { emptyFiles } },
         mockk(relaxed = true),
         mockk<DriveUploadNetwork>(relaxed = true) { every { allowed } returns MutableStateFlow(true); every { better } returns this@DriveWrittenTest.better; every { waitsForWifi() } answers { wifiOnly }; every { online() } answers { online }; every { unmetered() } answers { !metered } },
         mockk(relaxed = true), setup,
@@ -69,7 +70,7 @@ class DriveWrittenTest {
 
     private fun there() { coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Ok(DUploadCheck(exists = false, same = true, node = null)) }
 
-    private fun files() = dir.listFiles().orEmpty().filter { it.name != "rest" && it.name != "offline" }.map { it.extension }.sorted()
+    private fun files() = dir.listFiles().orEmpty().filter { it.name !in setOf("rest", "offline", "idle") }.map { it.extension }.sorted()
 
     @Test
     fun `without a connection it waits, and the next start of the app sends it`() = runBlocking {
@@ -276,7 +277,7 @@ class DriveWrittenTest {
         val count = java.util.concurrent.atomic.AtomicInteger()
         var heal = false
         coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Ok(DUploadCheck(false, false, null))
-        coEvery { api.uploadKept(any(), any(), any(), any()) } answers { count.incrementAndGet(); if (heal) DResult.Ok("m") else DResult.Failed("http_500", 500) }
+        coEvery { api.uploadKept(any(), any(), any(), any(), any()) } answers { count.incrementAndGet(); if (heal) DResult.Ok("m") else DResult.Failed("http_500", 500) }
         coEvery { api.commit(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
             DResult.Ok(DNode(1, "mine:2", 5, thirdArg(), false, 1, null, "m", 1, null, null, null) to true)
         }
@@ -337,7 +338,7 @@ class DriveWrittenTest {
     fun `tried again, also after a new start, a file keeps its upload id, another has its own`() = runBlocking {
         val used = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
         coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Ok(DUploadCheck(false, false, null))
-        coEvery { api.uploadKept(any(), any(), any(), any()) } answers { used += firstArg<File>().readText() to thirdArg(); DResult.Offline }
+        coEvery { api.uploadKept(any(), any(), any(), any(), any()) } answers { used += firstArg<File>().readText() to thirdArg(); DResult.Offline }
         val t = transfers()
         t.retryMs = 50
         t.save("eins")
@@ -432,7 +433,7 @@ class DriveWrittenTest {
         t.save("eins")
         t.until { it.code == "network_wait" }
         t.work()
-        assertEquals("without a network the job waits for one", 0L, plans.next)
+        assertTrue("without a network the job has that as its condition, and a pause of its own", plans.next!! >= 3_600_000)
         online = true
         answers["eins.txt"] = DResult.Ok(DUploadCheck(exists = false, same = true, node = null))
         t.work()
@@ -447,7 +448,7 @@ class DriveWrittenTest {
         calls.clear()
         t.work()
         assertEquals(0, calls.size)
-        assertTrue("${plans.next}", plans.next!! in 3_000_000L..3_600_000L)
+        assertTrue("${plans.next}", plans.next!! in 3_000_000L..6 * 3_600_000L)
         DriveWritten(dir).rest = 1 to System.currentTimeMillis() - 1
         answers["zwei.txt"] = DResult.Failed("forbidden", 403)
         t.work()
@@ -485,8 +486,12 @@ class DriveWrittenTest {
         val plans = Plans(t)
         t.save("eins")
         t.work()
+        assertTrue("${plans.next}", plans.next!! >= 30_000)
+        val first = plans.next!!
+        // Android takes this network for one without costs, the app does not: no circle without a pause
+        repeat(3) { t.work() }
+        assertTrue("${plans.next}", plans.next!! >= first * 8)
         coVerify(exactly = 0) { api.uploadCheck(any(), any(), any(), any()) }
-        assertEquals(0L, plans.next)
         wifiOnly = false
         t.work()
         assertEquals(null, plans.next)
@@ -537,6 +542,77 @@ class DriveWrittenTest {
         assertEquals(7, DriveWritten(dir).rest.first)
         t.save("zwei")
         withTimeout(5_000) { while (DriveWritten(dir).offline.first != 7) delay(10) }
+    }
+
+    @Test
+    fun `a copy that is gone never becomes an empty version`() = runBlocking {
+        org.robolectric.Shadows.shadowOf(context as Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val told = org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.NotificationManager::class.java))
+        val server = Server().apply { files["Brief.txt"] = 3 to "alt" }
+        coEvery { api.commitEmpty(any(), any(), any(), any(), any()) } answers { server.files["Brief.txt"] = 4 to ""; DResult.Ok(server.opened() to false) }
+        emptyFiles = true
+        server.online = false
+        val t = transfers()
+        t.change(server.opened(), "neu")
+        t.until { it.code == "network_wait" }
+        written().single().delete()
+        server.online = true
+        better.value++
+        t.until { it.state == DriveTransfers.State.FAILED }
+        assertEquals(mapOf("Brief.txt" to "alt"), server.contents())
+        told.becomes(1)
+    }
+
+    @Test
+    fun `Drive opened in the app - what waits is tried at once, after a 500 and without an answer, not with every look`() = runBlocking {
+        metered = true
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } answers { calls.incrementAndGet(); DResult.Failed("http_500", 500) }
+        DriveWritten(dir).run { dir.mkdirs(); rest = 5 to 0L }
+        val t = transfers()
+        t.retryMs = 3_600_000
+        t.nudgeMs = 1_500
+        t.scan()
+        t.until { it.code == "network_wait" }
+        assertEquals(1, calls.get())
+        t.opened()
+        withTimeout(5_000) { while (calls.get() < 2) delay(10) }
+        repeat(10) { t.opened(); delay(20) }
+        assertEquals(2, calls.get())
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Offline
+        delay(1_600)
+        t.opened()
+        delay(300)
+        there()
+        delay(1_600)
+        t.opened()
+        t.until { it.state == DriveTransfers.State.SAME }
+    }
+
+    @Test
+    fun `the job started at once finds the new file under way`() = runBlocking {
+        there()
+        val t = transfers()
+        val plans = Plans(t)
+        val seen = kotlinx.coroutines.CompletableDeferred<Int>()
+        // the job runs as soon as it is planned, here even before the call returns
+        t.plan = { ms ->
+            if (ms == 0L) {
+                scopeLaunch { t.work(); seen.complete(t.uploads.value.count { it.state == DriveTransfers.State.SAME }) }
+                Thread.sleep(300)
+            } else {
+                plans.next = ms
+            }
+        }
+        t.scan()
+        assertEquals(1, withTimeout(5_000) { seen.await() })
+    }
+
+    @Test
+    fun `what is said of a scan whose original could not be kept`() {
+        assertEquals("done_scan_doc", com.gatecontrol.android.ui.drive.scanDone(null))
+        val text = com.gatecontrol.android.ui.drive.driveText(context, com.gatecontrol.android.ui.drive.scanDone("phone_full"))
+        assertTrue(text, "nicht behalten" in text || "not kept" in text)
     }
 
     @Test
@@ -629,7 +705,7 @@ class DriveWrittenTest {
                 if (!online) DResult.Offline
                 else DResult.Ok(DUploadCheck(there != null, there != null && sha(there.second) == thirdArg<String>(), there?.let { node(secondArg()) }))
             }
-            coEvery { api.uploadKept(any(), any(), any(), any()) } answers {
+            coEvery { api.uploadKept(any(), any(), any(), any(), any()) } answers {
                 val text = firstArg<File>().readText()
                 if (!online) DResult.Offline else if (text == stumbles) DResult.Failed("http_500", 500) else DResult.Ok("m${media.size}".also { media[it] = text })
             }
@@ -772,7 +848,7 @@ class DriveWrittenTest {
     private fun tries(n: Int): Int = runBlocking {
         val count = java.util.concurrent.atomic.AtomicInteger()
         coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Ok(DUploadCheck(false, false, null))
-        coEvery { api.uploadKept(any(), any(), any(), any()) } answers { count.incrementAndGet(); DResult.Failed("http_500", 500) }
+        coEvery { api.uploadKept(any(), any(), any(), any(), any()) } answers { count.incrementAndGet(); DResult.Failed("http_500", 500) }
         val t = transfers()
         t.retryMs = 50
         repeat(n) { t.save("datei$it") }
@@ -798,7 +874,7 @@ class DriveWrittenTest {
         io.mockk.clearMocks(api, answers = false)
         transfers()
         delay(300)
-        coVerify(exactly = 0) { api.uploadKept(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { api.uploadKept(any(), any(), any(), any(), any()) }
     }
 
     /** So many notifications, a moment after the list says it. */
@@ -813,7 +889,7 @@ class DriveWrittenTest {
         val told = org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.NotificationManager::class.java))
         coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Ok(DUploadCheck(false, false, null))
         for ((code, http) in listOf("quota" to 507, "quota_exceeded" to 413)) {
-            coEvery { api.uploadKept(any(), any(), any(), any()) } returns DResult.Failed(code, http)
+            coEvery { api.uploadKept(any(), any(), any(), any(), any()) } returns DResult.Failed(code, http)
             val t = transfers()
             t.retryMs = 20
             t.save("voll")
@@ -826,7 +902,7 @@ class DriveWrittenTest {
             val again = transfers()
             again.until { it.kept }
             delay(100)
-            coVerify(exactly = 1) { api.uploadKept(any(), any(), any(), any()) }
+            coVerify(exactly = 1) { api.uploadKept(any(), any(), any(), any(), any()) }
             again.clearFinished()
             assertEquals(emptyList<String>(), files())
             told.becomes(0)
