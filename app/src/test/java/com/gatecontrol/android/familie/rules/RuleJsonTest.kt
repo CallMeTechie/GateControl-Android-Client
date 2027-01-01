@@ -1,6 +1,8 @@
 package com.gatecontrol.android.familie.rules
 
+import com.gatecontrol.android.R
 import com.gatecontrol.android.familie.FamilieJson
+import com.gatecontrol.android.ui.rules.logText
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -276,6 +278,36 @@ class RuleJsonTest {
         val open = p.open.single()
         assertTrue(open.snoozed)
         assertEquals(listOf("gatecontrol-skoda/charge"), open.actionIds)
+    }
+
+    @Test
+    fun `Familie 1-33 protocol - under way, not confirmed, a late failure with its reason, older answers as before`() {
+        fun entry(fields: String) = RuleJson.logEntry(json("""{"ruleTitle":"Nacht","at":"2026-12-31T22:00:00Z",$fields}"""))!!
+        val lock = """"type":"quick_action","title":"Elroq","verb":"Verriegeln""""
+        val end = """"endedAt":"2026-12-31T22:03:00Z""""
+        val pending = entry(""""ok":true,"open":"pending","results":[{$lock,"ok":true,"pending":true}]""")
+        assertEquals(R.string.rules_log_pending, logText(pending))
+        assertTrue(pending.lateFailures.isEmpty())
+        val unknown = entry(""""ok":false,"open":"unconfirmed","results":[{$lock,"ok":false,"error":"unconfirmed",$end}]""")
+        assertEquals(R.string.rules_log_unconfirmed, logText(unknown))
+        assertTrue(unknown.lateFailures.isEmpty())
+        val failed = entry(""""ok":false,"open":null,"results":[{$lock,"ok":false,"error":"failed","message":"Das Auto meldet:\n <b>offen</b>",$end},{$lock,"ok":true,$end}]""")
+        assertEquals(R.string.rules_log_failed, logText(failed))
+        val f = failed.lateFailures.single()
+        assertEquals("Elroq – Verriegeln", f.step)
+        assertTrue(f.reason!!.endsWith("<b>offen</b>") && '\n' !in f.reason!!, "plain text on one line: ${f.reason}")
+        // Familie before 1.33: no open, no endedAt
+        val old = entry(""""ok":false,"results":[{$lock,"ok":false,"error":"failed","message":"x"}]""")
+        assertEquals(R.string.rules_log_failed, logText(old))
+        assertTrue(old.lateFailures.isEmpty())
+        assertEquals(R.string.rules_log_fired, logText(entry(""""ok":true,"results":[{$lock,"ok":true}]""")))
+        assertEquals(R.string.rules_log_not_fired, logText(entry(""""ok":false,"skipped":true,"open":"strange"""")))
+        // lastResult: under way or not confirmed is neither worked nor failed
+        fun lastOk(fields: String) = RuleJson.rule(json("""{"id":1,"title":"Nacht","trigger":{"type":"schedule","weekdays":[1],"time":"22:00"},"lastResult":{"at":"2026-12-31T22:00:00Z",$fields}}"""))!!.lastOk
+        assertNull(lastOk(""""ok":true,"open":"pending""""))
+        assertNull(lastOk(""""ok":false,"open":"unconfirmed""""))
+        assertEquals(true, lastOk(""""ok":true,"open":null"""))
+        assertEquals(false, lastOk(""""ok":false"""))
     }
 
     @Test

@@ -84,6 +84,7 @@
     <string name="chat_action_request_text">Can someone do this? Only those allowed can approve.</string>
     <string name="chat_action_grant_text">%1$s may use it until %2$s</string>
     <string name="chat_action_done">Done</string>
+    <string name="chat_action_allowed">Allowed</string>
     <string name="chat_action_denied">Declined</string>
     <string name="chat_action_expired">Expired</string>
     <string name="chat_action_failed">Didn’t work: %1$s</string>

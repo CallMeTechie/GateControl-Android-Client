@@ -117,6 +117,7 @@
     <string name="door_auto_unlock_on">Automatic unlock on arrival is on.</string>
     <string name="door_unofficial_hint">Ring is connected through an unofficial interface, without warranty.</string>
     <string name="push_quick_action_done">Done</string>
+    <string name="push_quick_action_pending">Under way</string>
     <string name="push_quick_action_failed">That did not work.</string>
     <string name="push_quick_action_running">Still running – the result shows in the app.</string>
     <string name="push_quick_action_expired">This notification has expired.</string>

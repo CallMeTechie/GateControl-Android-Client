@@ -150,4 +150,22 @@ class ChatHomeTest {
         assertEquals("2026-10-18T10:15:00.000Z", req.action!!.expiresAt)
         assertEquals(req, ChatJson.message(ChatSerializer.message(req)))
     }
+
+    @Test
+    fun `Messenger 1-28-4 - an action under way is not done, kept in the cache, older answers have no pending`() {
+        fun off(extra: String) = ChatJson.message(
+            json("""{"id":51,"conversationId":12,"senderId":null,"kind":"system","createdAt":"2026-10-18T20:00:00.000Z",
+                "system":{"event":"grant_off","messageId":50,"label":"Auto","ok":true$extra,"byUserId":3,"toUserId":9}}"""),
+        )!!
+        val sys = off(""","pending":true""")
+        assertTrue(sys.system!!.pending)
+        assertEquals(sys, ChatJson.message(ChatSerializer.message(sys)))
+        assertFalse(off("").system!!.pending)
+        fun done(result: String) = msg(""""action":{"mode":"request","actionId":"lock:1","label":"Auto","state":"done","by":3,"result":$result}""")
+        val req = done("""{"ok":true,"message":null,"pending":true}""")
+        assertTrue(req.action!!.resultPending)
+        assertEquals(req, ChatJson.message(ChatSerializer.message(req)))
+        assertFalse(done("""{"ok":true,"message":null}""").action!!.resultPending)
+        assertFalse(done("""{"ok":false,"pending":true}""").action!!.resultPending)
+    }
 }

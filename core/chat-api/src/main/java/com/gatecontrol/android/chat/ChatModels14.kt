@@ -419,6 +419,8 @@ data class ChatActionCard(
     val offAtEnd: Boolean = false,
     /** When an open request / grant ends (Messenger 1.5). */
     val expiresAt: String? = null,
+    /** Messenger 1.28.4: the last run is under way, not done (`result.pending`). */
+    val resultPending: Boolean = false,
 ) {
     companion object {
         const val MODE_RUN = "run"

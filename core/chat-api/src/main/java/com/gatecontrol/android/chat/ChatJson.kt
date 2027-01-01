@@ -455,6 +455,7 @@ object ChatJson {
             guests = o.int("guests")?.coerceIn(0, 99),
             otherUserId = o.id("asUserId") ?: o.id("requesterId") ?: o.id("toUserId"),
             ok = o.flag("ok"),
+            pending = o.flag("pending") == true,
         )
     }
 

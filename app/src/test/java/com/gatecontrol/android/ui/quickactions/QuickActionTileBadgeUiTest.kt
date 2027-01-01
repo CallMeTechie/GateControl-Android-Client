@@ -70,6 +70,7 @@ class QuickActionTileBadgeUiTest {
         val skipped = "„Abendlicht“ nicht gestartet – „Nur wenn“ gilt gerade nicht"
         assertEquals(skipped, QuickActionActivity.resultText(ctx, chain, QuickActionResult(false, skipped)))
         assertEquals("„Abendlicht“ gestartet", QuickActionActivity.resultText(ctx, chain, QuickActionResult(true, "„Abendlicht“ gestartet")))
+        assertEquals("Abendlicht: under way", QuickActionActivity.resultText(ctx, chain, QuickActionResult(true, null, pending = true)))
         assertEquals("Abendlicht: no longer available", QuickActionActivity.resultText(ctx, chain, QuickActionResult(false, null, QuickActionResult.GONE)))
         assertEquals("Abendlicht: failed", QuickActionActivity.resultText(ctx, chain, QuickActionResult(false, null)))
         assertEquals("Abendlicht: done", QuickActionActivity.resultText(ctx, chain, QuickActionResult(true, null)))

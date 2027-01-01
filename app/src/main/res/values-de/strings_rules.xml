@@ -14,6 +14,8 @@
     <string name="rules_none">Hier gibt es noch keine Regeln.</string>
     <string name="rules_log">Protokoll</string>
     <string name="rules_log_fired">%1$s → ausgeführt</string>
+    <string name="rules_log_pending">%1$s → unterwegs</string>
+    <string name="rules_log_unconfirmed">%1$s → nicht bestätigt</string>
     <string name="rules_log_failed">%1$s → fehlgeschlagen</string>
     <string name="rules_log_not_fired">%1$s · nicht ausgelöst</string>
     <string name="rules_new">Neue Regel</string>
