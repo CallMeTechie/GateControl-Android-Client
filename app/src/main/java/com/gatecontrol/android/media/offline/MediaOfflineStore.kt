@@ -72,8 +72,15 @@ class MediaOfflineStore(
     fun add(title: MediaTitle, quality: OfflineQuality, owner: String? = null): OfflineItem = synchronized(lock) {
         val id = MediaOfflineLogic.idOf(title.sourceId, title.id)
         val list = _items.value
-        list.firstOrNull { it.id == id }?.let { old ->
-            if (old.state != OfflineState.FAILED) return old
+        list.firstOrNull { it.id == id }?.let { found ->
+            // another sign-in's entry of this title, not yet certain whose ([MediaOfflineOwner]): from now on this one's, so it
+            // does not go with the others. The film is the same; where the other one was in it is not taken along
+            val old = if (owner == null || found.owner == null || found.owner == owner) found
+            else found.copy(owner = owner, title = title, positionMs = title.positionMs, played = title.played, playedAt = title.playedAt ?: 0, dirty = false)
+            if (old.state != OfflineState.FAILED) {
+                if (old != found) write(list.map { if (it.id == id) old else it })
+                return old
+            }
             val again = old.copy(state = OfflineState.QUEUED, failure = null, quality = quality, loaded = 0)
             folder(id).deleteRecursively()
             write(list.map { if (it.id == id) again else it })

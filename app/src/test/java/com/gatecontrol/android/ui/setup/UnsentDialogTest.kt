@@ -97,4 +97,14 @@ class UnsentDialogTest {
         rule.onNodeWithText("• 1 heruntergeladener Titel aus Medien").assertIsDisplayed()
         shoot("unsent-eingaben-dunkel")
     }
+
+    @Test
+    fun `another name under the same number - the person reads why and can leave everything as it is`() {
+        show(Unsent(mapOf(UnsentKind.MESSAGES to 1, UnsentKind.TRANSFERS to 2), personUnclear = true), dark = false)
+        rule.onNodeWithText("Auf dem Server steht bei diesem Konto jetzt ein anderer Name als bisher.", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Trotzdem wechseln").assertIsDisplayed()
+        shoot("unsent-anderer-name-hell")
+        rule.onNodeWithText("Abbrechen").performClick()
+        assertEquals(listOf(false), answers)
+    }
 }

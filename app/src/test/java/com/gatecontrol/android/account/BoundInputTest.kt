@@ -200,9 +200,14 @@ class BoundInputTest {
         }
         val note = opened(NotizenNoteViewModel(notes, mockk(relaxed = true), SavedStateHandle()))
         note.setBody("Probetext")
+        val hasty = opened(NotizenNoteViewModel(notes, mockk(relaxed = true), SavedStateHandle()))
+        hasty.setBody("Zuletzt getippt")
         val quick = opened(NotizenQuickViewModel(notes, mockk(relaxed = true), SavedStateHandle(mapOf("text" to "Probe", "mode" to "note"))))
-        assertEquals(2, unsent())
+        assertEquals(3, unsent())
         app.other()
+        // closed before the page could say it
+        androidx.lifecycle.ViewModelStore().apply { put("note", hasty); clear() }
+        io.mockk.verify(exactly = 1) { notes.sayFormer() }
         time.advanceTimeBy(10_000)
         assertEquals(BoundInput.CHANGED, note.message.value)
         quick.save()
@@ -212,12 +217,14 @@ class BoundInputTest {
         androidx.lifecycle.ViewModelStore().apply { put("note", note); clear() }
         coVerify(exactly = 0) { notes.createNote(any()) }
         io.mockk.verify(exactly = 0) { notes.saveLater(any(), any()) }
+        io.mockk.verify(exactly = 1) { notes.sayFormer() }
     }
 
     @Test
     fun `a status page opened before the change sends nothing, one opened after it does`() {
         val chats = mockk<ChatRepository>(relaxed = true) {
             every { signInNow() } answers { app.setup.signIn() }
+            every { setup } returns app.setup
             every { profile } returns MutableStateFlow(null)
         }
         val seen = mutableListOf<SignIn?>()
@@ -227,7 +234,13 @@ class BoundInputTest {
         }
         val vm = opened(StatusViewModel(chats, extras))
         val page = vm.openedFor()
+        vm.writing(page, true)
+        assertEquals("asked about before the change", 1, unsent())
+        vm.writing(page, false)
+        assertEquals(0, unsent())
+        vm.writing(page, true)
         app.other()
+        assertEquals(0, unsent())
         vm.save(page, "Probe", "none", null, "all", emptyList(), null, null) {}
         time.runCurrent()
         assertTrue(seen.isEmpty())

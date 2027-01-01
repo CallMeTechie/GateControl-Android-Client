@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -138,6 +139,12 @@ fun StatusSheet(
             }
             Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    val changed = text != (own?.ownText ?: own?.text?.takeIf { own.preset != ChatStatus.PRESET_AUTO_PLACE }.orEmpty())
+    DisposableEffect(changed) {
+        viewModel.writing(openedFor, changed)
+        onDispose { viewModel.writing(openedFor, false) }
     }
 
     val presets = listOf(

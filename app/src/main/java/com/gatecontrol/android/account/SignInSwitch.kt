@@ -35,6 +35,8 @@ data class Unsent(
     val counts: Map<UnsentKind, Int> = emptyMap(),
     /** The server did not say right now whose the token is: later it may well be the same person, and nothing is lost. */
     val personUnknown: Boolean = false,
+    /** The same number, but another name ([PersonMark]): perhaps renamed, perhaps somebody else at a server set up anew. */
+    val personUnclear: Boolean = false,
 ) {
     val isEmpty: Boolean get() = counts.values.none { it > 0 }
 
@@ -105,16 +107,20 @@ class SignInSwitcher(
         if (!old.complete) return SignInSwitch.Check(false, if (old.serverUrl.isEmpty() && old.header().isEmpty()) Unsent() else unsent())
         if (token != null && ServerAddress.same(old.serverUrl, serverUrl)) {
             if (token == old.header()) return SignInSwitch.Check(true, Unsent())
-            val now = personOf(serverUrl, token)
+            val now = personOf(old.serverUrl, token)
             val before = formerPerson(old)
-            if (now is Person.Known && now == before) return SignInSwitch.Check(true, Unsent())
-            return SignInSwitch.Check(false, unsent().copy(personUnknown = now == Person.NoAnswer || before == Person.NoAnswer))
+            val same = if (now is Person.Known && before is Person.Known) now.same(before) else false
+            if (same == true) return SignInSwitch.Check(true, Unsent())
+            return SignInSwitch.Check(false, unsent().copy(personUnclear = same == null, personUnknown = now == Person.NoAnswer || before == Person.NoAnswer))
         }
         return SignInSwitch.Check(false, unsent())
     }
 
     private sealed interface Person {
-        data class Known(val id: Int) : Person
+        /** [mark]: [PersonMark.of]; empty when an older version kept only the number. */
+        data class Known(val id: Int, val mark: String) : Person {
+            fun same(former: Known): Boolean? = if (former.mark.isEmpty()) id == former.id else PersonMark.same(former.mark, mark)
+        }
 
         /** The server has no answer to that (an older one, a token without a user). */
         data object Nobody : Person
@@ -125,10 +131,20 @@ class SignInSwitcher(
 
     /** The user number the server gives for [token]. */
     private suspend fun personOf(serverUrl: String, token: String): Person = try {
-        val r = withTimeoutOrNull(TIMEOUT_MS) { apiClientProvider.getClient(serverUrl).getMyProfileWithToken(token) }
+        val client = apiClientProvider.getClient(serverUrl)
+        val r = withTimeoutOrNull(TIMEOUT_MS) { client.getMyProfileWithToken(token) }
         when {
             r == null || r.code() >= 500 || r.code() == 429 -> Person.NoAnswer
-            else -> r.takeIf { it.isSuccessful }?.body()?.let(ProfileJson::parse)?.let { Person.Known(it.id) } ?: Person.Nobody
+            else -> r.takeIf { it.isSuccessful }?.body()?.let(ProfileJson::parse)?.let { p ->
+                val installation = p.installation ?: try {
+                    withTimeoutOrNull(TIMEOUT_MS) { client.pingWithToken(token) }?.installation
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                Person.Known(p.id, PersonMark.of(serverUrl, p.copy(installation = installation)))
+            } ?: Person.Nobody
         }
     } catch (e: CancellationException) {
         throw e
@@ -139,9 +155,10 @@ class SignInSwitcher(
 
     /** The user number of the sign-in so far: as last kept here, else asked while its token still counts. */
     private suspend fun formerPerson(old: SignIn): Person {
-        val kept = setup.formerPerson() ?: ProfileJson.decode(runCatching { settings.getProfileCache().first() }.getOrNull(), old.owner)?.id
+        val kept = setup.formerPerson()?.let { Person.Known(it, setup.formerPersonMark()) }
+            ?: ProfileJson.decode(runCatching { settings.getProfileCache().first() }.getOrNull(), old.owner)?.let { Person.Known(it.id, PersonMark.of(old.serverUrl, it)) }
         return when {
-            kept != null -> Person.Known(kept)
+            kept != null -> kept
             setup.isConfigured() -> personOf(old.serverUrl, old.header())
             else -> Person.Nobody
         }

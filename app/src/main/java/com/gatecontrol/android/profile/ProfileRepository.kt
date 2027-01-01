@@ -1,13 +1,14 @@
 package com.gatecontrol.android.profile
 
+import com.gatecontrol.android.account.PersonMark
 import com.gatecontrol.android.data.EncryptedStorage
 import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keepSuspending
-import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.readSignIn
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.support.CrashReports
@@ -25,8 +26,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.RequestBody
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.Response
 import timber.log.Timber
@@ -115,7 +116,7 @@ class ProfileRepository @Inject constructor(
     /** Signed out by the server: name and phone numbers go, the user number stays (the next sign-in is compared with it). */
     override suspend fun signedOut() = mutex.withLock {
         val now = setupRepository.readSignIn() ?: return@withLock
-        ProfileJson.decode(runCatching { settingsRepository.getProfileCache().first() }.getOrNull(), now.owner)?.let { setupRepository.rememberFormerPerson(it.id) }
+        ProfileJson.decode(runCatching { settingsRepository.getProfileCache().first() }.getOrNull(), now.owner)?.let { setupRepository.rememberFormerPerson(it.id, PersonMark.of(now.serverUrl, it)) }
         runCatching { settingsRepository.setProfileCache(null) }
         writeDetails(null)
         _state.value = ProfileState()
@@ -163,7 +164,7 @@ class ProfileRepository @Inject constructor(
                     val raw = body.get("profile")?.takeIf { it.isJsonObject }?.asJsonObject
                     val details = raw?.let(ProfileDetailsJson::parse)
                     storeDetails(if (details != null) raw else null)
-                    store(p, details)
+                    store(p.copy(installation = p.installation ?: keptInstallation() ?: installation(url)), details)
                 }
                 response.code() == 404 -> forget(ProfileSupport.UNSUPPORTED)
                 response.code() == 403 -> forget(ProfileSupport.NO_USER)
@@ -179,10 +180,24 @@ class ProfileRepository @Inject constructor(
         return _state.value
     }
 
+    /** As the copy of this very sign-in has it: what is still shown may be the former one's, of another installation. */
+    private suspend fun keptInstallation(): String? = ProfileJson.decode(runCatching { settingsRepository.getProfileCache().first() }.getOrNull(), owner())?.installation
+
+    /** Asked until the server says it once for this sign-in: a server set up anew does not know the token any more. */
+    private suspend fun installation(url: String): String? = try {
+        PersonMark.installation(withTimeoutOrNull(TIMEOUT_MS) { apiClientProvider.getClient(url).ping() }?.installation)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
     // Cache first, then the state. Only under [mutex] (refresh, loadCache and the changes): loadCache() reads the cache,
     // suspends (the encrypted fields), then sets the state — a change stored in between would be overwritten by the
     // older copy it had read (the colour jumped back until the next refresh).
-    private suspend fun store(profile: MyProfile, details: ProfileDetails? = _state.value.details) = kept {
+    private suspend fun store(answer: MyProfile, details: ProfileDetails? = _state.value.details) = kept {
+        // the answer to a change may not name the installation
+        val profile = answer.copy(installation = answer.installation ?: keptInstallation())
         runCatching { settingsRepository.setProfileCache(ProfileJson.encode(profile, owner())) }
         _state.value = ProfileState(profile, ProfileSupport.SUPPORTED, details)
     }

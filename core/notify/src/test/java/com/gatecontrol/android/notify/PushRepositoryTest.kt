@@ -466,4 +466,29 @@ class PushRepositoryTest {
         assertFalse(PushRepository(late, store, inbox, presenter, platform).refreshInbox())
         assertEquals(0, inbox.items.value.size)
     }
+
+    @Test
+    fun `the last message of a former connection is neither kept nor shown nor counted`() = runBlocking {
+        endpoint.owner = "b"
+        repo.bind(endpoint.url)
+        ackStatus = 500
+        repo.onNotification(message(id = 1, seq = 50), from = "a")
+        assertEquals(Triple(0, null, 0), kept())
+        assertEquals(0, presenter.shown.size)
+        repo.onNotification(message(id = 2, seq = 6), from = "b")
+        assertEquals(Triple(1, 6L, 1), kept())
+    }
+
+    @Test
+    fun `somebody else signs in while a message is taken - nothing of it stays`() = runBlocking {
+        endpoint.owner = "a"
+        repo.bind(endpoint.url)
+        ackStatus = 500
+        val during = object : PushPresenter by presenter {
+            override fun consume(message: com.gatecontrol.android.notify.model.PushMessage): Boolean = false.also { endpoint.owner = "b" }
+        }
+        PushRepository(endpoint, store, inbox, during, platform).onNotification(message(id = 1, seq = 5), from = "a")
+        assertEquals(Triple(0, null, 0), kept())
+        assertEquals(0, presenter.shown.size)
+    }
 }

@@ -127,6 +127,8 @@ private fun StoryComposer(initialKind: String, onClose: () -> Unit, viewModel: S
     val chosen = remember { mutableStateListOf<Long>() }
     var pickPeople by remember { mutableStateOf(false) }
     var durationH by rememberSaveable { mutableIntStateOf(ChatStory.DEFAULT_DURATION_H) }
+    // the page keeps its text while another tab is open: counted until it is sent or left
+    LaunchedEffect(text.isNotBlank() || media != null) { viewModel.writing(openedFor, text.isNotBlank() || media != null) }
     var pickDuration by remember { mutableStateOf(false) }
     // A failed post stays visible here (not only as a toast).
     var error by remember { mutableStateOf<String?>(null) }

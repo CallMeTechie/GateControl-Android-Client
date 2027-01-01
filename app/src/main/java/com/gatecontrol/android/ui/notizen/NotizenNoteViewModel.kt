@@ -391,7 +391,8 @@ class NotizenNoteViewModel @Inject constructor(
 
     override fun onCleared() {
         // what was typed last goes out even when the screen closes before the autosave
-        if (_ui.value.dirty && !input.changed) repo.saveLater(input.signIn) { save() }
+        if (!_ui.value.dirty) return
+        if (!input.changed) repo.saveLater(input.signIn) { save() } else if (_message.value != BoundInput.CHANGED) repo.sayFormer()
     }
 
     private companion object {

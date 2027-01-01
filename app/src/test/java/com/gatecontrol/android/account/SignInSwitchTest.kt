@@ -178,7 +178,7 @@ class SignInSwitchTest {
     }
 
     private fun json(s: String): JsonObject = JsonParser.parseString(s).asJsonObject
-    private fun person(id: Int) = Response.success(json("""{"ok":true,"user":{"id":$id,"name":"Anna Probe","initials":"AP","color":"green","colorHex":"#22C55E","avatarUrl":null},"palette":[]}"""))
+    private fun person(id: Int, name: String = "Anna Probe") = Response.success(json("""{"ok":true,"user":{"id":$id,"name":"$name","initials":"AP","color":"green","colorHex":"#22C55E","avatarUrl":null},"palette":[]}"""))
     private fun keepProfile(id: Int) {
         profile.value = ProfileJson.encode(ProfileJson.parse(person(id).body()!!)!!, setup.signIn().owner)
     }
@@ -573,5 +573,67 @@ class SignInSwitchTest {
         setup.save(two, "gc_two", 1)
         app.cleanup.clean()
         assertEquals(listOf(2), nm.activeNotifications.map { it.id })
+    }
+
+    @Test
+    fun `a server set up anew at the same address gave the number to somebody else - asked first, nothing goes out`() = runBlocking {
+        val app = App().apply { fill() }
+        keepProfile(7)
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7, "Ben Muster")
+        val known = app.switch.check(one, "gc_new")!!
+        assertFalse(known.samePerson)
+        assertFalse(known.unsent.isEmpty)
+        // also after that server refused the old token, and the app was started again
+        setup.expire()
+        app.cleanup.clean()
+        setup = SetupRepository(secure)
+        val again = App()
+        val check = again.switch.check(one, "gc_new")!!
+        assertFalse(check.samePerson)
+        assertFalse(check.unsent.isEmpty)
+        assertTrue("the person reads why", check.unsent.personUnclear)
+        // the same one under their new token is still recognised
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
+        assertTrue(again.switch.check(one, "gc_new")!!.samePerson)
+    }
+
+    private fun installed(value: String?) = coEvery { client.pingWithToken(any()) } returns PingResponse(ok = true, version = "1", timestamp = "t", installation = value)
+
+    @Test
+    fun `the server names its installation - renamed is still the same person, a new one with the same name is not`() = runBlocking {
+        val app = App().apply { fill() }
+        profile.value = ProfileJson.encode(ProfileJson.parse(person(7).body()!!)!!.copy(installation = "a".repeat(64)), setup.signIn().owner)
+        installed("a".repeat(64))
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7, "Anna Muster")
+        assertTrue(app.switch.check(one, "gc_new")!!.samePerson)
+        installed("b".repeat(64))
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
+        val other = app.switch.check(one, "gc_new")!!
+        assertFalse(other.samePerson)
+        assertFalse("certain", other.unsent.personUnclear)
+        // the profile may name it itself: no second question
+        coEvery { client.getMyProfileWithToken("gc_new") } returns Response.success(person(7, "Anna Muster").body()!!.apply { addProperty("installation", "a".repeat(64)) })
+        assertTrue(app.switch.check(one, "gc_new")!!.samePerson)
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
+        // without an answer to that the name decides
+        coEvery { client.pingWithToken(any()) } throws java.io.IOException("offline")
+        assertTrue(app.switch.check(one, "gc_new")!!.samePerson)
+    }
+
+    @Test
+    fun `the installation is kept with the profile, never the one of the sign-in before`() = runBlocking {
+        val profiles = App().profiles
+        coEvery { client.getMyProfile() } returns person(7)
+        coEvery { client.ping() } returns PingResponse(ok = true, version = "1", timestamp = "t", installation = "a".repeat(64))
+        profiles.refresh()
+        assertEquals("a".repeat(64), ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
+        setup.save(one, "gc_two", 4)
+        coEvery { client.ping() } returns PingResponse(ok = true, version = "1", timestamp = "t", installation = "b".repeat(64))
+        profiles.refresh()
+        assertEquals("b".repeat(64), ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
+        // asked once only
+        coEvery { client.ping() } throws java.io.IOException("offline")
+        profiles.refresh()
+        assertEquals("b".repeat(64), ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
     }
 }

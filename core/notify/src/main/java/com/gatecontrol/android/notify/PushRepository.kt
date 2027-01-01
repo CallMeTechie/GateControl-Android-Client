@@ -112,24 +112,23 @@ class PushRepository @Inject constructor(
      * topic is switched off on this device), then remembered as processed
      * and acknowledged as delivered right away.
      */
-    suspend fun onNotification(message: PushMessage) {
+    suspend fun onNotification(message: PushMessage, from: String? = endpoint.owner()) {
+        if (former(from)) return
         // A data push (`kind: "data"`) or one an app feature handles by itself:
         // dispatched to the app, never in the inbox or the shade, just the ack.
         val consumed = runCatching { presenter.consume(message) }.getOrDefault(false)
         if (consumed || message.isData) {
-            store.addPendingAcks(listOf(PendingAck(message.seq, PushState.DELIVERED)))
-            store.saveLastSeq(message.seq)
-            flushAcks()
+            delivered(message.seq, from)
             return
         }
         if (message.isChat) {
-            onChat(message)
+            onChat(message, from)
             return
         }
         inbox.load()
         val settings = store.current()
         val seenBefore = inbox.get(message.id)?.seq == message.seq
-        inbox.upsert(message)
+        bindMutex.withLock { if (former(from)) null else inbox.upsert(message).let { } } ?: return
         val topicOff = message.topic in settings.mutedTopics &&
             message.priorityLevel != PushPriority.CRITICAL && message.topic != PushTopic.ADMIN_NOTICE
         // A replay of a message already read here (ack still pending) stays out of the shade.
@@ -146,8 +145,18 @@ class PushRepository @Inject constructor(
             runCatching { presenter.onNew(message) }
                 .onFailure { Timber.w("Push: message hook failed (%s)", it.javaClass.simpleName) }
         }
-        store.addPendingAcks(listOf(PendingAck(message.seq, PushState.DELIVERED)))
-        store.saveLastSeq(message.seq)
+        delivered(message.seq, from)
+    }
+
+    /** A connection belongs to the sign-in it was opened under ([from]); its last message may come after somebody else signed in. */
+    private fun former(from: String?): Boolean = from != null && endpoint.owner().let { it != null && it != from }
+
+    private suspend fun delivered(seq: Long, from: String?) {
+        bindMutex.withLock {
+            if (former(from)) return
+            store.addPendingAcks(listOf(PendingAck(seq, PushState.DELIVERED)))
+            store.saveLastSeq(seq)
+        }
         flushAcks()
     }
 
@@ -156,16 +165,14 @@ class PushRepository @Inject constructor(
      * it out of its inbox too), shown by the chat feature unless its topic
      * is switched off here, acknowledged as delivered like any other.
      */
-    private suspend fun onChat(message: PushMessage) {
+    private suspend fun onChat(message: PushMessage, from: String?) {
         val settings = store.current()
         val topicOff = message.topic in settings.mutedTopics
         if (settings.enabled && !topicOff && message.isUnread) {
             runCatching { presenter.showChat(message, settings.isLocallyMuted(message.topic, clock())) }
                 .onFailure { Timber.w("Push: chat notification not shown (%s)", it.javaClass.simpleName) }
         }
-        store.addPendingAcks(listOf(PendingAck(message.seq, PushState.DELIVERED)))
-        store.saveLastSeq(message.seq)
-        flushAcks()
+        delivered(message.seq, from)
     }
 
     /**

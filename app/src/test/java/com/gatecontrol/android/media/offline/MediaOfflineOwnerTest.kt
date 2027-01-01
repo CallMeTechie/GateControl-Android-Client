@@ -67,8 +67,8 @@ class MediaOfflineOwnerTest {
     private fun start() = MediaOffline(context, hub, mockk(relaxed = true), app.setup, settings, { mockk(relaxed = true) }, { Plain() })
 
     /** The server's answer who is signed in. */
-    private fun says(id: Int) {
-        val p = ProfileJson.parse(JsonParser.parseString("""{"ok":true,"user":{"id":$id,"name":"Anna Probe","initials":"AP","color":"green","colorHex":"#22C55E","avatarUrl":null},"palette":[]}""").asJsonObject)!!
+    private fun says(id: Int, name: String = "Anna Probe") {
+        val p = ProfileJson.parse(JsonParser.parseString("""{"ok":true,"user":{"id":$id,"name":"$name","initials":"AP","color":"green","colorHex":"#22C55E","avatarUrl":null},"palette":[]}""").asJsonObject)!!
         profile.value = ProfileJson.encode(p, app.setup.signIn().owner)
     }
 
@@ -217,5 +217,39 @@ class MediaOfflineOwnerTest {
         val before = waiting()
         listed.value = listOf(source!!)
         until { waiting() != before }
+    }
+
+    @Test
+    fun `a server set up anew gave the number to somebody else - nothing is told, and nothing deleted either`() = runBlocking {
+        val o = start()
+        val id = watched(o)
+        app.other()
+        says(7, "Ben Muster")
+        delay(300)
+        assertNotNull(o.store.get(id))
+        assertEquals("not theirs", 0, o.unsent())
+        o.sync()
+        told(0)
+        // the same name after all, only written otherwise
+        says(7, "anna probe ")
+        until { o.unsent() == 1 }
+    }
+
+    @Test
+    fun `the new person loads the same title before it is certain - theirs stays, without where the other one was`() = runBlocking {
+        val o = start()
+        val id = watched(o)
+        app.other()
+        o.dropFormer(app.setup.signIn().owner)
+        o.enqueue(listOf(title), OfflineQuality.ORIGINAL)
+        says(8)
+        delay(300)
+        val item = o.store.get(id)
+        assertNotNull(item)
+        assertEquals(0L, item!!.positionMs)
+        assertEquals(false, item.dirty)
+        assertEquals(1, o.unsent())
+        o.sync()
+        told(0)
     }
 }

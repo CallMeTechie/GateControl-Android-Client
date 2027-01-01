@@ -26,7 +26,7 @@ fun UnsentDialog(unsent: Unsent, onSwitch: () -> Unit, onCancel: () -> Unit) {
             val waiting = unsent.waiting
             val messages = waiting.singleOrNull()?.takeIf { it.first == UnsentKind.MESSAGES }?.second
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (unsent.personUnknown) Text(stringResource(R.string.account_person_unknown))
+                if (unsent.personUnknown) Text(stringResource(R.string.account_person_unknown)) else if (unsent.personUnclear) Text(stringResource(R.string.account_person_unclear))
                 if (messages != null) {
                     Text(pluralStringResource(R.plurals.account_unsent_messages_only, messages, messages))
                 } else {
@@ -35,7 +35,7 @@ fun UnsentDialog(unsent: Unsent, onSwitch: () -> Unit, onCancel: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onSwitch) { Text(stringResource(if (unsent.personUnknown) R.string.account_switch_anyway else R.string.account_unsent_switch)) } },
+        confirmButton = { TextButton(onClick = onSwitch) { Text(stringResource(if (unsent.personUnknown || unsent.personUnclear) R.string.account_switch_anyway else R.string.account_unsent_switch)) } },
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(if (unsent.personUnknown) R.string.account_later else R.string.cancel)) } },
     )
 }
