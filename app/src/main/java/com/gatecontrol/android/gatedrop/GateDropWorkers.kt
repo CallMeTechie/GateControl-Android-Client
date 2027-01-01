@@ -58,10 +58,12 @@ class GateDropSendWorker(appContext: Context, params: WorkerParameters) : Corout
         val job = repo.store.loadJob(jobId) ?: return Result.failure()
         // Android cannot read the sign-in for a moment: later
         val owner = repo.store.ownerNow() ?: return Result.retry()
-        // nobody could say whose it is when it was made: it is not sent in the name of whoever is signed in now, and that is said
-        if (job.owner == null) return if (repo.store.jobsOwned()) giveUp(repo, notifier, "unknown_owner", null) else Result.retry()
-        // made under another sign-in: its files never go to those recipients in this one's name
-        if (job.owner != null && job.owner != owner) return former(repo, notifier)
+        when (turn(job.owner, owner, repo.store.jobsOwned())) {
+            Turn.MINE -> Unit
+            Turn.LATER -> return Result.retry()
+            Turn.NOBODYS -> return giveUp(repo, notifier, "unknown_owner", null)
+            Turn.FORMER -> return former(repo, notifier)
+        }
         val cancel = WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
         val names = job.files.take(2).joinToString(", ") { it.name }.ifBlank { null }
         var lastPercent: Int? = -1
@@ -141,6 +143,21 @@ class GateDropSendWorker(appContext: Context, params: WorkerParameters) : Corout
         private const val KEY_JOB = "job"
         private const val KEY_NAMES = "names"
         private const val MAX_RUNS = 12
+
+        /** What becomes of a job when its turn comes. */
+        internal enum class Turn { MINE, LATER, NOBODYS, FORMER }
+
+        /**
+         * [made]: the sign-in the job was made under, [now] the present one; [owned]: the jobs of older versions have got theirs.
+         * Made under another one, its files never go to those recipients in this one's name. Without any, nobody could say whose
+         * it is: it is not sent in the name of whoever is signed in now either, and the person is told.
+         */
+        internal fun turn(made: String?, now: String, owned: Boolean): Turn = when {
+            made == now -> Turn.MINE
+            made != null -> Turn.FORMER
+            owned -> Turn.NOBODYS
+            else -> Turn.LATER
+        }
 
         fun enqueue(context: Context, jobId: String, targetNames: String?): java.util.UUID? = runCatching {
             val request = OneTimeWorkRequestBuilder<GateDropSendWorker>()

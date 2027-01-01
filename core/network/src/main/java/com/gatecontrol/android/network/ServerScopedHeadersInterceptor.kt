@@ -3,6 +3,7 @@ package com.gatecontrol.android.network
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.Response
+import java.io.IOException
 
 /**
  * Keeps credentials and the device fingerprint on the configured server.
@@ -15,6 +16,10 @@ import okhttp3.Response
  * test) and the household session ([DeviceSession.HEADER]), and never adds
  * `X-Machine-Fingerprint`. Requests to the server get
  * the fingerprint for its machine binding.
+ *
+ * OkHttp sends the body again on a redirect with 307 / 308. What is in it (a one-time code, the fingerprint, a message)
+ * was meant for the server only: to another host it does not go ([RedirectedAwayException]). The same host name from
+ * http to https may have it.
  */
 class ServerScopedHeadersInterceptor(
     private val serverUrl: HttpUrl,
@@ -32,6 +37,7 @@ class ServerScopedHeadersInterceptor(
             }
             if (FINGERPRINT_RE.matches(fingerprint)) builder.header(FINGERPRINT_HEADER, fingerprint)
         } else {
+            if (request.body != null && !isSecured(request.url)) throw RedirectedAwayException()
             builder.removeHeader(TOKEN_HEADER)
             builder.removeHeader(DeviceSession.HEADER)
         }
@@ -43,9 +49,16 @@ class ServerScopedHeadersInterceptor(
             url.host.equals(serverUrl.host, ignoreCase = true) &&
             url.port == serverUrl.port
 
+    /** The server itself, over https instead of http. */
+    private fun isSecured(url: HttpUrl): Boolean =
+        serverUrl.scheme == "http" && url.scheme == "https" && url.host.equals(serverUrl.host, ignoreCase = true)
+
     companion object {
         const val FINGERPRINT_HEADER = "X-Machine-Fingerprint"
         const val TOKEN_HEADER = "X-API-Token"
         private val FINGERPRINT_RE = Regex("^[a-f0-9]{64}$")
     }
 }
+
+/** A request with a body was sent on to another host: it does not go there. */
+class RedirectedAwayException : IOException("redirected to another host")

@@ -64,7 +64,7 @@ class DriveBulkActionsTest {
         items = { files }, here = { folderHere },
     )
 
-    private fun TestScope.ops() = DriveOps(api, live, backgroundScope) { testScheduler.currentTime }
+    private fun TestScope.ops() = DriveOps(api, live, backgroundScope, { testScheduler.currentTime })
 
     private fun TestScope.chooseRechnungen(bulk: DriveBulkActions) {
         coEvery { api.areas() } returns DResult.Ok(listOf(area))

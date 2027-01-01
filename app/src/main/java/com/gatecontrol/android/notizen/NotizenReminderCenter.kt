@@ -27,6 +27,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.gatecontrol.android.R
 import com.gatecontrol.android.data.SettingsRepository
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.familie.familieLocalized
 import com.gatecontrol.android.notify.PushChannels
 import com.gatecontrol.android.notify.PushPrefsStore
@@ -122,7 +123,9 @@ class NotizenReminderCenter @Inject constructor(
     }
 
     /** `GET reminders` → the phone's copy and its alarms. False while the server cannot be reached (the kept ones stay). */
-    suspend fun sync(): Boolean {
+    suspend fun sync(): Boolean = repo.setup.withSignIn(changed = { true }) { load() }
+
+    private suspend fun load(): Boolean {
         val me = repo.cachedMe() ?: return true
         if (!me.reminderActions) {
             clear()

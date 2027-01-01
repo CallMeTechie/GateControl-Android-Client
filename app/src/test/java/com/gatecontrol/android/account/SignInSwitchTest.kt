@@ -88,8 +88,10 @@ class SignInSwitchTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val stored = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    /** Android does not give the stored sign-in away. */
+    @Volatile private var unreadable = false
     private val secure = mockk<EncryptedStorage> {
-        every { getString(any(), any()) } answers { stored[firstArg<String>()] as? String ?: secondArg() }
+        every { getString(any(), any()) } answers { if (unreadable) secondArg() else stored[firstArg<String>()] as? String ?: secondArg() }
         every { getInt(any(), any()) } answers { stored[firstArg<String>()] as? Int ?: secondArg() }
         every { contains(any()) } answers { stored.containsKey(firstArg<String>()) }
         every { putInt(any(), any()) } answers { stored[firstArg()] = secondArg<Int>() }
@@ -150,6 +152,7 @@ class SignInSwitchTest {
             setup, provider, settings,
             listOf(UnsentKind.MESSAGES to chats, UnsentKind.SHOPPING to shopping, UnsentKind.NOTES to notizen, UnsentKind.TRANSFERS to drops, UnsentKind.DOWNLOADS to object : com.gatecontrol.android.data.HoldsUnsent { override suspend fun unsent() = downloads }),
             { letGo += it },
+            drops,
         )
 
         fun setupScreen() = SetupViewModel(
@@ -548,7 +551,9 @@ class SignInSwitchTest {
 
     @Test
     fun `an upload under way stops with the change`() = runBlocking {
+        val asked = java.util.concurrent.atomic.AtomicBoolean()
         coEvery { driveApi.uploadCheck(any(), any(), any(), any()) } coAnswers {
+            asked.set(true)
             setup.save(two, "gc_two", 1)
             DResult.Ok(DUploadCheck(exists = false, same = false, node = null))
         }
@@ -557,9 +562,9 @@ class SignInSwitchTest {
         val t = transfers()
         val file = written()
         t.uploadWritten(file, "Probe.txt", "text/plain", 5, "rename")
-        withTimeout(5_000) { while (file.exists()) delay(20) }
-        delay(100)
+        withTimeout(10_000) { while (!asked.get() || t.uploads.value.isNotEmpty()) delay(20) }
         coVerify(exactly = 0) { driveApi.commit(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        assertFalse(file.exists())
         assertTrue(t.uploads.value.isEmpty())
     }
 
@@ -841,5 +846,65 @@ class SignInSwitchTest {
         assertEquals(com.gatecontrol.android.R.string.account_keeps_changing, (r.exceptionOrNull() as? SignInStopped)?.text)
         assertEquals(10, asked)
         assertEquals("gc_one", setup.getApiToken())
+    }
+
+    /** A send of which nobody could say whose it is when it was made. */
+    private fun ownerless(id: String) = File(context.filesDir, "gatedrop/jobs/$id.json").apply { parentFile!!.mkdirs() }
+        .writeText(com.gatecontrol.android.gatedrop.GateDropStoreJson.jobJson(GdJob(id = id, files = emptyList(), text = "Probe", link = null, note = null, to = GdRecipients(people = listOf("7")))).toString())
+
+    @Test
+    fun `a send without an owner - going on sending makes it theirs, not sending takes it away`() = runBlocking {
+        val app = App()
+        val vm = app.asked()
+        ownerless("job-ohne0001")
+        val first = vm.question()
+        vm.answerUnsent(UnsentAnswer.SWITCH)
+        // it came while the question was open: named now
+        assertEquals(2, vm.question(before = first).counts[UnsentKind.TRANSFERS])
+        vm.answerUnsent(UnsentAnswer.KEEP)
+        withTimeout(5_000) { while (setup.getApiToken() != "gc_new" || app.drops.loadJob("job-ohne0001")?.owner == null) delay(20) }
+        assertEquals(setup.signIn().owner, app.drops.loadJob("job-ohne0001")!!.owner)
+
+        ownerless("job-ohne0002")
+        val check = app.switch.check(one, "gc_else")!!
+        app.switch.letGo(check)
+        assertNull(app.drops.loadJob("job-ohne0002"))
+        assertEquals("one with an owner is not touched here", setup.signIn().owner, app.drops.loadJob("job-ohne0001")!!.owner)
+    }
+
+    @Test
+    fun `sends of an older version get their owner as soon as it can be read, never the next person's`() = runBlocking {
+        ownerless("job-alt00001")
+        unreadable = true
+        val store = GateDropStore(context, setup)
+        assertFalse(store.jobsOwned())
+        assertNull("not touched meanwhile", store.loadJob("job-alt00001")?.owner)
+        unreadable = false
+        assertTrue(store.jobsOwned())
+        assertEquals(setup.signIn().owner, store.loadJob("job-alt00001")!!.owner)
+
+        // the next version starts afresh
+        context.getSharedPreferences("gatedrop", 0).edit().clear().commit()
+        ownerless("job-alt00002")
+        store.changed()
+        setup.save(two, "gc_two", 5)
+        val next = GateDropStore(context, setup)
+        assertTrue(next.jobsOwned())
+        assertNull("it has none, and is given up with a word", next.loadJob("job-alt00002")!!.owner)
+    }
+
+    @Test
+    fun `the question before the change gives an older version's send its owner - whatever comes first after it`() = runBlocking {
+        ownerless("job-alt00003")
+        unreadable = true
+        val store = GateDropStore(context, setup)
+        unreadable = false
+        val before = setup.signIn().owner
+        assertEquals(1, store.unsent())
+        setup.save(two, "gc_two", 5)
+        // its turn comes before the clean-up, or the app ended there and starts anew
+        assertTrue(store.jobsOwned())
+        GateDropStore(context, setup).jobsOwned()
+        assertEquals(before, store.loadJob("job-alt00003")!!.owner)
     }
 }

@@ -1,5 +1,9 @@
 package com.gatecontrol.android.account
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.R
 import com.gatecontrol.android.chat.ChatRepository
 import com.gatecontrol.android.common.ServerAddress
@@ -80,9 +84,12 @@ interface SignInSwitch {
 
     /**
      * The person read in [check] what goes and switched all the same; the new sign-in is stored. Downloads named there go
-     * too, though it may not be certain that somebody else is signed in now.
+     * too, though it may not be certain that somebody else is signed in now; so do sends without an owner.
      */
     suspend fun letGo(check: Check) = Unit
+
+    /** The person said that what [check] named is theirs, and the new sign-in is stored: what had no owner gets this one. */
+    suspend fun kept(check: Check) = Unit
 
     companion object {
         /** Nothing to ask (tests). */
@@ -122,7 +129,11 @@ suspend fun SignInSwitch.store(
                 now = again().decide(ask) ?: return null
                 return@repeat
             }
-            if (now.answer == UnsentAnswer.SWITCH && !now.samePerson) letGo(now.check)
+            // stored: what belongs to it is done as well, also when the page is left now
+            withContext(NonCancellable) {
+                if (now.answer == UnsentAnswer.SWITCH && !now.samePerson) letGo(now.check)
+                if (now.answer == UnsentAnswer.KEEP) kept(now.check)
+            }
             return now
         }
         now = again().decide(ask) ?: return null
@@ -142,6 +153,8 @@ class SignInSwitcher(
     private val settings: SettingsRepository,
     private val holders: List<Pair<UnsentKind, HoldsUnsent>>,
     private val letDownloadsGo: suspend (former: String) -> Unit = {},
+    /** The sends ([UnsentKind.TRANSFERS]) without an owner: [GateDropStore]. */
+    private val sends: GateDropStore? = null,
 ) : SignInSwitch {
 
     @Inject
@@ -172,6 +185,7 @@ class SignInSwitcher(
             UnsentKind.DOWNLOADS to downloads,
         ),
         downloads::letGo,
+        gateDrop,
     )
 
     override suspend fun check(serverUrl: String, token: String?): SignInSwitch.Check? {
@@ -204,17 +218,25 @@ class SignInSwitcher(
         !check.samePerson && !nobody(check.former) && unsent().counts.any { (kind, n) -> n > (check.unsent.counts[kind] ?: 0) }
 
     override suspend fun letGo(check: SignInSwitch.Check) {
+        if (named(check, UnsentKind.TRANSFERS)) afterwards { withContext(Dispatchers.IO) { sends?.letOwnerlessGo() } }
         val former = check.former?.owner?.takeIf { it.isNotEmpty() } ?: return
-        if ((check.unsent.counts[UnsentKind.DOWNLOADS] ?: 0) > 0) {
-            try {
-                letDownloadsGo(former)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // the new sign-in is stored and counts all the same
-                Timber.w("Sign-in: downloads not let go (%s)", e.javaClass.simpleName)
-            }
-        }
+        if (named(check, UnsentKind.DOWNLOADS)) afterwards { letDownloadsGo(former) }
+    }
+
+    override suspend fun kept(check: SignInSwitch.Check) {
+        val owner = setup.readSignIn()?.owner?.takeIf { it.isNotEmpty() } ?: return
+        if (named(check, UnsentKind.TRANSFERS)) afterwards { withContext(Dispatchers.IO) { sends?.adopt(owner) } }
+    }
+
+    private fun named(check: SignInSwitch.Check, kind: UnsentKind) = (check.unsent.counts[kind] ?: 0) > 0
+
+    /** The new sign-in is stored and counts, whatever becomes of [block]. */
+    private suspend fun afterwards(block: suspend () -> Unit) = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.w("Sign-in: what waited not settled (%s)", e.javaClass.simpleName)
     }
 
     private sealed interface Person {

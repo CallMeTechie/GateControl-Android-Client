@@ -66,8 +66,11 @@ sealed class ComposeAttachment {
 /** The recipient fields. */
 enum class RecipientField { TO, CC, BCC }
 
-/** An attachment the virus scan blocked, named by the refused send ([id]: the draft's attachment, when it says). */
-data class BlockedAttachment(val id: Long?, val name: String?)
+/**
+ * An attachment the mail does not go with, named by the refused send ([id]: the draft's attachment, when it says): blocked by
+ * the virus scan, or [gone] with the mail it came from (Mail 1.20.1).
+ */
+data class BlockedAttachment(val id: Long?, val name: String?, val gone: Boolean = false)
 
 data class ComposeState(
     val loading: Boolean = true,
@@ -531,9 +534,10 @@ class MailComposeViewModel @Inject constructor(
         return refusal?.let { scanCodeText(context, it.code, it.finding, it.name) } ?: mailText(context, MailHomeViewModel.code(r))
     }
 
-    /** `409 attachment_blocked { attachmentId, name }` → the attachment to remove; null for any other refusal. */
+    /** `409 attachment_blocked` or `attachment_gone { attachmentId, name }` → the attachment to remove; null for any other refusal. */
     private fun blockedOf(r: MResult<*>, draft: MDraft): BlockedAttachment? {
         val f = r as? MResult.Failed ?: return null
+        if (f.code == MailLogic.ATTACHMENT_GONE) return MailLogic.goneAttachment(f.error, draft.attachments)?.let { BlockedAttachment(it.id, it.name, gone = true) }
         if (f.code != MediaScanJson.ATTACHMENT_BLOCKED) return null
         val refusal = MediaScanJson.refusal(f.http, f.error ?: JsonObject().apply { addProperty("code", f.code) })
         val id = refusal?.attachmentId

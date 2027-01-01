@@ -534,6 +534,7 @@ internal fun mailText(context: Context, code: String?): String = scanCodeText(co
         "exists" -> R.string.mail_err_exists
         "links_disabled" -> R.string.mail_err_links_disabled
         "busy" -> R.string.mail_err_busy
+        MailLogic.ATTACHMENT_GONE -> R.string.mail_err_attachment_gone
         // Mail 1.9.0: free/busy, sharing, resources
         "feature_off" -> R.string.mail_err_feature_off
         "not_bookable" -> R.string.mail_err_not_bookable

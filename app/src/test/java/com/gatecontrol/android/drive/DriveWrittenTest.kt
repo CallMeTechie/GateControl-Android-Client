@@ -627,7 +627,11 @@ class DriveWrittenTest {
         t.nudgeMs = 0
         t.scan()
         t.until { it.state == DriveTransfers.State.QUEUED }
-        suspend fun long() { repeat(9) { t.work() }; assertTrue("${plans.next}", plans.next!! > 3_600_000) }
+        suspend fun long() {
+            repeat(9) { t.work() }
+            // a scan of today: an hour at most
+            assertEquals(3_600_000L, plans.next)
+        }
         long()
         val before = DriveWritten(dir).idle
         t.work(daily = true)
@@ -1058,5 +1062,42 @@ class DriveWrittenTest {
         File(dir, "b.bin").writeText("x")
         assertTrue(w.all().isEmpty())
         assertFalse(File(dir, "a.json").exists())
+    }
+
+    @Test
+    fun `while a scan of today waits the silence lasts an hour at most, otherwise six`() = runBlocking {
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Offline
+        val hour = 3_600_000L
+        DriveWritten(dir).run { dir.mkdirs(); offline = 12 to 0L }
+        val t = transfers()
+        val plans = Plans(t)
+        t.save("eins")
+        t.until { it.code == "network_wait" }
+        t.work()
+        assertTrue("${plans.next}", plans.next!! in 5 * hour..6 * hour)
+        // a scan comes into the long silence, and its own try stays without an answer too
+        t.scan()
+        withTimeout(5_000) { while (t.uploads.value.size < 2) delay(5) }
+        t.work()
+        assertTrue("${plans.next}", plans.next!! in hour * 9 / 10..hour)
+        // the jobs achieve nothing for long: still not more
+        DriveWritten(dir).idle = 20 to 0L
+        t.work()
+        assertTrue("${plans.next}", plans.next!! <= hour)
+        assertTrue(DriveWritten(dir).offline.second - System.currentTimeMillis() <= hour)
+    }
+
+    @Test
+    fun `a scan that waits for more than a day has the long pauses again`() = runBlocking {
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Offline
+        transfers().also { t -> t.scan(); t.until { it.code == "network_wait" } }
+        val w = DriveWritten(dir)
+        w.update(w.all().single().id) { it.copy(mtime = System.currentTimeMillis() - 25 * 3_600_000L) }
+        w.offline = 12 to 0L
+        val t = transfers()
+        val plans = Plans(t)
+        withTimeout(5_000) { while (t.uploads.value.firstOrNull()?.code != "network_wait") delay(5) }
+        t.work()
+        assertTrue("${plans.next}", plans.next!! > 5 * 3_600_000L)
     }
 }

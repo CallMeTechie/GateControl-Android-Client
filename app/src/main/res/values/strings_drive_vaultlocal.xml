@@ -123,6 +123,7 @@
         <item quantity="one">%1$d file · %2$s</item>
         <item quantity="other">%1$d files · %2$s</item>
     </plurals>
+    <string name="drive_vault_local_job_cancel_open">The server did not confirm the cancellation. The folder therefore stays on this phone. Try again later.</string>
     <string name="drive_vault_local_job_stopped">Interrupted. “Continue” goes on where it stopped.</string>
     <string name="drive_vault_local_export">Export a backup</string>
     <string name="drive_vault_local_export_desc">File “%1$s”, opens only with the recovery key</string>

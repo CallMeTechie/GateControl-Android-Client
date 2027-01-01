@@ -244,9 +244,9 @@ fun MailComposeScreen(onClose: () -> Unit, viewModel: MailComposeViewModel = hil
         AlertDialog(
             onDismissRequest = viewModel::keepBlocked,
             icon = { Icon(GcIcons.Alert, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text(stringResource(R.string.scan_mail_attachment_blocked_title)) },
+            title = { Text(stringResource(if (b.gone) R.string.mail_attachment_gone_title else R.string.scan_mail_attachment_blocked_title)) },
             text = {
-                Text(b.name?.let { stringResource(R.string.scan_mail_attachment_blocked_ask, it) } ?: stringResource(R.string.scan_err_attachment_blocked_plain))
+                if (b.gone) Text(stringResource(R.string.mail_attachment_gone, b.name.orEmpty())) else Text(b.name?.let { stringResource(R.string.scan_mail_attachment_blocked_ask, it) } ?: stringResource(R.string.scan_err_attachment_blocked_plain))
             },
             confirmButton = { TextButton(onClick = viewModel::removeBlocked) { Text(stringResource(R.string.scan_mail_remove), color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = viewModel::keepBlocked) { Text(stringResource(R.string.scan_mail_cancel)) } },
@@ -278,6 +278,7 @@ private fun warningText(kind: String): String = when (kind) {
     "password" -> stringResource(R.string.mail_warn_password)
     "no_subject" -> stringResource(R.string.mail_no_subject_text)
     "attachment_blocked" -> stringResource(R.string.scan_err_attachment_blocked_plain)
+    MailLogic.ATTACHMENT_GONE -> stringResource(R.string.mail_err_attachment_gone)
     else -> stringResource(R.string.mail_warn_other)
 }
 

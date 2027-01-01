@@ -1,5 +1,9 @@
 package com.gatecontrol.android.mail
 
+import com.gatecontrol.android.data.SignIn
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.support.CrashReports
 import com.google.gson.JsonElement
 import kotlinx.coroutines.CompletableDeferred
@@ -87,9 +91,20 @@ class MailPimRepository @Inject constructor(
     private val pinsMutex = Mutex()
 
     private var cardsVersion = 0L
+    /** Whose [_cards] are (the key of the sign-in): another's are never completed with what changed since. */
+    private var cardsOwner: String? = null
     private val cardsMutex = Mutex()
     private var calJob: Job? = null
     private var booksJob: Job? = null
+
+    /** One sign-in from the request to what is kept: after a change of it, as without a connection. */
+    private suspend fun <T> signedIn(block: suspend () -> MResult<T>): MResult<T> =
+        cache.setupRepository.withSignIn(changed = { MResult.Offline }) { block() }
+
+    /** State of the running [signedIn], taken over only while it holds. */
+    private fun <T> kept(store: () -> T): T = cache.setupRepository.let { it.keep(SignIn.bound() ?: it.signIn(), store) }
+
+    private fun ownerNow(): String = (SignIn.bound() ?: cache.setupRepository.signIn()).owner
 
     init {
         scope.launch {
@@ -108,6 +123,7 @@ class MailPimRepository @Inject constructor(
                 if (_cards.value.isEmpty()) {
                     _cards.value = list
                     cardsVersion = version
+                    cardsOwner = ownerNow()
                 }
             }
         }
@@ -116,11 +132,10 @@ class MailPimRepository @Inject constructor(
     // ─── calendars ──────────────────────────────────────────────────
 
     /** `GET calendars` now (the copy when offline). */
-    suspend fun refreshCalendars(): MResult<MCalendars> {
-        val r = api.calendars()
-        return when (r) {
+    suspend fun refreshCalendars(): MResult<MCalendars> = signedIn {
+        when (val r = api.calendars()) {
             is MResult.Ok -> {
-                _calendars.value = r.value.first
+                kept { _calendars.value = r.value.first }
                 _offline.value = false
                 cache.putCalendars(r.value.second)
                 MResult.Ok(r.value.first)
@@ -165,7 +180,9 @@ class MailPimRepository @Inject constructor(
      * The occurrences of `[from, to)` (one call per 62 days): the server's when it answers (kept for offline when the
      * range is near today), else the copy of these days.
      */
-    suspend fun events(from: Long, to: Long, keep: Boolean): MResult<MEvents> {
+    suspend fun events(from: Long, to: Long, keep: Boolean): MResult<MEvents> = signedIn { loadEvents(from, to, keep) }
+
+    private suspend fun loadEvents(from: Long, to: Long, keep: Boolean): MResult<MEvents> {
         val items = ArrayList<MOccurrence>()
         val overlays = ArrayList<MOverlayItem>()
         val pending = LinkedHashSet<Long>()
@@ -193,18 +210,20 @@ class MailPimRepository @Inject constructor(
     }
 
     /** One event (the copy of an opened one when offline). */
-    suspend fun event(id: Long, occurrence: String?): MResult<MEvent> = when (val r = api.event(id, occurrence)) {
-        is MResult.Ok -> {
-            cache.putEvent(id, occurrence, r.value.second)
-            MResult.Ok(r.value.first)
+    suspend fun event(id: Long, occurrence: String?): MResult<MEvent> = signedIn {
+        when (val r = api.event(id, occurrence)) {
+            is MResult.Ok -> {
+                cache.putEvent(id, occurrence, r.value.second)
+                MResult.Ok(r.value.first)
+            }
+            MResult.Offline -> cache.event(id, occurrence)?.let { MResult.Ok(it) } ?: r.notOk()
+            else -> r.notOk()
         }
-        MResult.Offline -> cache.event(id, occurrence)?.let { MResult.Ok(it) } ?: r.notOk()
-        else -> r.notOk()
     }
 
     /** `GET bookings?state=open` for the count of „Anfragen · n“ (only for people who decide on requests). */
     suspend fun refreshOpenRequests(): Int? {
-        api.bookings("open").valueOrNull()?.let { _openRequests.value = it.open }
+        signedIn { api.bookings("open").also { r -> r.valueOrNull()?.let { kept { _openRequests.value = it.open } } } }
         return _openRequests.value
     }
 
@@ -221,11 +240,10 @@ class MailPimRepository @Inject constructor(
 
     // ─── contacts ───────────────────────────────────────────────────
 
-    suspend fun refreshBooks(): MResult<MBooks> {
-        val r = api.addressbooks()
-        return when (r) {
+    suspend fun refreshBooks(): MResult<MBooks> = signedIn {
+        when (val r = api.addressbooks()) {
             is MResult.Ok -> {
-                _books.value = r.value.first
+                kept { _books.value = r.value.first }
                 _offline.value = false
                 cache.putBooks(r.value.second)
                 MResult.Ok(r.value.first)
@@ -252,8 +270,11 @@ class MailPimRepository @Inject constructor(
      * Every contact: all pages the first time, afterwards only what changed since the last version (`since`), the
      * deleted ones taken out. Kept for offline.
      */
-    suspend fun syncCards(full: Boolean = false): MResult<List<MCardSummary>> = cardsMutex.withLock {
-        val since = if (full || _cards.value.isEmpty()) null else cardsVersion
+    suspend fun syncCards(full: Boolean = false): MResult<List<MCardSummary>> = cardsMutex.withLock { signedIn { loadCards(full) } }
+
+    private suspend fun loadCards(full: Boolean): MResult<List<MCardSummary>> {
+        val owner = ownerNow()
+        val since = if (full || _cards.value.isEmpty() || cardsOwner != owner) null else cardsVersion
         val got = ArrayList<MCardSummary>()
         var deleted = emptyList<Long>()
         var cursor: String? = null
@@ -270,17 +291,20 @@ class MailPimRepository @Inject constructor(
                 }
                 MResult.Offline -> {
                     _offline.value = true
-                    return@withLock r.notOk()
+                    return r.notOk()
                 }
-                else -> return@withLock r.notOk()
+                else -> return r.notOk()
             }
             pages++
         } while (cursor != null && pages < 40)
         val list = if (since == null) got else MailPimLogic.applyCards(_cards.value, got, deleted.toSet())
-        _cards.value = list
-        cardsVersion = version
+        kept {
+            _cards.value = list
+            cardsVersion = version
+            cardsOwner = owner
+        }
         cache.putCards(list, version)
-        MResult.Ok(list)
+        return MResult.Ok(list)
     }
 
     fun syncCardsSoon(full: Boolean = false) {
@@ -288,21 +312,21 @@ class MailPimRepository @Inject constructor(
     }
 
     /** One contact (the copy of an opened one when offline). */
-    suspend fun card(id: Long): MResult<MCard> = when (val r = api.card(id)) {
-        is MResult.Ok -> {
-            cache.putCard(id, r.value.second)
-            MResult.Ok(r.value.first)
+    suspend fun card(id: Long): MResult<MCard> = signedIn {
+        when (val r = api.card(id)) {
+            is MResult.Ok -> {
+                cache.putCard(id, r.value.second)
+                MResult.Ok(r.value.first)
+            }
+            MResult.Offline -> cache.card(id)?.let { MResult.Ok(it) } ?: r.notOk()
+            else -> r.notOk()
         }
-        MResult.Offline -> cache.card(id)?.let { MResult.Ok(it) } ?: r.notOk()
-        else -> r.notOk()
     }
 
     /** A contact's photo: the copy (LRU, 500), else the server's. */
     suspend fun photo(id: Long, etag: String): MPhoto? {
         cache.photo(id, etag)?.let { return it }
-        val p = api.cardPhoto(id).valueOrNull() ?: return null
-        cache.putPhoto(id, etag, p)
-        return p
+        return signedIn { api.cardPhoto(id).also { r -> r.valueOrNull()?.let { cache.putPhoto(id, etag, it) } } }.valueOrNull()
     }
 
     fun forgetCard(id: Long) {
@@ -316,21 +340,25 @@ class MailPimRepository @Inject constructor(
     private fun missing(r: MResult<*>): Boolean = r is MResult.Failed && (r.http == 404 || r.code == "feature_off" || r.code == "not_found")
 
     /** `GET cards/favorites` (the copy when offline); the tiles on Start follow (a contact no favourite any more leaves). */
-    suspend fun refreshFavorites(): MResult<List<MFavorite>> = when (val r = api.favorites()) {
-        is MResult.Ok -> {
-            _favorites.value = r.value.first
-            _favoritesSupported.value = true
-            cache.putFavorites(r.value.second)
-            updateStartPins { MailContactLogic.syncedPins(it, r.value.first) }
-            MResult.Ok(r.value.first)
-        }
-        MResult.Offline -> {
-            if (_favorites.value == null) cache.favorites()?.let { _favorites.value = it }
-            r.notOk()
-        }
-        else -> {
-            if (missing(r)) _favoritesSupported.value = false
-            r.notOk()
+    suspend fun refreshFavorites(): MResult<List<MFavorite>> = signedIn {
+        when (val r = api.favorites()) {
+            is MResult.Ok -> {
+                kept {
+                    _favorites.value = r.value.first
+                    _favoritesSupported.value = true
+                }
+                cache.putFavorites(r.value.second)
+                updateStartPins { MailContactLogic.syncedPins(it, r.value.first) }
+                MResult.Ok(r.value.first)
+            }
+            MResult.Offline -> {
+                if (_favorites.value == null) cache.favorites()?.let { _favorites.value = it }
+                r.notOk()
+            }
+            else -> {
+                if (missing(r)) _favoritesSupported.value = false
+                r.notOk()
+            }
         }
     }
 
@@ -349,20 +377,24 @@ class MailPimRepository @Inject constructor(
     }
 
     /** `GET events/upcoming` (the copy when offline). */
-    suspend fun refreshUpcoming(): MResult<MUpcoming> = when (val r = api.upcoming()) {
-        is MResult.Ok -> {
-            _upcoming.value = r.value.first
-            _upcomingSupported.value = true
-            cache.putUpcoming(r.value.second)
-            MResult.Ok(r.value.first)
-        }
-        MResult.Offline -> {
-            if (_upcoming.value == null) cache.upcoming()?.let { _upcoming.value = it }
-            r.notOk()
-        }
-        else -> {
-            if (missing(r)) _upcomingSupported.value = false
-            r.notOk()
+    suspend fun refreshUpcoming(): MResult<MUpcoming> = signedIn {
+        when (val r = api.upcoming()) {
+            is MResult.Ok -> {
+                kept {
+                    _upcoming.value = r.value.first
+                    _upcomingSupported.value = true
+                }
+                cache.putUpcoming(r.value.second)
+                MResult.Ok(r.value.first)
+            }
+            MResult.Offline -> {
+                if (_upcoming.value == null) cache.upcoming()?.let { _upcoming.value = it }
+                r.notOk()
+            }
+            else -> {
+                if (missing(r)) _upcomingSupported.value = false
+                r.notOk()
+            }
         }
     }
 
@@ -456,6 +488,7 @@ class MailPimRepository @Inject constructor(
         _books.value = null
         _cards.value = emptyList()
         cardsVersion = 0L
+        cardsOwner = null
         _relogins.value = emptySet()
         _favorites.value = null
         _upcoming.value = null

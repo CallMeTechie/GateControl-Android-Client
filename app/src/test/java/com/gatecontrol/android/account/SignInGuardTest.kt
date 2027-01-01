@@ -26,7 +26,6 @@ class SignInGuardTest {
         "TermSessions" to "ends its sessions on `revision`, checks RemoteApi.still",
         "ScreenShareRepository" to "one running screen share, ended with the sign-in (`changed`)",
         "GateDropRepository" to "sends run under GateDropStore's sign-in (GateDropSendWorker), the lists are the store's, per sign-in",
-        "MailPimRepository" to "emptied with MailRepository.forget; its copy is MailCache's (per sign-in, guarded there)",
         "DriveOfflineStore" to "watchAccount() on `revision`",
         // Memory only, emptied after a change (`changed`, FormerSignInCleanup):
         "DriveLive" to "the last `me`", "DriveFiling" to "one suggestion", "DriveOffline" to "the marks",
@@ -34,12 +33,16 @@ class SignInGuardTest {
         // The phone's own files:
         "DriveScanner" to "a scan on its way to DriveTransfers (which remembers the sign-in)",
         "DeviceFiles" to "asks Drive whether a name is there",
+        "DriveOps" to "the jobs of Drive, emptied with `changed`",
+        // Its own handling:
+        "DriveVaultLocalJobs" to "each job runs under the sign-in it was asked for (`signIn`), ended with `changed`",
+        "MediaServerSources" to "told of every switch (MediaServerSwitch) and asks anew; an access counts only for the person the list names",
         // Nothing of a person:
         "TrustedNetworkMonitor" to "the phone's own networks",
         "ApkUpdater" to "the app's own update",
     )
 
-    private val singleton = Regex("""@Singleton\s+(?:open |internal )?class (\w+) @Inject (?:internal )?constructor\(""")
+    private val singleton = Regex("""@Singleton\s+(?:open |internal )?class (\w+)(?: @Inject)?(?: internal| private)? constructor\(""")
     private val asks = Regex(""":\s*(?:dagger\.Lazy<|Provider<)?(?:\w+Api|ApiClientProvider|FamiliePluginCalls)\b""")
     private val keeps = Regex("""MutableStateFlow|\.putString\(|writeText|writeBytes|storage\.write|\.edit \{|startWrite|cache\.put|store\.save""")
     private val guard = Regex("""withSignIn[(<]|signedIn \{""")
@@ -77,13 +80,15 @@ class SignInGuardTest {
                 suspend fun refresh() { _list.value = api.things() }
             }"""
         assertEquals(listOf("NewListRepository"), unguarded(list))
+        // also with a constructor of its own for the tests
+        assertEquals(listOf("NewListRepository"), unguarded(list.replace(" @Inject constructor(", " internal constructor(")))
         assertEquals(emptyList<String>(), unguarded(list.replace("{ _list.value = api.things() }", "= setup.withSignIn(changed = {}) { s -> val r = api.things(); setup.keep(s) { _list.value = r } }")))
     }
 
     @Test
     fun `whatever keeps something of a sign-in is cleaned after a change`() {
         val keepers = sources.flatMap { f ->
-            Regex("""class (\w+) @Inject constructor\((?:(?!\nclass )[\s\S])*?\n\) : [^{]*\bKeepsSignInData\b""").findAll(f.readText()).map { it.groupValues[1] }
+            Regex("""class (\w+)(?: @Inject)?(?: internal| private)? constructor\((?:(?!\nclass |\n\) )[\s\S])*?\n\) : [^{]*\bKeepsSignInData\b""").findAll(f.readText()).map { it.groupValues[1] }
         }.toSet()
         val cleanup = File(root, "app/src/main/java/com/gatecontrol/android/account/FormerSignInCleanup.kt").readText()
         val injected = Regex("""(\w+): (\w+),""").findAll(cleanup).associate { it.groupValues[2] to it.groupValues[1] }
