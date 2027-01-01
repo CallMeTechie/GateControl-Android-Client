@@ -37,6 +37,7 @@ import com.gatecontrol.android.remotefiles.ShareUi
 import com.gatecontrol.android.remotefiles.TextEdit
 import com.gatecontrol.android.remotefiles.TextFile
 import com.gatecontrol.android.remotefiles.TransferUi
+import com.gatecontrol.android.remotefiles.Way
 import com.gatecontrol.android.remotefiles.Where
 import com.gatecontrol.android.terminal.Latch
 import com.gatecontrol.android.terminal.SshDevice
@@ -358,6 +359,25 @@ class FilesUiTest {
         shoot("teilen-ordner")
         rule.onNodeWithTag("files_share_here").performClick()
         assertEquals(1, sent)
+    }
+
+    @Test
+    fun `as administrator the folder says who changes something there`() {
+        folder()
+        session.core.set { copy(root = true, way = Way.Account("demo")) }
+        show()
+        rule.onNodeWithText("Änderungen hier geschehen mit den Rechten von „demo“.").assertIsDisplayed()
+        shoot("wer-aendert-konto")
+        session.core.set { copy(way = Way.Lost("demo")) }
+        rule.onNodeWithText("Die Verbindung mit den Rechten von „demo“ ist abgebrochen.", substring = true).assertIsDisplayed()
+        shoot("wer-aendert-abgebrochen")
+        session.core.set { copy(way = Way.Move) }
+        rule.onNodeWithText("Hier dürfen auch andere etwas ändern.").assertIsDisplayed()
+        // in the bin and without „Als Administrator“ it is not said
+        session.core.set { copy(bin = emptyList()) }
+        rule.onNodeWithTag("files_way").assertDoesNotExist()
+        session.core.set { copy(bin = null, root = false) }
+        rule.onNodeWithTag("files_way").assertDoesNotExist()
     }
 
     private fun away() {

@@ -188,7 +188,8 @@ private fun TitleRow(ui: TermUi, settings: TermSettings, actions: TerminalScreen
             Text(statusLine(ui), style = MaterialTheme.typography.bodySmall, color = if (recording) MaterialTheme.colorScheme.error else extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("term_status"))
         }
         // only with a ticket that is good for the files, and while the session lives
-        if (ui.files && phase !is TermPhase.Failed && phase !is TermPhase.Exited) {
+        val files = ui.files && phase !is TermPhase.Failed && phase !is TermPhase.Exited
+        if (files) {
             IconButton(onClick = actions.onFiles, modifier = Modifier.testTag("term_files")) {
                 Icon(GcIcons.Folder, contentDescription = stringResource(R.string.files_button), tint = MaterialTheme.colorScheme.onSurface)
             }
@@ -198,6 +199,14 @@ private fun TitleRow(ui: TermUi, settings: TermSettings, actions: TerminalScreen
                 Icon(GcIcons.MoreVertical, contentDescription = stringResource(R.string.term_menu), tint = MaterialTheme.colorScheme.onSurface)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                // without them the server does not say why: then there is no entry
+                if (files) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.files_button)) }, onClick = { menu = false; actions.onFiles() },
+                        leadingIcon = { Icon(GcIcons.Folder, contentDescription = null) }, modifier = Modifier.testTag("term_menu_files"),
+                    )
+                    HorizontalDivider()
+                }
                 DropdownMenuItem(text = { Text(stringResource(R.string.term_menu_paste)) }, onClick = { menu = false; actions.onPaste() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.term_menu_copy_all)) }, onClick = { menu = false; actions.onCopyAll() })
                 DropdownMenuItem(
@@ -231,7 +240,7 @@ private fun TitleRow(ui: TermUi, settings: TermSettings, actions: TerminalScreen
 private fun statusLine(ui: TermUi): String {
     val size = if (ui.cols > 0) "${ui.cols}×${ui.rows}" else null
     return when (val p = ui.phase) {
-        is TermPhase.Connecting -> stringResource(if (p.attempt > 0) R.string.term_status_reconnecting else R.string.term_status_connecting)
+        is TermPhase.Connecting -> stringResource(if (p.attempt > 0 || p.again) R.string.term_status_reconnecting else R.string.term_status_connecting)
         is TermPhase.HostKey -> stringResource(R.string.term_status_connecting)
         is TermPhase.Reconnecting -> stringResource(R.string.term_status_reconnecting)
         TermPhase.Offline -> stringResource(R.string.term_status_offline)
@@ -310,7 +319,7 @@ private fun StateOverlay(ui: TermUi, actions: TerminalScreenActions) {
     val p = ui.phase
     val tmux = ui.tmux ?: (p as? TermPhase.Ready)?.tmuxSession
     when (p) {
-        is TermPhase.Connecting -> if (p.attempt == 0) Hint(stringResource(R.string.term_connecting_to, ui.deviceName))
+        is TermPhase.Connecting -> if (p.again) Hint(stringResource(R.string.term_connecting_again)) else if (p.attempt == 0) Hint(stringResource(R.string.term_connecting_to, ui.deviceName))
         is TermPhase.Reconnecting -> {
             var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
             LaunchedEffect(p.at) {

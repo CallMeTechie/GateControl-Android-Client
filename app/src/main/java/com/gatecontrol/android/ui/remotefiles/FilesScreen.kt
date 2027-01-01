@@ -92,6 +92,7 @@ import com.gatecontrol.android.remotefiles.FilesText
 import com.gatecontrol.android.remotefiles.FindUi
 import com.gatecontrol.android.remotefiles.SortBy
 import com.gatecontrol.android.remotefiles.TransferUi
+import com.gatecontrol.android.remotefiles.Way
 import com.gatecontrol.android.remotefiles.Words
 import com.gatecontrol.android.remotefiles.text
 import com.gatecontrol.android.ui.components.GcBarAction
@@ -174,7 +175,7 @@ private fun ListScreen(session: FilesSession, s: FilesState, host: FilesHost) {
     BackHandler(onBack = back)
 
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
-        if (s.root) RootStrip(session::endRoot)
+        if (s.root) RootStrip(s.way.takeIf { s.fault == null && s.bin == null && s.find == null && !s.over }, session::endRoot)
         GcSelectionSwap(
             selecting = chosen.isNotEmpty(),
             bar = { Head(session, s, back, onTransfers = { sheet = Sheet.Transfers }) },
@@ -225,14 +226,28 @@ private fun ListScreen(session: FilesSession, s: FilesState, host: FilesHost) {
 // ─── Head ───
 
 @Composable
-private fun RootStrip(onEnd: () -> Unit) {
+private fun RootStrip(way: Way?, onEnd: () -> Unit) {
     val x = GateControlTheme.extraColors
     Row(
         Modifier.fillMaxWidth().background(x.warnBg).padding(start = 16.dp, end = 6.dp).heightIn(min = 44.dp).testTag("files_root"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(GcIcons.Shield, contentDescription = null, tint = x.warn, modifier = Modifier.size(18.dp))
-        Text(stringResource(R.string.files_root_strip_short), color = x.warn, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(stringResource(R.string.files_root_strip_short), color = x.warn, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            way?.let {
+                val lost = it is Way.Lost
+                Text(
+                    when (it) {
+                        Way.Move -> stringResource(R.string.files_way_move)
+                        is Way.Account -> stringResource(R.string.files_way_account, it.name)
+                        is Way.Lost -> stringResource(R.string.files_way_lost, it.name)
+                    },
+                    color = if (lost) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("files_way"),
+                )
+            }
+        }
         val desc = stringResource(R.string.files_root_end_label)
         TextButton(onClick = onEnd, modifier = Modifier.semantics { contentDescription = desc }) { Text(stringResource(R.string.files_root_end), color = x.warn, fontWeight = FontWeight.Bold) }
     }

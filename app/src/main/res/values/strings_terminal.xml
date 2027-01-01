@@ -59,6 +59,7 @@
     <string name="term_status_ended">Ended</string>
     <string name="term_status_recording">Recording</string>
     <string name="term_status_view">View only</string>
+    <string name="term_connecting_again">Reconnecting … The picture is still from before. What you type arrives once the connection is up.</string>
     <string name="term_connecting_to">Connecting to %1$s …</string>
     <string name="term_recording_dot">This session is being recorded</string>
     <string name="term_lost_title">Connection interrupted</string>

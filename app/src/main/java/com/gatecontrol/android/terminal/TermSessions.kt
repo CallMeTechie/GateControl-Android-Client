@@ -31,8 +31,11 @@ import javax.inject.Singleton
 
 /** Where the one SSH session of the app stands (shown by [TerminalActivity]). */
 sealed interface TermPhase {
-    /** Ticket → token → socket → `hello`; [attempt] 0 is the first connection. */
-    data class Connecting(val attempt: Int = 0) : TermPhase
+    /**
+     * Ticket → token → socket → `hello`; [attempt] 0 is the first connection or one the person asked for. [again]: this
+     * session was connected before, what the terminal shows is the picture from then, and nothing typed arrives yet.
+     */
+    data class Connecting(val attempt: Int = 0, val again: Boolean = false) : TermPhase
     /** First connection: the person compares the fingerprint (60 s, then the server gives up). */
     data class HostKey(val key: TermProtocol.HostKey, val until: Long) : TermPhase
     data class Ready(val tmuxSession: String?, val tmuxMissing: Boolean, val recording: Boolean, val view: Boolean) : TermPhase
@@ -86,6 +89,9 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
     private var connectJob: Job? = null
     private var pingJob: Job? = null
     private var lastPong = 0L
+    private var readyJob: Job? = null
+    /** This session was connected already ([TermPhase.Connecting.again]). */
+    private var had = false
     /** Set once the session ended for good or the person left: no reconnect any more. */
     private var stopped = true
     /** „Fenster öffnen“: the window to show once the tmux session is attached (only on the first `ready`). */
@@ -134,6 +140,7 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
         ticket = t
         access = a
         stopped = false
+        had = false
         selectWindow = window?.takeIf { t.tmux != null }
         cols = 0
         rows = 0
@@ -183,7 +190,7 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
                 delay(wait)
             }
             if (!mine()) return@launch
-            setPhase(TermPhase.Connecting(attempt))
+            setPhase(TermPhase.Connecting(attempt, had))
             when (val r = api.termToken(t.ref)) {
                 is RemoteResult.Ok -> if (!mine()) return@launch else if (!openSocket(r.value)) fail("invalid_answer")
                 is RemoteResult.Failed -> {
@@ -242,6 +249,8 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
     private fun endSocket(sendBye: Boolean) {
         pingJob?.cancel()
         pingJob = null
+        readyJob?.cancel()
+        readyJob = null
         val ws = socket
         socket = null
         open = false
@@ -255,7 +264,12 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
     fun answerHostKey(trust: Boolean) {
         if (_ui.value?.phase !is TermPhase.HostKey) return
         socket?.send(TermProtocol.trust(trust))
-        if (trust) setPhase(TermPhase.Connecting(attemptNow)) else fail("host_key_rejected")
+        if (trust) {
+            setPhase(TermPhase.Connecting(attemptNow, had))
+            socket?.let(::awaitReady)
+        } else {
+            fail("host_key_rejected")
+        }
     }
 
     /** „Jetzt versuchen“ / „Neu verbinden“ / back in the app: a new attempt with the same ref now. */
@@ -314,6 +328,21 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
         return true
     }
 
+    /**
+     * The server answers pings while it still connects to the device. A `ready` that never comes (a device that accepts the
+     * connection and then hangs) would leave „Verbinde …“ for good: after [READY_MS] it counts as lost, with the next attempt.
+     */
+    private fun awaitReady(ws: WebSocket) {
+        readyJob?.cancel()
+        readyJob = scope.launch {
+            delay(READY_MS)
+            if (socket === ws && _ui.value?.phase is TermPhase.Connecting) {
+                Timber.d("Terminal: no ready")
+                ws.cancel()
+            }
+        }
+    }
+
     private fun startPing(ws: WebSocket) {
         pingJob?.cancel()
         lastPong = System.currentTimeMillis()
@@ -353,6 +382,7 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
                 connectJob = null
                 webSocket.send(TermProtocol.hello(cols.coerceAtLeast(10), rows.coerceAtLeast(5)))
                 startPing(webSocket)
+                awaitReady(webSocket)
             }
         }
 
@@ -363,6 +393,8 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
                     is TermProtocol.Message.AskHostKey -> setPhase(TermPhase.HostKey(m.hostKey, System.currentTimeMillis() + HOST_KEY_MS))
                     is TermProtocol.Message.Ready -> {
                         attemptNow = 0
+                        had = true
+                        readyJob?.cancel()
                         setPhase(TermPhase.Ready(m.tmuxSession ?: _ui.value?.tmux, m.tmuxAvailable == false, m.recording, m.view))
                         showWindow(webSocket, m.tmuxAvailable != false && !m.view)
                     }
@@ -410,5 +442,7 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
     companion object {
         private const val TRANSCRIPT_ROWS = 3000
         private const val HOST_KEY_MS = 60_000L
+        /** More than the server gives itself: 20 s for the connection, 8 s to look for tmux, then the shell. */
+        private const val READY_MS = 45_000L
     }
 }

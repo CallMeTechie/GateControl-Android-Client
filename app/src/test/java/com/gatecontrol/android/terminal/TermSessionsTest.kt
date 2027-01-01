@@ -195,6 +195,86 @@ class TermSessionsTest {
     }
 
     @Test
+    fun `back in the app - the old picture is called old, nothing typed is sent, a ready that never comes ends the attempt`() {
+        val sessions = sessions()
+        sessions.start(TermTicket(ref, 0L, false, "tmux", 2, "pi-werkstatt"), "pi-werkstatt", access)
+        val term = sessions.terminal(client)!!
+        term.updateSize(80, 24, 10, 20)
+        assertEquals("the first time there is no picture", TermPhase.Connecting(0, again = false), sessions.ui.value!!.phase)
+        waitFor("ready") { sessions.ui.value?.phase is TermPhase.Ready }
+        serverSocket.get()!!.send("12:34 Probetext".encodeUtf8())
+        waitFor("output") { screen(term).contains("Probetext") }
+
+        // lost in the background; the server accepts the next connection, but the device says nothing more
+        onHello = { }
+        serverSocket.get()!!.close(1001, null)
+        waitFor("reconnecting") { sessions.ui.value?.phase is TermPhase.Reconnecting }
+        received.clear()
+        sessions.onForeground()
+        waitFor("hello") { received.any { it.contains("hello") } }
+        assertEquals(TermPhase.Connecting(0, again = true), sessions.ui.value!!.phase)
+        assertTrue("the picture from before", screen(term).contains("Probetext"))
+        term.write("rm x\r")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        Thread.sleep(200)
+        assertTrue(received.toString(), received.none { it.startsWith("bin:") })
+
+        // pings are answered all the time
+        pass(45)
+        waitFor("given up, the next attempt") { sessions.ui.value?.phase.let { it is TermPhase.Reconnecting || (it is TermPhase.Connecting && it.attempt > 0) } }
+        onHello = { it.send("""{"t":"ready","tmux":{"available":true,"session":"tmux"},"mode":"control"}""") }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1100))
+        waitFor("ready again") { sessions.ui.value?.phase is TermPhase.Ready }
+        term.write("ls\r")
+        waitFor("input") { received.contains("bin:ls\r") }
+    }
+
+    /** [seconds] pass; the server answers the pings meanwhile, as it does while it connects to the device. */
+    private fun pass(seconds: Int) = repeat(seconds / 5) {
+        serverSocket.get()?.send("""{"t":"pong"}""")
+        Thread.sleep(30)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+    }
+
+    @Test
+    fun `the time to compare the fingerprint is not taken from the connection`() {
+        onHello = { it.send("""{"t":"hostkey","hostKey":{"alg":"ssh-ed25519","sha256":"${"A".repeat(43)}"}}""") }
+        val sessions = sessions()
+        sessions.start(TermTicket(ref, 0L, false, null, 2, "pi-werkstatt"), "pi-werkstatt", access)
+        sessions.terminal(client)!!.updateSize(80, 24, 10, 20)
+        waitFor("question") { sessions.ui.value?.phase is TermPhase.HostKey }
+        pass(55)
+        assertTrue("still asked", sessions.ui.value?.phase is TermPhase.HostKey)
+        sessions.answerHostKey(true)
+        // from the answer on it counts anew
+        pass(30)
+        assertEquals(TermPhase.Connecting(0), sessions.ui.value?.phase)
+        serverSocket.get()!!.send("""{"t":"ready","mode":"control"}""")
+        waitFor("ready") { sessions.ui.value?.phase is TermPhase.Ready }
+        pass(60)
+        assertTrue("connected it does not count any more", sessions.ui.value?.phase is TermPhase.Ready)
+        assertEquals(1, tokens)
+    }
+
+    @Test
+    fun `a device that never answers - a few attempts, then not reachable and no more by itself`() {
+        repeat(6) { server.enqueue(upgrade()) }
+        onHello = { }
+        val sessions = sessions()
+        sessions.start(TermTicket(ref, 0L, false, null, 2, "pi-werkstatt"), "pi-werkstatt", access)
+        sessions.terminal(client)!!.updateSize(80, 24, 10, 20)
+        repeat(60) { if (sessions.ui.value?.phase != TermPhase.Offline) pass(10) }
+        assertEquals(TermPhase.Offline, sessions.ui.value?.phase)
+        assertEquals("the first and five more", 6, tokens)
+        pass(120)
+        assertEquals(6, tokens)
+        // by hand it goes on
+        onHello = { it.send("""{"t":"ready","mode":"control"}""") }
+        sessions.reconnectNow()
+        waitFor("ready") { sessions.ui.value?.phase is TermPhase.Ready }
+    }
+
+    @Test
     fun `open a window - after ready tmux shows it, a reconnect does not switch again`() {
         val sessions = sessions()
         sessions.start(TermTicket(ref, 0L, false, "tmux", 2, "pi"), "pi", access, window = 2)

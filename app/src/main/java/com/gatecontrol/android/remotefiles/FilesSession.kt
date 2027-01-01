@@ -129,7 +129,7 @@ class FilesSession(
             core.set {
                 val same = this.dir == l.dir
                 copy(
-                    dir = l.dir, crumbs = l.crumbs, entries = l.entries, free = l.free, more = l.more, owner = l.owner, ask = l.ask, fault = null,
+                    dir = l.dir, crumbs = l.crumbs, entries = l.entries, free = l.free, more = l.more, owner = l.owner, ask = l.ask, way = l.way, fault = null,
                     picked = if (same) picked.filterTo(mutableSetOf()) { id -> l.entries.any { it.id == id } } else emptySet(),
                 )
             }
