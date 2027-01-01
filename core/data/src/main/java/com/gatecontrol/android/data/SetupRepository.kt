@@ -29,7 +29,7 @@ class SetupRepository(
 
     private val _revision = MutableStateFlow(0L)
 
-    /** Bumped whenever server URL or token are saved or the setup is reset (never carries them). */
+    /** Bumped whenever server URL or token are saved or the setup is reset (never carries them); together with them ([atOneMoment]). */
     val revision: StateFlow<Long> = _revision.asStateFlow()
 
     init {
@@ -81,8 +81,8 @@ class SetupRepository(
                 if (storage.contains(KEY_EXPIRED)) storage.remove(KEY_EXPIRED)
                 if (storage.contains(KEY_PERSON)) storage.remove(KEY_PERSON)
                 last.owner = LoginOwner.key(url, apiToken)
+                _revision.value += 1
             }
-            _revision.value += 1
         }
     }
 
@@ -101,8 +101,10 @@ class SetupRepository(
     fun expire() {
         synchronized(SignIn.lock) {
             storage.putString(KEY_EXPIRED, "1")
-            SignIn.changing { storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY, KEY_SERVER_URL, KEY_API_TOKEN, KEY_KEPT, KEY_EXPIRED)) }
-            _revision.value += 1
+            SignIn.changing {
+                storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY, KEY_SERVER_URL, KEY_API_TOKEN, KEY_KEPT, KEY_EXPIRED))
+                _revision.value += 1
+            }
         }
     }
 
@@ -124,9 +126,11 @@ class SetupRepository(
     fun restoreServerUrl(serverUrl: String): Boolean {
         if (serverUrl.isBlank() || hasStoredServerUrl()) return false
         synchronized(SignIn.lock) {
-            SignIn.changing { storage.commitBatch(KEY_SERVER_URL to serverUrl) }
+            SignIn.changing {
+                storage.commitBatch(KEY_SERVER_URL to serverUrl)
+                _revision.value += 1
+            }
             rememberOwner()
-            _revision.value += 1
         }
         return true
     }
@@ -161,8 +165,8 @@ class SetupRepository(
             SignIn.changing {
                 storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY))
                 last.owner = null
+                _revision.value += 1
             }
-            _revision.value += 1
         }
     }
 }

@@ -46,12 +46,13 @@ class DriveWrittenTest {
     private val dir get() = File(context.noBackupFilesDir, "drive-written")
 
     @Volatile private var metered = false
+    private val better = MutableStateFlow(0)
 
     private fun transfers() = DriveTransfers(
         context, api, mockk(relaxed = true), mockk(relaxed = true),
         mockk<DriveLive>(relaxed = true) { every { locked } returns MutableStateFlow(false); coEvery { supports(any()) } returns false },
         mockk(relaxed = true),
-        mockk<DriveUploadNetwork>(relaxed = true) { every { allowed } returns MutableStateFlow(true); every { waitsForWifi() } returns false; every { unmetered() } answers { !metered } },
+        mockk<DriveUploadNetwork>(relaxed = true) { every { allowed } returns MutableStateFlow(true); every { better } returns this@DriveWrittenTest.better; every { waitsForWifi() } returns false; every { unmetered() } answers { !metered } },
         mockk(relaxed = true), setup,
     )
 
@@ -182,25 +183,155 @@ class DriveWrittenTest {
         assertEquals(1, t.unsent())
     }
 
+    private fun entry(id: String, scan: Boolean = false) = DriveWritten.Entry(id, "x", null, 5, 1, "rename", null, false, scan, "me")
+    private fun cached(name: String, text: String = "12345678") = File(context.cacheDir, name).apply { writeText(text) }
+
     @Test
-    fun `the folder does not grow without end`() {
+    fun `the folder does not grow without end - another app is told before it saves, nothing taken is thrown away`() {
         val w = DriveWritten(dir, maxBytes = 10)
-        fun e(id: String, scan: Boolean) = DriveWritten.Entry(id, "x", null, 5, 1, "rename", null, false, scan, "me")
-        fun f(name: String) = File(context.cacheDir, name).apply { writeText("12345678") }
-        assertTrue(w.take(f("1"), e("a", false)) != null)
-        assertEquals("no more room, it stays in the cache", null, w.take(f("2"), e("b", false)))
-        assertTrue(File(context.cacheDir, "2").exists())
-        assertTrue("a scan always", w.take(f("3"), e("c", true)) != null)
+        assertTrue(w.take(cached("1"), entry("a")) != null)
+        assertTrue(w.room())
+        assertTrue(w.take(cached("2"), entry("b")) != null)
+        assertFalse("full: said before the next one", w.room())
+        assertTrue("what was written is taken all the same", w.take(cached("3"), entry("c", scan = true)) != null)
         w.refused("c", "forbidden")
+        w.refused("b", "forbidden")
+        assertTrue("what Drive refused takes no room", w.room())
         File(dir, "d.bin").writeText("x")
         val day = 24 * 3600_000L
         w.tidy()
-        assertEquals(setOf("a", "c"), w.all().map { it.id }.toSet())
+        assertEquals(setOf("a", "b", "c"), w.all().map { it.id }.toSet())
         w.tidy(System.currentTimeMillis() + 2 * day)
         assertFalse(File(dir, "d.bin").exists())
-        assertEquals(2, w.all().size)
         w.tidy(System.currentTimeMillis() + 31 * day)
         assertEquals("what only waits for a connection has no end date", listOf("a"), w.all().map { it.id })
+    }
+
+    @Test
+    fun `the Files app is refused while too much waits`() {
+        val t = transfers()
+        assertTrue(t.roomToSave())
+        dir.mkdirs()
+        java.io.RandomAccessFile(File(dir, "x.bin"), "rw").use { it.setLength(DriveWritten.MAX_BYTES) }
+        assertFalse(t.roomToSave())
+    }
+
+    @Test
+    fun `a refusal that was only half written does not take the scan along`() {
+        val w = DriveWritten(dir)
+        w.take(cached("1"), entry("a", scan = true))
+        File(dir, "a.refused").writeText("")
+        w.tidy()
+        assertEquals(listOf("a"), w.all().map { it.id })
+        w.tidy(System.currentTimeMillis() + 29 * 24 * 3600_000L)
+        assertEquals(1, w.all().size)
+        w.tidy(System.currentTimeMillis() + 31 * 24 * 3600_000L)
+        assertEquals(0, w.all().size)
+    }
+
+    @Test
+    fun `what cannot be kept stays where it was, an interrupted taking over is finished`() {
+        val w = DriveWritten(dir)
+        // its note cannot be written under its name
+        File(dir, "a.json/x").mkdirs()
+        val from = cached("1")
+        assertEquals(null, w.take(from, entry("a")))
+        assertEquals("12345678", from.readText())
+        assertFalse(w.file("a").exists())
+        // the app ended just before the last step
+        w.take(cached("2"), entry("b"))
+        File(dir, "b.json").renameTo(File(dir, "b.tmp"))
+        w.tidy()
+        assertEquals(listOf("b"), w.all().map { it.id })
+    }
+
+    @Test
+    fun `without a copy of its own it is said that the file is gone, for a picked one it is not`() = runBlocking {
+        org.robolectric.Shadows.shadowOf(context as Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val told = org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.NotificationManager::class.java))
+        // nothing can be kept there
+        dir.writeText("")
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Failed("forbidden", 403)
+        val t = transfers()
+        t.save("eins")
+        t.until { it.state == DriveTransfers.State.FAILED }
+        told.becomes(1)
+        val said = told.allNotifications.single().extras.getCharSequence("android.text").toString()
+        assertTrue(said, "nicht mehr auf dem Handy" in said || "no longer on the phone" in said)
+
+        val picked = android.net.Uri.fromFile(cached("foto.jpg"))
+        org.robolectric.Shadows.shadowOf(context.contentResolver).registerInputStream(picked, "x".byteInputStream())
+        t.upload(listOf(picked), 5)
+        withTimeout(5_000) { while (t.uploads.value.count { it.state == DriveTransfers.State.FAILED } < 2) delay(20) }
+        delay(200)
+        told.becomes(1)
+    }
+
+    @Test
+    fun `WLAN after mobile data ends the pause - once, not with every flicker`() = runBlocking {
+        metered = true
+        val count = java.util.concurrent.atomic.AtomicInteger()
+        var heal = false
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Ok(DUploadCheck(false, false, null))
+        coEvery { api.upload(any<File>(), any(), any()) } answers { count.incrementAndGet(); if (heal) DResult.Ok("m") else DResult.Failed("http_500", 500) }
+        coEvery { api.commit(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            DResult.Ok(DNode(1, "mine:2", 5, thirdArg(), false, 1, null, "m", 1, null, null, null) to true)
+        }
+        val t = transfers()
+        t.retryMs = 20
+        t.nudgeMs = 1_000
+        t.save("eins")
+        t.save("zwei")
+        withTimeout(5_000) { while (count.get() < 4) delay(10) }
+        delay(500)
+        val before = count.get()
+        // still mobile: back again, but it stays rare
+        better.value++
+        delay(200)
+        assertEquals(before, count.get())
+        metered = false
+        repeat(20) { better.value++; delay(20) }
+        assertTrue("${count.get() - before}", count.get() - before <= 1)
+        heal = true
+        // the flicker is over, the one that was due comes by itself and takes the other along
+        withTimeout(5_000) { while (t.uploads.value.count { it.state == DriveTransfers.State.DONE } < 2) delay(20) }
+    }
+
+    @Test
+    fun `back after no connection - at once`() = runBlocking {
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Offline
+        val t = transfers()
+        t.scan()
+        t.until { it.code == "network_wait" }
+        there()
+        better.value++
+        t.until { it.state == DriveTransfers.State.SAME }
+    }
+
+    @Test
+    fun `right after a start nothing is called refused that is up`() = runBlocking {
+        val server = Server()
+        repeat(80) { n ->
+            DriveWritten(dir).take(cached("s$n", "n$n"), DriveWritten.Entry("e$n", "f$n.txt", null, 5, 1, "rename", null, false, true, owner = setup.signIn().owner))
+            val t = transfers()
+            withTimeout(5_000) { while (t.uploads.value.none { it.state == DriveTransfers.State.DONE || it.state == DriveTransfers.State.SAME || it.state == DriveTransfers.State.FAILED }) delay(2) }
+            assertEquals("start $n", DriveTransfers.State.DONE, t.uploads.value.single().state)
+        }
+        assertEquals(80, server.files.size)
+    }
+
+    @Test
+    fun `a refused token again and again does not stop the queue for good`() = runBlocking {
+        val count = java.util.concurrent.atomic.AtomicInteger()
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } answers { count.incrementAndGet(); DResult.Failed("unauthorized", 401) }
+        val t = transfers()
+        t.retryMs = 1
+        val busy = List(4) { kotlin.concurrent.thread { runBlocking { while (count.get() < 60) t.unsent() } } }
+        t.scan()
+        withTimeout(20_000) { while (count.get() < 60) delay(5) }
+        busy.forEach { it.join(5_000) }
+        there()
+        t.until { it.state == DriveTransfers.State.SAME }
     }
 
     /** A little Drive: names with their revision and content, what the server does with `baseRev` and `onConflict`. */
@@ -485,10 +616,13 @@ class DriveWrittenTest {
         assertEquals(listOf("bin", "json", "refused"), files())
         t.retry(t.uploads.value.single().id)
         t.until { it.state == DriveTransfers.State.SAME }
+        assertEquals("the person said it is theirs", "Scan.pdf", t.uploads.value.single().name)
     }
 
     @Test
     fun `nobody known, then another account - never sent by itself, never deleted silently`() = runBlocking {
+        org.robolectric.Shadows.shadowOf(context as Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val told = org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.NotificationManager::class.java))
         val t = unknown()
         setup.save("https://two.example", "gc_two", 1)
         unreadable = false
@@ -496,6 +630,14 @@ class DriveWrittenTest {
         t.changed()
         t.until { it.code == DriveWritten.WHOSE && it.kept }
         delay(200)
+        // somebody else reads this: no name, neither in the list nor in the notification
+        val row = t.uploads.value.single()
+        assertEquals("", row.name)
+        assertTrue(row.writtenMs != null && row.total == 5L)
+        told.becomes(1)
+        val said = told.allNotifications.single().extras.let { "${it.getCharSequence("android.title")} ${it.getCharSequence("android.text")} ${it.getCharSequence("android.bigText")}" }
+        assertFalse(said, "Scan" in said)
+        assertTrue(said, "noch nicht gesendet" in said || "not been sent" in said)
         assertEquals(1, t.unsent())
         assertEquals(DriveTransfers.State.FAILED, t.uploads.value.single().state)
     }

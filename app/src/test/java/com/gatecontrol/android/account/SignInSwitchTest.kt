@@ -505,7 +505,7 @@ class SignInSwitchTest {
         context, driveApi, mockk(relaxed = true), mockk(relaxed = true),
         mockk<DriveLive>(relaxed = true) { every { locked } returns MutableStateFlow(false); coEvery { supports(any()) } returns false },
         mockk(relaxed = true),
-        mockk<DriveUploadNetwork>(relaxed = true) { every { allowed } returns MutableStateFlow(true); every { waitsForWifi() } returns wifi },
+        mockk<DriveUploadNetwork>(relaxed = true) { every { allowed } returns MutableStateFlow(true); every { better } returns MutableStateFlow(0); every { waitsForWifi() } returns wifi },
         mockk(relaxed = true), setup,
     )
 

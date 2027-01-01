@@ -8,6 +8,7 @@ import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.asContext
+import com.gatecontrol.android.data.atOneMoment
 import com.gatecontrol.android.data.dataOwner
 import com.gatecontrol.android.data.holds
 import com.gatecontrol.android.data.readSignIn
@@ -19,6 +20,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -77,6 +79,8 @@ class DriveTransfers @Inject constructor(
         val beside: String? = null,
         /** Refused, but the copy is still on the phone: [retry] sends it again. */
         val kept: Boolean = false,
+        /** Nobody knows whose it is ([DriveWritten.WHOSE]): [name] is empty then, only when it was written is said. */
+        val writtenMs: Long? = null,
     )
 
     /**
@@ -118,8 +122,9 @@ class DriveTransfers @Inject constructor(
         val revision: Long = -1,
     )
 
-    private fun whose(job: Job, now: SignIn): DriveWritten.Whose =
-        if (job.owner.isEmpty() && job.revision == setup.revision.value) DriveWritten.Whose.MINE
+    /** [now] and [revision] of one moment. */
+    private fun whose(job: Job, now: SignIn, revision: Long): DriveWritten.Whose =
+        if (job.owner.isEmpty() && job.revision == revision) DriveWritten.Whose.MINE
         else DriveWritten.whose(job.owner, DriveWritten.tokenKey(job.signIn), now)
 
     /** From now on [job] is the sign-in [now]'s. */
@@ -132,7 +137,8 @@ class DriveTransfers @Inject constructor(
 
     /** With what is kept for a later start ([DriveWritten]): a scan Drive refused, one of an earlier run not in the list yet. */
     override suspend fun unsent(): Int {
-        val jobs = mutex.withLock { (queue + resting + waiting.values + listOfNotNull(current)).toSet() }
+        val over = _uploads.value.filter { it.state == State.DONE || it.state == State.SAME || it.state == State.SKIPPED || it.state == State.FAILED }.map { it.id }.toSet()
+        val jobs = mutex.withLock { (queue + resting + waiting.values + listOfNotNull(current)).filter { it.id !in over }.toSet() }
         val listed = jobs.mapNotNull { it.kept }.toSet()
         return jobs.size + withContext(Dispatchers.IO) { written.all().count { it.id !in listed && (it.owner.isEmpty() || setup.holds(it.owner)) } }
     }
@@ -170,6 +176,8 @@ class DriveTransfers @Inject constructor(
     private val queue = ArrayDeque<Job>()
     private val waiting = HashMap<Long, Job>()
     @Volatile private var running = false
+    /** [pump] was called while it ran; inside [mutex]. */
+    private var wanted = false
     /** The server refused the sign-in: nothing goes up until the next one (or the next try of the person). */
     @Volatile private var signedOut = false
     /** No connection: what is kept here waits and is tried again ([waitForNetwork]). */
@@ -184,6 +192,10 @@ class DriveTransfers @Inject constructor(
     /** The one timer for all of [resting], and how often in a row the server stumbled; inside [mutex]. */
     private var restTimer: kotlinx.coroutines.Job? = null
     private var restTries = 0
+    /** [nudge]: the last one, one that comes later, and the time between (shorter in a test). */
+    private var lastNudge: Long? = null
+    private var nudgeLater: kotlinx.coroutines.Job? = null
+    @Volatile internal var nudgeMs = NUDGE_MS
     /** Once a day what was refused is tried again. */
     private var dayTimer: kotlinx.coroutines.Job? = null
     /** Revisions this phone made itself: (file, the revision before) → the one after. */
@@ -205,6 +217,14 @@ class DriveTransfers @Inject constructor(
      */
     val paused: StateFlow<Boolean> = _paused.asStateFlow()
 
+    private val _committed = MutableSharedFlow<Committed>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Files the person uploaded here (picked or scanned), once they are in Drive ([DriveFiling]). */
+    val committed: SharedFlow<Committed> = _committed.asSharedFlow()
+
+    /** A folder whose content changed through an upload here (reload it). */
+    private val _changed = MutableSharedFlow<Long>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val changed: SharedFlow<Long> = _changed.asSharedFlow()
+
     init {
         // "Hochladen nur im WLAN" (Drive 1.11): the queue goes on once WLAN is there (or the setting is off)
         scope.launch {
@@ -212,6 +232,7 @@ class DriveTransfers @Inject constructor(
                 if (ok && mutex.withLock { queue.isNotEmpty() }) pump()
             }
         }
+        scope.launch { network.better.drop(1).collect { nudge() } }
         // What an earlier run of the app could not send.
         scope.launch { restore() }
         // Signed in again: what waited goes on (another person's was dropped first, [dropFormer]).
@@ -233,14 +254,6 @@ class DriveTransfers @Inject constructor(
         }
     }
 
-    private val _committed = MutableSharedFlow<Committed>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    /** Files the person uploaded here (picked or scanned), once they are in Drive ([DriveFiling]). */
-    val committed: SharedFlow<Committed> = _committed.asSharedFlow()
-
-    /** A folder whose content changed through an upload here (reload it). */
-    private val _changed = MutableSharedFlow<Long>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    val changed: SharedFlow<Long> = _changed.asSharedFlow()
-
     private companion object {
         /** An upload waits for WLAN ("Hochladen nur im WLAN"). */
         const val WAIT_WIFI = "wifi_wait"
@@ -251,6 +264,7 @@ class DriveTransfers @Inject constructor(
         /** So many failures in a row are bad luck, more are trouble. */
         private const val FEW = 3
         private const val REST_MAX_MS = 6 * 3600_000L
+        private const val NUDGE_MS = 5 * 60_000L
         private const val AGAIN_MS = 3600_000L
         private const val DAY_MS = 24 * 3600_000L
         private const val QUOTA = "quota"
@@ -264,9 +278,7 @@ class DriveTransfers @Inject constructor(
     fun upload(uris: List<Uri>, folderId: Long) {
         if (uris.isEmpty()) return
         tryNow()
-        val revision = setup.revision.value
-        val signIn = setup.signIn()
-        val owner = setup.dataOwner().orEmpty()
+        val (revision, signIn, owner) = setup.atOneMoment { Triple(this.revision.value, signIn(), dataOwner().orEmpty()) }
         scope.launch {
             mutex.withLock {
                 for (uri in uris) {
@@ -301,9 +313,7 @@ class DriveTransfers @Inject constructor(
         onDone: (DNode?) -> Unit = {},
     ) {
         tryNow()
-        val revision = setup.revision.value
-        val signIn = setup.signIn()
-        val owner = setup.dataOwner().orEmpty()
+        val (revision, signIn, owner) = setup.atOneMoment { Triple(this.revision.value, signIn(), dataOwner().orEmpty()) }
         scope.launch {
             val now = System.currentTimeMillis()
             val entry = DriveWritten.Entry(written.newId(), name, mime, folderId, now, onExists, text, dropEmpty, scan, owner, changeOf?.id, changeOf?.rev, token = if (owner.isEmpty()) DriveWritten.tokenKey(signIn) else "")
@@ -325,6 +335,9 @@ class DriveTransfers @Inject constructor(
             pump(rested = few())
         }
     }
+
+    /** False: too much waits already, another app should not save here now ([DriveWritten.room]). */
+    fun roomToSave(): Boolean = written.room()
 
     /** The person's answer to a taken name: `version`, `rename` (keep both) or null (skip). */
     fun resolve(id: Long, onConflict: String?) {
@@ -355,7 +368,8 @@ class DriveTransfers @Inject constructor(
             restTimer?.cancel()
             restTimer = null
         }
-        if (mutex.withLock { if (running) true else { running = true; false } }) return
+        // one that runs may just be stopping: it looks once more then
+        if (mutex.withLock { if (running) { wanted = true; true } else { running = true; wanted = false; false } }) return
         var ended = false
         try {
             while (true) {
@@ -387,9 +401,12 @@ class DriveTransfers @Inject constructor(
             }
             ensureRest()
         } finally {
-            if (!ended) mutex.withLock {
-                running = false
-                current = null
+            if (!ended) withContext(NonCancellable) {
+                mutex.withLock {
+                    running = false
+                    current = null
+                    if (wanted) scope.launch { pump() }
+                }
             }
         }
     }
@@ -397,13 +414,13 @@ class DriveTransfers @Inject constructor(
     /** [job] did not run (to its end) under the sign-in it began with: whose is it now? Only what is another's goes. */
     private suspend fun otherwise(job: Job) {
         val open = mutex.withLock { job !in queue && job !in resting && job.id !in waiting } && !refused.containsKey(job.id) && job.file?.exists() != false
-        val now = setup.readSignIn()
+        val (now, revision) = setup.atOneMoment { readSignIn() to this.revision.value }
         when {
             // nobody knows who is signed in: that is no change
             now == null -> if (open) park(job, null)
-            whose(job, now) == DriveWritten.Whose.OTHER -> drop(job)
+            whose(job, now, revision) == DriveWritten.Whose.OTHER -> drop(job)
             !open -> Unit
-            whose(job, now) == DriveWritten.Whose.UNCLEAR -> fail(job, WHOSE)
+            whose(job, now, revision) == DriveWritten.Whose.UNCLEAR -> fail(job, WHOSE)
             job.signIn == now -> park(job, null)
             else -> {
                 adopt(job, now)
@@ -602,6 +619,8 @@ class DriveTransfers @Inject constructor(
             while (!setup.isConfigured() && !setup.isExpired()) delay(retryMs)
             if (setup.isExpired()) return@launch
             signedOut = false
+            // from here on it is the queue that runs, not the timer: [park] must not cancel it
+            goOn = null
             pump()
         }
     }
@@ -631,7 +650,6 @@ class DriveTransfers @Inject constructor(
      */
     private suspend fun waitForNetwork(job: Job, choice: String?, all: Boolean) {
         if (choice != null) conflictChoice[job.id] = choice
-        set(job.id) { it.copy(state = State.QUEUED, sent = 0, code = WAIT_NETWORK) }
         if (!all) {
             job.kept?.let { id -> written.update(id) { it.copy(stumbled = true) } }
             mutex.withLock {
@@ -642,6 +660,7 @@ class DriveTransfers @Inject constructor(
                     rest(pause(restTries))
                 }
             }
+            set(job.id) { it.copy(state = State.QUEUED, sent = 0, code = WAIT_NETWORK) }
             return
         }
         mutex.withLock { queue.addFirst(job) }
@@ -652,6 +671,7 @@ class DriveTransfers @Inject constructor(
             offlineWait = null
             pump()
         }
+        set(job.id) { it.copy(state = State.QUEUED, sent = 0, code = WAIT_NETWORK) }
     }
 
     /** The pause before try [n]: doubled each time, at most [REST_MAX_MS]; where data costs money soon only a few a day. */
@@ -692,6 +712,34 @@ class DriveTransfers @Inject constructor(
         }
     }
 
+    /**
+     * The network is back or costs nothing any more: no reason to wait on. What had no connection goes on, and one of
+     * [resting] is tried — at most every [nudgeMs], and where data costs money not after several failures ([pause]).
+     */
+    private suspend fun nudge() {
+        val now = System.nanoTime() / 1_000_000
+        val wait = lastNudge?.let { it + nudgeMs - now } ?: 0
+        if (wait > 0) {
+            if (nudgeLater?.isActive != true) nudgeLater = scope.launch {
+                delay(wait)
+                nudgeLater = null
+                nudge()
+            }
+            return
+        }
+        lastNudge = now
+        offlineWait?.cancel()
+        offlineWait = null
+        mutex.withLock {
+            if (resting.isNotEmpty() && (few() || network.unmetered())) {
+                restTimer?.cancel()
+                restTimer = null
+                queue.addLast(resting.removeAt(0))
+            }
+        }
+        pump()
+    }
+
     /** The server stumbled only once or twice: a new upload is a good moment to try the others too. */
     private fun few(): Boolean = restTries < FEW
 
@@ -727,7 +775,7 @@ class DriveTransfers @Inject constructor(
                     onExists = e.onExists, text = e.text, dropEmpty = e.dropEmpty, propose = e.scan, scan = e.scan, kept = e.id, signIn = now, owner = e.owner,
                     nodeId = e.nodeId, baseRev = e.baseRev, sent = e.sent,
                 )
-                _uploads.update { it + Upload(id, e.name, e.folderId, file.length()) }
+                _uploads.update { it + Upload(id, if (whose == DriveWritten.Whose.MINE) e.name else "", e.folderId, file.length()) }
                 if (whose == DriveWritten.Whose.UNCLEAR) {
                     fail(job, WHOSE)
                     continue
@@ -765,10 +813,15 @@ class DriveTransfers @Inject constructor(
         if (id == null || code == MediaScanJson.INFECTED) {
             discard(job)
             set(job.id) { it.copy(state = State.FAILED, code = code) }
-            if (id != null) DriveUploadNotice.refused(context, id, job.name, code)
+            // what the person picked has its original; anything else is gone now, and that is said
+            if (job.uri == null) DriveUploadNotice.refused(context, id ?: "upload-${job.id}", job.name, code, kept = false)
         } else {
+            val new = written.refused(id, code)
             keep(job, code)
-            if (written.refused(id, code)) DriveUploadNotice.refused(context, id, job.name, code)
+            if (new) {
+                if (code == WHOSE) DriveUploadNotice.whose(context, id, job.mtime ?: 0, job.file?.length() ?: 0)
+                else DriveUploadNotice.refused(context, id, job.name, code)
+            }
         }
         job.onDone?.invoke(null)
     }
@@ -776,7 +829,9 @@ class DriveTransfers @Inject constructor(
     /** Refused and still here: tried again by hand ([retry]), with a later start and at most once a day; cleared it goes. */
     private fun keep(job: Job, code: String) {
         refused[job.id] = job
-        set(job.id) { it.copy(state = State.FAILED, code = code, kept = true) }
+        // whoever looks may be somebody else: its name is not theirs to read
+        val hide = code == WHOSE
+        set(job.id) { it.copy(name = if (hide) "" else job.name, state = State.FAILED, code = code, kept = true, writtenMs = job.mtime.takeIf { hide }) }
         if (code == WHOSE || dayTimer?.isActive == true) return
         dayTimer = scope.launch {
             delay(DAY_MS)
@@ -801,7 +856,7 @@ class DriveTransfers @Inject constructor(
 
     private suspend fun again(job: Job) {
         if (refused.remove(job.id) == null) return
-        set(job.id) { it.copy(state = State.QUEUED, sent = 0, code = null, kept = false) }
+        set(job.id) { it.copy(name = job.name, state = State.QUEUED, sent = 0, code = null, kept = false, writtenMs = null) }
         mutex.withLock { queue.addFirst(job) }
     }
 

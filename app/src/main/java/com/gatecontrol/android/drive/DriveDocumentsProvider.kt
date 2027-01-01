@@ -294,6 +294,7 @@ class DriveDocumentsProvider : DocumentsProvider() {
                 if (node.encrypted) throw FileNotFoundException("vault")
                 if (!write) return ParcelFileDescriptor.open(blocking(signal) { transfers.fetch(node) }, ParcelFileDescriptor.MODE_READ_ONLY)
                 val parent = node.parentId ?: throw FileNotFoundException("no folder")
+                room()
                 val temp = tempFile()
                 if (bits and ParcelFileDescriptor.MODE_TRUNCATE == 0) blocking(signal) { transfers.fetch(node) }.copyTo(temp, overwrite = true)
                 writable(temp, bits) {
@@ -309,6 +310,7 @@ class DriveDocumentsProvider : DocumentsProvider() {
                 // Written before: from now on it is that file.
                 p.nodeId?.let { return openDocument(DriveDocs.node(it), mode, signal) }
                 if (!write) throw FileNotFoundException("not written yet")
+                room()
                 // A new file may stay empty: Drive 1.5+ keeps it (feature `emptyFiles`), else it is dropped as before.
                 writable(tempFile(), bits, keepEmpty = true) {
                     transfers.uploadWritten(it, p.name, p.mime, p.parentId, DriveLogic.ON_CONFLICT_RENAME, dropEmpty = true) { done ->
@@ -336,6 +338,11 @@ class DriveDocumentsProvider : DocumentsProvider() {
                 upload(temp)
             }
         }
+
+    /** Too much waits for Drive already: the saving app is told now, while it still has the file. */
+    private fun room() {
+        if (!transfers.roomToSave()) throw FileNotFoundException(text("waiting_full"))
+    }
 
     private fun tempFile(): File {
         val dir = File(requireContext().cacheDir, "drive-up").apply { mkdirs() }

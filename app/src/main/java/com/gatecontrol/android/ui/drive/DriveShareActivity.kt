@@ -344,6 +344,10 @@ class DriveShareViewModel @Inject constructor(
         val u = _ui.value
         val folderId = u.folderId ?: return
         if (u.saving) return
+        if (!transfers.roomToSave()) {
+            _ui.update { it.copy(error = "waiting_full") }
+            return
+        }
         _ui.update { it.copy(saving = true) }
         prefs.edit().putLong(KEY_FOLDER, folderId).apply()
         viewModelScope.launch {

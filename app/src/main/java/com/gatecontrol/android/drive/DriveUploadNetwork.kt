@@ -8,6 +8,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -26,11 +27,26 @@ class DriveUploadNetwork @Inject constructor(
     private val _allowed = MutableStateFlow(true)
     val allowed: StateFlow<Boolean> = _allowed.asStateFlow()
 
+    private val _better = MutableStateFlow(0)
+    /** Counts each time the network is back, or the present one costs no data any more (WLAN after mobile data). */
+    val better: StateFlow<Int> = _better.asStateFlow()
+    @Volatile private var gone = false
+
     init {
         runCatching {
+            gone = cm?.activeNetwork == null
             cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }?.let(::take)
             cm?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = take(caps)
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    val before = _unmetered.value
+                    take(caps)
+                    if (gone || (!before && _unmetered.value)) _better.update { it + 1 }
+                    gone = false
+                }
+
+                override fun onLost(network: Network) {
+                    gone = true
+                }
             })
         }.onFailure { Timber.w("Drive: network not watched (%s)", it.javaClass.simpleName) }
         update()

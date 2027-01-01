@@ -11,8 +11,8 @@ import java.util.UUID
 /**
  * Files written in the app or through the Files app (a scan, a "save as") that exist nowhere else until Drive has them:
  * kept here — not in the cache — until they are up, so neither a broken connection nor the end of the app loses one.
- * One `<id>.bin` with its `<id>.json`; the JSON is written last and deleted first. It does not grow without end: what is up
- * goes at once, what Drive refused after [REFUSED_DAYS] ([tidy]), and beyond [MAX_BYTES] only scans are still taken.
+ * One `<id>.bin` with its `<id>.json`; only both together count. It does not grow without end: what is up goes at once, what
+ * Drive refused after [REFUSED_DAYS] ([tidy]), and with [MAX_BYTES] waiting other apps can save nothing more ([room]).
  */
 class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES) {
     data class Entry(
@@ -51,19 +51,33 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
     fun file(id: String) = File(dir, "$id.bin")
     private fun json(id: String) = File(dir, "$id.json")
 
-    /** Takes [from] over; null when it could not be kept (it stays where it is). */
-    fun take(from: File, e: Entry): File? = runCatching {
-        dir.mkdirs()
-        // the original of a file another app saves is there; a scan is nowhere else
-        if (!e.scan && from.length() + dir.listFiles().orEmpty().sumOf { it.length() } > maxBytes) return null
+    /** Room for one more file another app saves (asked before it writes: afterwards it cannot be told any more). */
+    fun room(): Boolean =
+        dir.listFiles { f -> f.extension == "bin" && !File(dir, "${f.nameWithoutExtension}.refused").exists() }.orEmpty().sumOf { it.length() } < maxBytes
+
+    /** Takes [from] over; null when it could not be kept: then it is still where it was. */
+    fun take(from: File, e: Entry): File? {
         val to = file(e.id)
-        if (!from.renameTo(to)) {
-            from.copyTo(to, overwrite = true)
+        val note = File(dir, "${e.id}.tmp")
+        return runCatching {
+            dir.mkdirs()
+            note.writeText(text(e))
+            if (!from.renameTo(to)) {
+                // never half a file under its final name
+                val part = from.copyTo(File(dir, "${e.id}.part"), overwrite = true)
+                check(part.renameTo(to))
+            }
+            // it only counts with its note ([tidy] may have taken the last step already)
+            check(note.renameTo(json(e.id)) || json(e.id).isFile)
             from.delete()
-        }
-        write(e)
-        to
-    }.onFailure { Timber.w("Drive: a written file could not be kept (%s)", it.javaClass.simpleName) }.getOrNull()
+            to
+        }.onFailure {
+            Timber.w("Drive: a written file could not be kept (%s)", it.javaClass.simpleName)
+            note.delete()
+            File(dir, "${e.id}.part").delete()
+            if (from.exists()) to.delete() else to.renameTo(from)
+        }.getOrNull()
+    }
 
     /** What is known of a file that is here changes ([f]). */
     fun update(id: String, f: (Entry) -> Entry) {
@@ -71,38 +85,49 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
     }
 
     private fun write(e: Entry) {
-        val o = JsonObject().apply {
-            addProperty("name", e.name)
-            addProperty("mime", e.mime)
-            addProperty("folder", e.folderId)
-            addProperty("mtime", e.mtime)
-            addProperty("onExists", e.onExists)
-            addProperty("text", e.text)
-            addProperty("dropEmpty", e.dropEmpty)
-            addProperty("scan", e.scan)
-            addProperty("owner", e.owner)
-            addProperty("node", e.nodeId)
-            addProperty("baseRev", e.baseRev)
-            addProperty("sent", e.sent)
-            addProperty("stumbled", e.stumbled)
-            addProperty("token", e.token)
-        }
         val tmp = File(dir, "${e.id}.tmp")
-        tmp.writeText(o.toString())
+        tmp.writeText(text(e))
         check(tmp.renameTo(json(e.id)))
     }
+
+    private fun text(e: Entry): String = JsonObject().apply {
+        addProperty("name", e.name)
+        addProperty("mime", e.mime)
+        addProperty("folder", e.folderId)
+        addProperty("mtime", e.mtime)
+        addProperty("onExists", e.onExists)
+        addProperty("text", e.text)
+        addProperty("dropEmpty", e.dropEmpty)
+        addProperty("scan", e.scan)
+        addProperty("owner", e.owner)
+        addProperty("node", e.nodeId)
+        addProperty("baseRev", e.baseRev)
+        addProperty("sent", e.sent)
+        addProperty("stumbled", e.stumbled)
+        addProperty("token", e.token)
+    }.toString()
 
     /** Drive does not take it ([code]): from the first time its days are counted. True: that is new. */
     fun refused(id: String, code: String, nowMs: Long = System.currentTimeMillis()): Boolean {
         val before = refusal(id)
-        runCatching { File(dir, "$id.refused").writeText("${before?.sinceMs ?: nowMs} $nowMs $code") }
+        runCatching {
+            // never half written: with the phone full the old one stays
+            val tmp = File(dir, "$id.rtmp")
+            tmp.writeText("${before?.sinceMs ?: nowMs} $nowMs $code")
+            check(tmp.renameTo(File(dir, "$id.refused")))
+        }.onFailure { Timber.w("Drive: a refusal was not noted (%s)", it.javaClass.simpleName) }
         return before?.code != code
     }
 
-    fun refusal(id: String): Refusal? = runCatching {
-        val (since, tried, code) = File(dir, "$id.refused").readText().split(' ', limit = 3)
-        Refusal(since.toLong(), code, tried.toLong())
-    }.getOrNull()
+    /** Null: not refused. One that cannot be read counts from when it was written. */
+    fun refusal(id: String): Refusal? {
+        val f = File(dir, "$id.refused")
+        if (!f.exists()) return null
+        return runCatching {
+            val (since, tried, code) = f.readText().split(' ', limit = 3)
+            Refusal(since.toLong(), code, tried.toLong())
+        }.getOrElse { Refusal(f.lastModified(), "failed", 0) }
+    }
 
     /** The pause while the server stumbles, also over a new start of the app: how often it did, until when (0, 0: none). */
     var rest: Pair<Int, Long>
@@ -113,9 +138,12 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
 
     /** Before the first use of a run: what was refused long ago and the remains of an interrupted [take] go. */
     fun tidy(nowMs: Long = System.currentTimeMillis()) {
+        // the app ended in the middle of [take]: both are here, only the last step is missing
+        dir.listFiles { f -> f.extension == "tmp" }.orEmpty().filter { file(it.nameWithoutExtension).isFile && !json(it.nameWithoutExtension).exists() }
+            .forEach { it.renameTo(json(it.nameWithoutExtension)) }
         val files = dir.listFiles().orEmpty()
-        files.filter { f -> f.extension == "refused" && refusal(f.nameWithoutExtension).let { it == null || nowMs - it.sinceMs > REFUSED_DAYS * DAY_MS } }.forEach { drop(it.nameWithoutExtension) }
-        files.filter { it.extension != "json" && it.name != REST && it.exists() && !json(it.nameWithoutExtension).isFile && nowMs - it.lastModified() > DAY_MS }.forEach { it.delete() }
+        files.filter { f -> f.extension == "refused" && refusal(f.nameWithoutExtension).let { it != null && nowMs - it.sinceMs > REFUSED_DAYS * DAY_MS } }.forEach { drop(it.nameWithoutExtension) }
+        files.filter { it.extension != "json" && it.name != REST && it.exists() && (!json(it.nameWithoutExtension).isFile || it.extension in PASSING) && nowMs - it.lastModified() > DAY_MS }.forEach { it.delete() }
     }
 
     fun drop(id: String) {
@@ -151,6 +179,8 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
         const val REFUSED_DAYS = 30L
         const val MAX_BYTES = 500L * 1024 * 1024
         private const val REST = "rest"
+        /** On the way to their final name; old ones were left behind. */
+        private val PASSING = setOf("tmp", "rtmp", "part")
 
         /** Nobody knows which account the file belongs to: only the person can say. */
         const val WHOSE = "whose"

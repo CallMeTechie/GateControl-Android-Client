@@ -382,6 +382,7 @@ internal fun driveText(context: Context, code: String): String = driveScanText(c
     "exists", "conflict" -> context.getString(R.string.drive_code_exists)
     "forbidden", "login_required" -> context.getString(R.string.drive_code_forbidden)
     com.gatecontrol.android.drive.DriveWritten.WHOSE -> context.getString(R.string.drive_code_whose)
+    "waiting_full" -> context.getString(R.string.drive_code_waiting_full)
     "quota" -> context.getString(R.string.drive_code_quota)
     "invalid" -> context.getString(R.string.drive_code_invalid)
     "not_found" -> context.getString(R.string.drive_code_not_found)
@@ -594,6 +595,7 @@ internal fun UploadsSheet(
                             if (u.kept) " " + stringResource(if (u.code == com.gatecontrol.android.drive.DriveWritten.WHOSE) R.string.drive_upload_kept_whose else R.string.drive_upload_kept) else ""
                     }
                 }
+                val context = LocalContext.current
                 val tint = when {
                     u.state == DriveTransfers.State.FAILED -> MaterialTheme.colorScheme.error
                     u.state == DriveTransfers.State.CONFLICT || u.code == "device_locked" -> x.warn
@@ -601,8 +603,8 @@ internal fun UploadsSheet(
                 }
                 Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                     GcListRow(
-                        title = u.name,
-                        description = line,
+                        title = if (u.name.isEmpty()) stringResource(R.string.drive_upload_unknown) else u.name,
+                        description = u.writtenMs?.let { com.gatecontrol.android.drive.DriveUploadNotice.unknown(context, it, u.total) + "\n" + line } ?: line,
                         onClick = if (u.state == DriveTransfers.State.CONFLICT) ({ onConflict(u) }) else if (u.kept) ({ onRetry(u) }) else null,
                         titleColor = MaterialTheme.colorScheme.onSurface,
                     )

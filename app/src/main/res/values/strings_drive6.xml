@@ -84,6 +84,10 @@
     <string name="drive_upload_notice_infected">Malware found. The file was deleted from the phone.</string>
     <string name="drive_upload_notice_kept">%1$s The file is still on the phone, for 30 days at most. In Drive under “Uploads” you can try again.</string>
     <string name="drive_upload_notice_title">Not in Drive: %1$s</string>
+    <string name="drive_upload_unknown">A file that has not been sent yet</string>
+    <string name="drive_upload_notice_whose">%1$s. It is not clear which account it belongs to. It is still on the phone, for 30 days at most. In Drive under “Uploads” you can decide.</string>
+    <string name="drive_code_waiting_full">Too many files are already waiting for Drive. Let them upload first.</string>
+    <string name="drive_upload_notice_gone">%1$s The file is no longer on the phone. Save it again.</string>
     <string name="drive_upload_network_wait">Waiting for a connection</string>
     <string name="drive_upload_wifi_wait">Waiting for Wi-Fi</string>
     <string name="drive_settings_notify">Notifications</string>

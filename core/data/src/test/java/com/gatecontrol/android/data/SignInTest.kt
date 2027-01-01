@@ -166,6 +166,25 @@ class SignInTest {
     }
 
     @Test
+    fun `the sign-in and its number change together`() {
+        val seen = java.util.concurrent.ConcurrentHashMap<Long, String>()
+        val odd = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        var run = true
+        val readers = List(3) {
+            thread {
+                while (run) {
+                    val (n, owner) = setup.atOneMoment { revision.value to readSignIn()?.owner.orEmpty() }
+                    seen.putIfAbsent(n, owner)?.let { if (it != owner) odd += "$n" }
+                }
+            }
+        }
+        repeat(3_000) { setup.save("https://one.example", "t$it", 1) }
+        run = false
+        readers.forEach { it.join(5_000) }
+        assertEquals(emptySet<String>(), odd.toSet())
+    }
+
+    @Test
     fun `it never prints the token`() = assertEquals("SignIn", setup.signIn().toString())
 
     @Test

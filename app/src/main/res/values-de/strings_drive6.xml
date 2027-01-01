@@ -84,6 +84,10 @@
     <string name="drive_upload_notice_infected">Schadsoftware gefunden. Die Datei wurde vom Handy gelöscht.</string>
     <string name="drive_upload_notice_kept">%1$s Die Datei ist noch auf dem Handy, höchstens 30 Tage. In Drive unter „Uploads“ kannst du es noch einmal versuchen.</string>
     <string name="drive_upload_notice_title">Nicht in Drive: %1$s</string>
+    <string name="drive_upload_unknown">Eine Datei, die noch nicht gesendet ist</string>
+    <string name="drive_upload_notice_whose">%1$s. Unklar, zu welchem Konto sie gehört. Sie ist noch auf dem Handy, höchstens 30 Tage. In Drive unter „Uploads“ kannst du entscheiden.</string>
+    <string name="drive_code_waiting_full">Zu viele Dateien warten schon auf Drive. Lass sie erst hochladen.</string>
+    <string name="drive_upload_notice_gone">%1$s Die Datei ist nicht mehr auf dem Handy. Sichere sie noch einmal.</string>
     <string name="drive_upload_network_wait">Wartet auf Verbindung</string>
     <string name="drive_upload_wifi_wait">Wartet auf WLAN</string>
     <string name="drive_settings_notify">Benachrichtigungen</string>
