@@ -256,6 +256,9 @@ class ChatRepository @Inject constructor(
     /** For a screen: its work belongs to the sign-in it was opened under. */
     fun signInNow(): SignIn = setupRepository.signIn()
 
+    /** For what a screen of the chats keeps to its sign-in ([com.gatecontrol.android.account.BoundInput]). */
+    val setup: SetupRepository get() = setupRepository
+
     /** Work of [scope] under the sign-in of this moment. */
     internal fun launchSignedIn(scope: CoroutineScope, block: suspend CoroutineScope.() -> Unit): Job =
         scope.launchSignedIn(setupRepository, block = block)

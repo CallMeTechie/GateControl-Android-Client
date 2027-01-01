@@ -1,5 +1,9 @@
 package com.gatecontrol.android.ui.setup
 
+import com.gatecontrol.android.account.SignInStopped
+import com.gatecontrol.android.account.decide
+import com.gatecontrol.android.account.store
+import com.gatecontrol.android.account.UnsentAnswer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gatecontrol.android.R
@@ -520,14 +524,19 @@ class SetupViewModel @Inject constructor(
             try {
                 val client = apiClientProvider.getClient(url)
                 client.pingWithToken(token)
-                val check = signInSwitch.check(url, token) ?: throw SignInUnreadable()
-                if (!confirmed(check.unsent)) return@launch
+                val check = signInSwitch.check(url, token) ?: throw SignInStopped(R.string.account_unreadable)
+                val decided = check.decide(::confirmed) ?: return@launch
                 val response = register(url, token)
 
                 // the old token still counts: this device is signed out of Jellyfin first (never blocks the setup)
                 leaving = MediaServerSwitch.changes(previousUrl, setupRepository.getApiToken(), url, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
-                setupRepository.save(url, token, response.peerId, check.samePerson)
+                signInSwitch.store(
+                    setupRepository, decided, again = { signInSwitch.check(url, token) ?: throw SignInStopped(R.string.account_unreadable) }, ask = ::confirmed,
+                ) { samePerson -> setupRepository.save(url, token, response.peerId, samePerson) } ?: run {
+                    if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
+                    return@launch
+                }
                 // Invalidate cached clients so new token is picked up
                 apiClientProvider.invalidate()
 
@@ -553,7 +562,7 @@ class SetupViewModel @Inject constructor(
             } catch (e: Exception) {
                 Timber.w(e, "saveAndRegister failed")
                 if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
-                val message = if (e is SignInUnreadable) UiText.Res(R.string.account_unreadable)
+                val message = if (e is SignInStopped) UiText.Res(e.text)
                 else MachineBindingError.from(e)?.toUiText() ?: UiText.Res(R.string.setup_error, e.localizedMessage ?: "")
                 _uiState.update {
                     it.copy(
@@ -606,9 +615,10 @@ class SetupViewModel @Inject constructor(
             try {
                 // Another server: asked before the one-time code is used up.
                 val other = !ServerAddress.same(previousUrl, serverUrl)
-                if (other && !confirmed((signInSwitch.check(serverUrl, null) ?: throw SignInUnreadable()).unsent)) return@launch
+                val decided = if (!other) null else (signInSwitch.check(serverUrl, null) ?: throw SignInStopped(R.string.account_unreadable)).decide(::confirmed) ?: return@launch
                 apiClientProvider.invalidate()
-                val response = apiClientProvider.getClient(serverUrl).enroll(
+                // a code counts once: after „Später“ the same one goes on with what it gave
+                val response = enrolled?.takeIf { it.first == serverUrl && it.second == code }?.third ?: apiClientProvider.getClient(serverUrl).enroll(
                     EnrollRequest(
                         code = code,
                         hostname = android.os.Build.MODEL ?: "android",
@@ -621,9 +631,9 @@ class SetupViewModel @Inject constructor(
                 if (!response.ok || token.isNullOrBlank()) {
                     throw IllegalStateException(response.error ?: "enroll_failed")
                 }
+                enrolled = Triple(serverUrl, code, response)
                 // The same server: only the new token says whether it is the same person.
-                val check = if (other) null else signInSwitch.check(serverUrl, token) ?: throw SignInUnreadable()
-                if (check != null && !confirmed(check.unsent)) return@launch
+                val checked = decided ?: (signInSwitch.check(serverUrl, token) ?: throw SignInStopped(R.string.account_unreadable)).decide(::confirmed) ?: return@launch codeKept()
                 // the old token still counts: this device is signed out of Jellyfin first (never blocks the setup)
                 leaving = MediaServerSwitch.changes(previousUrl, setupRepository.getApiToken(), serverUrl, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
@@ -643,7 +653,13 @@ class SetupViewModel @Inject constructor(
                     throw IllegalStateException("invalid_config")
                 }
 
-                setupRepository.save(serverUrl, token, peerId, samePerson = check?.samePerson == true)
+                signInSwitch.store(
+                    setupRepository, checked, again = { signInSwitch.check(serverUrl, token) ?: throw SignInStopped(R.string.account_unreadable) }, ask = ::confirmed,
+                ) { samePerson -> setupRepository.save(serverUrl, token, peerId, samePerson) } ?: run {
+                    if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
+                    return@launch codeKept()
+                }
+                enrolled = null
                 setupRepository.saveWireGuardConfig(config)
                 hash?.let { setupRepository.saveConfigHash(it) }
                 apiClientProvider.invalidate()
@@ -666,13 +682,19 @@ class SetupViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        statusMessage = if (e is SignInUnreadable) UiText.Res(R.string.account_unreadable) else enrollErrorMessage(e),
+                        statusMessage = if (e is SignInStopped) UiText.Res(e.text) else enrollErrorMessage(e),
                         statusType = StatusType.ERROR,
                     )
                 }
             }
         }
     }
+
+    /** What the one-time code gave, until it is stored: only as long as this page is open, the token in it is a secret. */
+    private var enrolled: Triple<String, String, com.gatecontrol.android.network.EnrollResponse>? = null
+
+    /** „Später“ after the code was used up: the person reads how long it still does. */
+    private fun codeKept() = _uiState.update { it.copy(isLoading = false, statusMessage = UiText.Res(R.string.setup_code_kept), statusType = StatusType.INFO) }
 
     /** Registers this device with a [token] that is not stored yet. */
     private suspend fun register(serverUrl: String, token: String): com.gatecontrol.android.network.RegisterResponse {
@@ -688,15 +710,12 @@ class SetupViewModel @Inject constructor(
         return registered
     }
 
-    /** Android does not give the stored sign-in away right now: nobody knows what would be lost, so the setup stops. */
-    private class SignInUnreadable : Exception("sign-in unreadable")
-
-    private var unsentAnswer: CompletableDeferred<Boolean>? = null
+    private var unsentAnswer: CompletableDeferred<UnsentAnswer>? = null
 
     /** Nothing waits to be sent, or the person switches all the same; otherwise the setup stops and everything stays. */
-    private suspend fun confirmed(unsent: Unsent): Boolean {
-        if (unsent.isEmpty) return true
-        val answer = CompletableDeferred<Boolean>()
+    private suspend fun confirmed(unsent: Unsent): UnsentAnswer {
+        if (unsent.isEmpty) return UnsentAnswer.SWITCH
+        val answer = CompletableDeferred<UnsentAnswer>()
         unsentAnswer = answer
         _uiState.update { it.copy(unsent = unsent) }
         val go = try {
@@ -704,12 +723,12 @@ class SetupViewModel @Inject constructor(
         } finally {
             _uiState.update { it.copy(unsent = null) }
         }
-        if (!go) _uiState.update { it.copy(isLoading = false, statusMessage = null, signin = it.signin.copy(busy = false)) }
+        if (go == UnsentAnswer.LATER) _uiState.update { it.copy(isLoading = false, statusMessage = null, signin = it.signin.copy(busy = false)) }
         return go
     }
 
-    fun answerUnsent(switch: Boolean) {
-        unsentAnswer?.complete(switch)
+    fun answerUnsent(answer: UnsentAnswer) {
+        unsentAnswer?.complete(answer)
     }
 
     private fun enrollErrorMessage(e: Exception): UiText {

@@ -220,10 +220,14 @@ class RemoteApi @Inject constructor(
         return now == a
     }
 
-    /** The server's base address and an OkHttp client with its DNS and headers (for the WebSocket of the relay). */
+    /**
+     * The server's base address and an OkHttp client with its DNS and headers (for the WebSocket of the relay). It follows
+     * no redirect: OkHttp leaves the network interceptors out of a WebSocket, so the one that takes the app's token off a
+     * request to another host does not run, and the relay's ticket would go along too.
+     */
     fun relayClient(): Pair<String, OkHttpClient>? {
         val url = setupRepository.getServerUrl()
         if (url.isBlank() || !setupRepository.isConfigured()) return null
-        return url to apiClientProvider.mediaStreamClient(url)
+        return url to apiClientProvider.mediaStreamClient(url).newBuilder().followRedirects(false).followSslRedirects(false).build()
     }
 }

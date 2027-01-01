@@ -8,7 +8,9 @@ import com.google.gson.annotations.SerializedName
 data class PingResponse(
     val ok: Boolean,
     val version: String,
-    val timestamp: String
+    val timestamp: String,
+    /** A random value of the server's installation (64 hex digits): another one after it was set up anew. Null on older servers. */
+    val installation: String? = null,
 )
 
 data class PermissionsResponse(

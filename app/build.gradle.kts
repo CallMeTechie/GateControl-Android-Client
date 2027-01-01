@@ -134,6 +134,8 @@ android {
         unitTests.isReturnDefaultValues = true
         // Robolectric (Compose UI tests) needs the merged resources and manifest
         unitTests.isIncludeAndroidResources = true
+        // over 3000 tests in one process (Robolectric keeps its resources between them): Gradle's 512 MB are no longer enough
+        unitTests.all { it.maxHeapSize = "1g" }
     }
 }
 

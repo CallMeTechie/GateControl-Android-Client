@@ -2,6 +2,7 @@ package com.gatecontrol.android.ui.chat
 
 import android.content.Context
 import com.gatecontrol.android.R
+import com.gatecontrol.android.account.BoundInput
 import com.gatecontrol.android.chat.ChatConversation
 import com.gatecontrol.android.chat.ChatMessage
 import com.gatecontrol.android.chat.ChatPerson
@@ -312,6 +313,7 @@ object ChatText {
     fun actionErrorRes(code: String?): Int? =
         when (code) {
             "offline" -> R.string.chat_err_offline
+            BoundInput.CHANGED -> R.string.account_input_former
             // Drive's ransomware protection stopped this device ("In Drive speichern").
             "device_locked" -> R.string.drive_code_device_locked
             // the virus scan blocked the file ("In Drive speichern", Messenger 1.11)

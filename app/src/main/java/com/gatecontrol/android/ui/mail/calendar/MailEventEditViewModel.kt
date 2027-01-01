@@ -1,5 +1,6 @@
 package com.gatecontrol.android.ui.mail.calendar
 
+import com.gatecontrol.android.account.BoundInput
 import com.gatecontrol.android.mail.createEvent
 import com.gatecontrol.android.mail.freeBusy
 import com.gatecontrol.android.mail.resources
@@ -31,6 +32,7 @@ import com.gatecontrol.android.mail.MailPlanLogic
 import com.gatecontrol.android.mail.MailRepository
 import com.gatecontrol.android.navigation.Screen
 import com.gatecontrol.android.ui.mail.MailHomeViewModel
+import com.gatecontrol.android.ui.mail.told
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -132,6 +134,11 @@ class MailEventEditViewModel @Inject constructor(
     private val _state = MutableStateFlow(EventEditState())
     val state: StateFlow<EventEditState> = _state.asStateFlow()
 
+    /** The form belongs to the sign-in it was opened under. */
+    private val input = BoundInput(repository.cache.setupRepository, viewModelScope) { _state.value.let { !it.done && !it.loading && filled != null && it.form != filled } }
+    /** The form as it was filled in, before the person changed it. */
+    @Volatile private var filled: EventForm? = null
+
     private var suggestJob: Job? = null
     /** The scope the person picked ("occurrence" | "series"), null until asked. */
     private var scope: String? = argScope?.takeIf { it == "occurrence" || it == "series" }
@@ -139,10 +146,10 @@ class MailEventEditViewModel @Inject constructor(
     val isNew: Boolean get() = id == null
 
     init {
-        if (pim.calendars.value == null) viewModelScope.launch { pim.refreshCalendars() }
+        if (pim.calendars.value == null) input.launch { pim.refreshCalendars() }
         if (id != null) load() else newForm(saved)
         if (repository.me.value?.has(MMe.FEATURE_RESOURCES) == true) {
-            viewModelScope.launch { api.resources().valueOrNull()?.let { r -> _state.update { it.copy(resources = r.items) } } }
+            input.launch { api.resources().valueOrNull()?.let { r -> _state.update { it.copy(resources = r.items) } } }
         }
         if (repository.me.value?.has(MMe.FEATURE_FREE_BUSY) == true) watchPlan()
     }
@@ -157,7 +164,7 @@ class MailEventEditViewModel @Inject constructor(
     /** Loads „Frei/Gebucht“ again (250 ms after the last change) while the form changes; never kept offline. */
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun watchPlan() {
-        viewModelScope.launch {
+        input.launch {
             _state.map { s -> if (s.loading) null else planKey(s.form) }
                 .distinctUntilChanged()
                 .debounce(250)
@@ -259,6 +266,7 @@ class MailEventEditViewModel @Inject constructor(
                 ),
             )
         }
+        filled = _state.value.form
     }
 
     private fun defaultCalendar(cals: MCalendars?): Long? {
@@ -269,9 +277,12 @@ class MailEventEditViewModel @Inject constructor(
     private fun load() {
         val eventId = id ?: return
         _state.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
+        input.launch {
             when (val r = pim.event(eventId, occurrence)) {
-                is MResult.Ok -> fill(r.value)
+                is MResult.Ok -> {
+                    fill(r.value)
+                    filled = _state.value.form
+                }
                 else -> _state.update { it.copy(loading = false, error = MailHomeViewModel.code(r)) }
             }
         }
@@ -361,7 +372,7 @@ class MailEventEditViewModel @Inject constructor(
             _state.update { it.copy(suggestions = emptyList()) }
             return
         }
-        suggestJob = viewModelScope.launch {
+        suggestJob = input.launch {
             delay(250)
             val found = api.contacts(q).valueOrNull().orEmpty()
             val taken = _state.value.form.attendees.map { it.email.lowercase() }.toSet()
@@ -521,15 +532,15 @@ class MailEventEditViewModel @Inject constructor(
     private fun send(etag: String?) {
         val s = _state.value
         _state.update { it.copy(saving = true) }
-        viewModelScope.launch {
+        input.launch {
             val ev = s.existing
-            val r = if (ev == null) {
+            val r = input.told { if (ev == null) {
                 api.createEvent(MailPimJson.eventBody(input(s, series = true)))
             } else {
                 val sc = scope ?: "series"
                 val occ = ev.occ.occurrence.takeIf { sc == "occurrence" }
                 api.updateEvent(ev.id, MailPimJson.eventBody(input(s, series = sc == "series"), scope = if (ev.occ.occurrence != null) sc else null, occurrence = occ, etag = etag))
-            }
+            } }
             when (r) {
                 is MResult.Ok -> _state.update { it.copy(saving = false, done = true, booked = r.value.bookings) }
                 is MResult.Failed -> {

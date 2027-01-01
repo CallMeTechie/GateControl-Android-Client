@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -113,6 +114,7 @@ fun StatusSheet(
     viewModel: StatusViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val openedFor = rememberSaveable { viewModel.openedFor() }
     val people by viewModel.people.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val res = androidx.compose.ui.platform.LocalResources.current
@@ -137,6 +139,12 @@ fun StatusSheet(
             }
             Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    val changed = text != (own?.ownText ?: own?.text?.takeIf { own.preset != ChatStatus.PRESET_AUTO_PLACE }.orEmpty())
+    DisposableEffect(changed) {
+        viewModel.writing(openedFor, changed)
+        onDispose { viewModel.writing(openedFor, false) }
     }
 
     val presets = listOf(
@@ -278,13 +286,13 @@ fun StatusSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GcSecondaryButton(
                     text = stringResource(R.string.chat_status_clear),
-                    onClick = { viewModel.clear(onDismiss) },
+                    onClick = { viewModel.clear(openedFor, onDismiss) },
                     enabled = own != null && !ui.busy,
                     modifier = Modifier.weight(1f),
                 )
                 GcPrimaryButton(
                     text = stringResource(R.string.chat_status_save),
-                    onClick = { viewModel.save(text, preset, until, visibility, chosen.toList(), eta, dest, onDismiss) },
+                    onClick = { viewModel.save(openedFor, text, preset, until, visibility, chosen.toList(), eta, dest, onDismiss) },
                     enabled = !ui.busy && (visibility != ChatStatus.VIS_CUSTOM || chosen.isNotEmpty()),
                     loading = ui.busy,
                     modifier = Modifier.weight(1f),

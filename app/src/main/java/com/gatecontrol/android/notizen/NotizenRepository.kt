@@ -94,7 +94,7 @@ class NotizenRepository @Inject constructor(
 
     /** The sign-in the outbox in memory belongs to; null: not loaded yet. */
     @Volatile private var loadedFor: String? = null
-    private val setup get() = cache.setupRepository
+    internal val setup get() = cache.setupRepository
     @Volatile private var sending: String? = null
 
     init {
@@ -827,8 +827,15 @@ class NotizenRepository @Inject constructor(
     }
 
     /** Work a closing screen hands over (the last autosave of a note), done on the repository's own scope. */
-    fun saveLater(block: suspend () -> Unit) {
-        scope.launchSignedIn(setup) { runCatching { block() } }
+    fun saveLater(signIn: SignIn, block: suspend () -> Unit) {
+        scope.launchSignedIn(setup, signIn) { runCatching { block() } }
+    }
+
+    /** A note closed after the app was signed in as somebody else: what was typed last is not kept, and the person hears of it. */
+    fun sayFormer() {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(context, context.getString(com.gatecontrol.android.R.string.account_input_former), android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     /** A screen changed something itself: the others load again. */

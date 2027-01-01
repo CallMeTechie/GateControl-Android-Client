@@ -3,6 +3,7 @@ package com.gatecontrol.android.ui.chat.status
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.gatecontrol.android.account.BoundInput
 import com.gatecontrol.android.chat.ChatExtrasRepository
 import com.gatecontrol.android.chat.ChatFeedItem
 import com.gatecontrol.android.chat.ChatPerson
@@ -17,6 +18,7 @@ import com.gatecontrol.android.chat.ChatStoryViewer
 import com.gatecontrol.android.chat.status
 import com.gatecontrol.android.chat.stories
 import com.gatecontrol.android.chat.storyDuration
+import com.gatecontrol.android.data.asContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -95,17 +97,37 @@ class StatusViewModel @Inject constructor(
         viewModelScope.launch { (repository.people() as? ChatResult.Ok)?.value?.let { list -> _people.value = list.filter { !it.gone } } }
     }
 
-    private fun run(done: Int? = null, onOk: () -> Unit = {}, block: suspend () -> ChatResult<*>) {
+    /**
+     * The key of the sign-in a page is opened under. The page keeps it with what is typed, also over an end of the app, and
+     * hands it back with it: this view model outlives a page (the chat list keeps it).
+     */
+    fun openedFor(): String = repository.signInNow().owner
+
+    private var page: BoundInput? = null
+    @Volatile private var written = false
+
+    /** Something is written on the page [openedFor] that was not sent: asked about before another sign-in. */
+    fun writing(openedFor: String, something: Boolean) {
+        written = something
+        if (something && page?.signIn?.owner != openedFor && openedFor() == openedFor) page = BoundInput(repository.setup, viewModelScope) { written }
+    }
+
+    private fun run(openedFor: String, done: Int? = null, onOk: () -> Unit = {}, block: suspend () -> ChatResult<*>) {
         if (busy.value) return
+        val signIn = repository.signInNow()
+        if (signIn.owner != openedFor) {
+            notices.trySend(StatusNotice.Error(BoundInput.CHANGED))
+            return
+        }
         busy.value = true
-        viewModelScope.launch {
+        viewModelScope.launch(signIn.asContext()) {
             try {
                 val r = block()
                 if (r is ChatResult.Ok) {
                     done?.let { notices.trySend(StatusNotice.Done(it)) }
                     onOk()
                 } else {
-                    notices.trySend(StatusNotice.Error((r as? ChatResult.Failed)?.code ?: "offline"))
+                    notices.trySend(StatusNotice.Error(if (repository.signInNow().owner != openedFor) BoundInput.CHANGED else (r as? ChatResult.Failed)?.code ?: "offline"))
                 }
             } finally {
                 busy.value = false
@@ -118,10 +140,10 @@ class StatusViewModel @Inject constructor(
      * empty text without a preset clears the status (the server takes no
      * empty status).
      */
-    fun save(text: String, preset: String, untilChoice: String?, visibility: String, userIds: List<Long>, etaMs: Long?, dest: String?, onDone: () -> Unit) {
+    fun save(openedFor: String, text: String, preset: String, untilChoice: String?, visibility: String, userIds: List<Long>, etaMs: Long?, dest: String?, onDone: () -> Unit) {
         val t = text.trim().take(ChatStatus.TEXT_MAX).takeIf { it.isNotEmpty() }
         if (t == null && preset == ChatStatus.PRESET_NONE) {
-            clear(onDone)
+            clear(openedFor, onDone)
             return
         }
         val now = System.currentTimeMillis()
@@ -140,39 +162,39 @@ class StatusViewModel @Inject constructor(
             eta = etaMs?.takeIf { preset == ChatStatus.PRESET_AWAY && it > now }?.let { Instant.ofEpochMilli(it).toString() },
             destLabel = dest?.trim()?.takeIf { preset == ChatStatus.PRESET_AWAY && it.isNotEmpty() },
         )
-        run(com.gatecontrol.android.R.string.chat_status_saved, onDone) { extras.setStatus(status) }
+        run(openedFor, com.gatecontrol.android.R.string.chat_status_saved, onDone) { extras.setStatus(status) }
     }
 
-    fun clear(onDone: () -> Unit) = run(onOk = onDone) { extras.clearStatus() }
+    fun clear(openedFor: String, onDone: () -> Unit) = run(openedFor, onOk = onDone) { extras.clearStatus() }
 
     /** [durationH] only when the server takes it (`story_duration`), else the server's 24 h. */
     private fun duration(hours: Int): Int? = hours.takeIf { ui.value.durationOn && it in ChatStory.DURATIONS_H }
 
-    fun postText(text: String, bg: String, font: String, visibility: String, userIds: List<Long>, durationH: Int, onDone: () -> Unit) =
-        run(com.gatecontrol.android.R.string.chat_story_sent, onDone) { extras.postTextStory(text, bg, font, visibility, userIds, null, duration(durationH)) }
+    fun postText(openedFor: String, text: String, bg: String, font: String, visibility: String, userIds: List<Long>, durationH: Int, onDone: () -> Unit) =
+        run(openedFor, com.gatecontrol.android.R.string.chat_story_sent, onDone) { extras.postTextStory(text, bg, font, visibility, userIds, null, duration(durationH)) }
 
-    fun postMedia(uri: Uri, video: Boolean, caption: String?, visibility: String, userIds: List<Long>, durationH: Int, onDone: () -> Unit) =
-        run(com.gatecontrol.android.R.string.chat_story_sent, onDone) {
+    fun postMedia(openedFor: String, uri: Uri, video: Boolean, caption: String?, visibility: String, userIds: List<Long>, durationH: Int, onDone: () -> Unit) =
+        run(openedFor, com.gatecontrol.android.R.string.chat_story_sent, onDone) {
             if (video) extras.postVideoStory(uri, caption, visibility, userIds, null, duration(durationH))
             else extras.postImageStory(uri, caption, visibility, userIds, null, duration(durationH))
         }
 
-    fun deleteStory(story: ChatStory, onDone: () -> Unit) = run(onOk = onDone) { extras.deleteStory(story.id) }
+    fun deleteStory(openedFor: String, story: ChatStory, onDone: () -> Unit) = run(openedFor, onOk = onDone) { extras.deleteStory(story.id) }
 
     fun markSeen(item: ChatFeedItem, story: ChatStory) = extras.markSeen(item.user.userId, story)
 
-    fun react(story: ChatStory, emoji: String) = run(com.gatecontrol.android.R.string.chat_story_reacted) { extras.react(story, emoji) }
+    fun react(openedFor: String, story: ChatStory, emoji: String) = run(openedFor, com.gatecontrol.android.R.string.chat_story_reacted) { extras.react(story, emoji) }
 
-    fun reply(owner: ChatPerson, story: ChatStory, text: String, onDone: () -> Unit) =
-        run(com.gatecontrol.android.R.string.chat_story_reply_sent, onDone) { extras.replyToStory(owner, story, text) }
+    fun reply(openedFor: String, owner: ChatPerson, story: ChatStory, text: String, onDone: () -> Unit) =
+        run(openedFor, com.gatecontrol.android.R.string.chat_story_reply_sent, onDone) { extras.replyToStory(owner, story, text) }
 
     /** Messenger 1.25: a reaction to a contact's WhatsApp status — sent as a message („❤️ auf deinen Status“). */
-    fun reactBridged(story: ChatStory, emoji: String) =
-        run(com.gatecontrol.android.R.string.chat_status_bridged_reacted) { extras.replyToBridged(story, null, emoji) }
+    fun reactBridged(openedFor: String, story: ChatStory, emoji: String) =
+        run(openedFor, com.gatecontrol.android.R.string.chat_status_bridged_reacted) { extras.replyToBridged(story, null, emoji) }
 
     /** Messenger 1.25: an answer to a contact's WhatsApp status — a message into the WhatsApp chat with the contact. */
-    fun replyBridged(story: ChatStory, text: String, onDone: () -> Unit) =
-        run(com.gatecontrol.android.R.string.chat_status_bridged_replied, onDone) { extras.replyToBridged(story, text, null) }
+    fun replyBridged(openedFor: String, story: ChatStory, text: String, onDone: () -> Unit) =
+        run(openedFor, com.gatecontrol.android.R.string.chat_status_bridged_replied, onDone) { extras.replyToBridged(story, text, null) }
 
     suspend fun viewers(story: ChatStory): List<ChatStoryViewer>? = (extras.viewers(story.id) as? ChatResult.Ok)?.value
 

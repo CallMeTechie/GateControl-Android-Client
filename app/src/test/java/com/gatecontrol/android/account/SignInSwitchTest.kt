@@ -99,6 +99,8 @@ class SignInSwitchTest {
         every { commitBatch(*anyVararg()) } answers { firstArg<Array<Pair<String, Any>>>().forEach { stored[it.first] = it.second } }
     }
     private var setup = SetupRepository(secure)
+    private var downloads = 0
+    private val letGo = mutableListOf<String>()
     private val client = mockk<ApiClient>()
     private val provider = mockk<ApiClientProvider> {
         every { getClient(any()) } returns client
@@ -146,7 +148,8 @@ class SignInSwitchTest {
         val cleanup = FormerSignInCleanup(context, setup, listOf(shopping, drops, chats, notizen, profiles))
         val switch = SignInSwitcher(
             setup, provider, settings,
-            listOf(UnsentKind.MESSAGES to chats, UnsentKind.SHOPPING to shopping, UnsentKind.NOTES to notizen, UnsentKind.TRANSFERS to drops),
+            listOf(UnsentKind.MESSAGES to chats, UnsentKind.SHOPPING to shopping, UnsentKind.NOTES to notizen, UnsentKind.TRANSFERS to drops, UnsentKind.DOWNLOADS to object : com.gatecontrol.android.data.HoldsUnsent { override suspend fun unsent() = downloads }),
+            { letGo += it },
         )
 
         fun setupScreen() = SetupViewModel(
@@ -178,7 +181,7 @@ class SignInSwitchTest {
     }
 
     private fun json(s: String): JsonObject = JsonParser.parseString(s).asJsonObject
-    private fun person(id: Int) = Response.success(json("""{"ok":true,"user":{"id":$id,"name":"Anna Probe","initials":"AP","color":"green","colorHex":"#22C55E","avatarUrl":null},"palette":[]}"""))
+    private fun person(id: Int, name: String = "Anna Probe") = Response.success(json("""{"ok":true,"user":{"id":$id,"name":"$name","initials":"AP","color":"green","colorHex":"#22C55E","avatarUrl":null},"palette":[]}"""))
     private fun keepProfile(id: Int) {
         profile.value = ProfileJson.encode(ProfileJson.parse(person(id).body()!!)!!, setup.signIn().owner)
     }
@@ -210,7 +213,7 @@ class SignInSwitchTest {
         val revision = setup.revision.value
         vm.saveAndRegister()
         withTimeout(5_000) { while (vm.uiState.value.unsent == null) delay(20) }
-        vm.answerUnsent(true)
+        vm.answerUnsent(UnsentAnswer.SWITCH)
         withTimeout(5_000) { while (vm.uiState.value.isLoading) delay(20) }
         assertEquals("$one gc_one", during)
         assertEquals(revision, setup.revision.value)
@@ -226,7 +229,7 @@ class SignInSwitchTest {
         vm.onApiTokenChanged("gc_two")
         vm.saveAndRegister()
         withTimeout(5_000) { while (vm.uiState.value.unsent == null) delay(20) }
-        vm.answerUnsent(true)
+        vm.answerUnsent(UnsentAnswer.SWITCH)
         delay(200)
         setup = SetupRepository(secure)
         assertEquals(one, setup.getServerUrl())
@@ -248,14 +251,14 @@ class SignInSwitchTest {
             listOf(UnsentKind.MESSAGES to 2, UnsentKind.SHOPPING to 1, UnsentKind.NOTES to 1, UnsentKind.TRANSFERS to 1),
             vm.uiState.value.unsent!!.waiting,
         )
-        vm.answerUnsent(false)
+        vm.answerUnsent(UnsentAnswer.LATER)
         withTimeout(5_000) { while (vm.uiState.value.isLoading) delay(20) }
         coVerify(exactly = 0) { client.registerWithToken(any(), any()) }
         app.assertAllThere()
 
         vm.saveAndRegister()
         withTimeout(5_000) { while (vm.uiState.value.unsent == null) delay(20) }
-        vm.answerUnsent(true)
+        vm.answerUnsent(UnsentAnswer.SWITCH)
         withTimeout(5_000) { while (setup.getApiToken() != "gc_two") delay(20) }
         app.cleanup.clean()
         assertEquals(0, app.shopping.unsent())
@@ -573,5 +576,270 @@ class SignInSwitchTest {
         setup.save(two, "gc_two", 1)
         app.cleanup.clean()
         assertEquals(listOf(2), nm.activeNotifications.map { it.id })
+    }
+
+    @Test
+    fun `a server set up anew at the same address gave the number to somebody else - asked first, nothing goes out`() = runBlocking {
+        val app = App().apply { fill() }
+        keepProfile(7)
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7, "Ben Muster")
+        val known = app.switch.check(one, "gc_new")!!
+        assertFalse(known.samePerson)
+        assertFalse(known.unsent.isEmpty)
+        // also after that server refused the old token, and the app was started again
+        setup.expire()
+        app.cleanup.clean()
+        setup = SetupRepository(secure)
+        val again = App()
+        val check = again.switch.check(one, "gc_new")!!
+        assertFalse(check.samePerson)
+        assertFalse(check.unsent.isEmpty)
+        assertEquals("the person reads why", Unclear("Ben Muster"), check.unsent.unclear)
+        // the same one under their new token is still recognised
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
+        assertTrue(again.switch.check(one, "gc_new")!!.samePerson)
+    }
+
+    private fun installed(value: String?) = coEvery { client.pingWithToken(any()) } returns PingResponse(ok = true, version = "1", timestamp = "t", installation = value)
+
+    @Test
+    fun `the server names its installation - renamed is still the same person, a new one with the same name is not`() = runBlocking {
+        val app = App().apply { fill() }
+        profile.value = ProfileJson.encode(ProfileJson.parse(person(7).body()!!)!!.copy(installation = "a".repeat(64)), setup.signIn().owner)
+        installed("a".repeat(64))
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7, "Anna Muster")
+        assertTrue(app.switch.check(one, "gc_new")!!.samePerson)
+        installed("b".repeat(64))
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
+        val other = app.switch.check(one, "gc_new")!!
+        assertFalse(other.samePerson)
+        assertEquals("perhaps only an older backup on a fresh server", Unclear(null), other.unsent.unclear)
+        assertFalse(other.unsent.isEmpty)
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(8, "Ben Muster")
+        assertNull("another number and name is somebody else", app.switch.check(one, "gc_new")!!.unsent.unclear)
+        // the same name may have got another number when a backup was put back
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(8)
+        installed("a".repeat(64))
+        assertEquals(Unclear(null, newNumber = true), app.switch.check(one, "gc_new")!!.unsent.unclear)
+        installed("b".repeat(64))
+        // the profile may name it itself: no second question
+        coEvery { client.getMyProfileWithToken("gc_new") } returns Response.success(person(7, "Anna Muster").body()!!.apply { addProperty("installation", "a".repeat(64)) })
+        assertTrue(app.switch.check(one, "gc_new")!!.samePerson)
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
+        // without an answer to that nobody knows
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
+        coEvery { client.pingWithToken(any()) } throws java.io.IOException("offline")
+        val silent = app.switch.check(one, "gc_new")!!
+        assertFalse(silent.samePerson)
+        assertEquals(Unclear(null, unnamed = true), silent.unsent.unclear)
+    }
+
+    @Test
+    fun `the installation is kept with the profile, never the one of the sign-in before`() = runBlocking {
+        val profiles = App().profiles
+        coEvery { client.getMyProfile() } returns person(7)
+        coEvery { client.ping() } returns PingResponse(ok = true, version = "1", timestamp = "t", installation = "a".repeat(64))
+        profiles.refresh()
+        assertEquals("a".repeat(64), ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
+        setup.save(one, "gc_two", 4)
+        coEvery { client.ping() } returns PingResponse(ok = true, version = "1", timestamp = "t", installation = "b".repeat(64))
+        profiles.refresh()
+        assertEquals("b".repeat(64), ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
+        // a copy of this sign-in that got lost is not filled from what is still shown
+        profile.value = null
+        coEvery { client.ping() } returns PingResponse(ok = true, version = "1", timestamp = "t")
+        profiles.refresh()
+        assertNull(ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
+        coEvery { client.ping() } returns PingResponse(ok = true, version = "1", timestamp = "t", installation = "b".repeat(64))
+        profiles.refresh()
+        // the same person's new token at a server with another installation: the new one counts
+        setup.save(one, "gc_three", 4, samePerson = true)
+        coEvery { client.ping() } returns PingResponse(ok = true, version = "1", timestamp = "t", installation = "c".repeat(64))
+        profiles.refresh()
+        assertEquals("c".repeat(64), ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
+        // kept when it cannot be asked
+        coEvery { client.ping() } throws java.io.IOException("offline")
+        profiles.refresh()
+        assertEquals("c".repeat(64), ProfileJson.decode(profile.value, setup.signIn().owner)?.installation)
+    }
+
+    private suspend fun unclear(answer: UnsentAnswer): App {
+        val app = App().apply { fill() }
+        profile.value = ProfileJson.encode(ProfileJson.parse(person(7).body()!!)!!.copy(installation = "a".repeat(64)), setup.signIn().owner)
+        installed("b".repeat(64))
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
+        coEvery { client.registerWithToken(any(), any()) } returns com.gatecontrol.android.network.RegisterResponse(ok = true, peerId = 4, peerName = "p", config = null, hash = null)
+        val vm = app.setupScreen()
+        vm.onServerUrlChanged(one)
+        vm.onApiTokenChanged("gc_new")
+        vm.saveAndRegister()
+        withTimeout(5_000) { while (vm.uiState.value.unsent == null) delay(20) }
+        assertEquals("nothing is stored before the answer", "gc_one", setup.getApiToken())
+        vm.answerUnsent(answer)
+        withTimeout(5_000) { while (vm.uiState.value.isLoading) delay(20) }
+        return app
+    }
+
+    @Test
+    fun `an older backup on a fresh server - going on sending keeps everything`() = runBlocking {
+        val app = unclear(UnsentAnswer.KEEP)
+        assertEquals("gc_new", setup.getApiToken())
+        app.assertAllThere()
+    }
+
+    @Test
+    fun `an older backup on a fresh server - not sending clears it, later leaves all as it is`() = runBlocking {
+        unclear(UnsentAnswer.LATER).assertAllThere()
+        assertEquals("gc_one", setup.getApiToken())
+        val app = unclear(UnsentAnswer.SWITCH)
+        app.cleanup.clean()
+        assertEquals("gc_new", setup.getApiToken())
+        assertEquals(0, app.shopping.unsent() + app.notizen.unsent() + app.drops.unsent())
+    }
+
+    @Test
+    fun `downloads named in the question go with the answer, not with the others`() = runBlocking {
+        val former = setup.signIn().owner
+        downloads = 2
+        unclear(UnsentAnswer.LATER)
+        unclear(UnsentAnswer.KEEP)
+        assertEquals(emptyList<String>(), letGo)
+        setup.save(one, "gc_one", 3, samePerson = true)
+        unclear(UnsentAnswer.SWITCH)
+        assertEquals(listOf(former), letGo)
+    }
+
+    /** The question for gc_new is open. */
+    private suspend fun App.asked(): SetupViewModel {
+        fill()
+        profile.value = ProfileJson.encode(ProfileJson.parse(person(7).body()!!)!!.copy(installation = "a".repeat(64)), setup.signIn().owner)
+        installed("b".repeat(64))
+        coEvery { client.getMyProfileWithToken(any()) } returns person(7)
+        coEvery { client.registerWithToken(any(), any()) } returns RegisterResponse(ok = true, peerId = 4, peerName = "p", config = null, hash = null)
+        return setupScreen().apply {
+            onServerUrlChanged(one)
+            onApiTokenChanged("gc_new")
+            saveAndRegister()
+            question()
+        }
+    }
+
+    /** The open question; after an answer the next one, not [before]. */
+    private suspend fun SetupViewModel.question(before: Unsent? = null): Unsent {
+        withTimeout(5_000) { while (uiState.value.unsent.let { it == null || it === before }) delay(20) }
+        return uiState.value.unsent!!
+    }
+
+    @Test
+    fun `somebody else signed in on the other page while the question was open - the answer does not count for theirs`() = runBlocking {
+        val app = App()
+        val vm = app.asked()
+        // whom the server names for that token
+        coEvery { client.getMyProfileWithToken("gc_third") } returns person(9, "Carla Muster")
+        setup.save(one, "gc_third", 5)
+        app.cleanup.clean()
+        app.shopping.addList("Liste von C")
+        val first = vm.question()
+        vm.answerUnsent(UnsentAnswer.KEEP)
+        val anew = vm.question(before = first)
+        assertEquals("nothing is stored for them unasked", "gc_third", setup.getApiToken())
+        assertEquals(listOf(UnsentKind.SHOPPING to 1), anew.waiting)
+        vm.answerUnsent(UnsentAnswer.LATER)
+        withTimeout(5_000) { while (vm.uiState.value.isLoading) delay(20) }
+        assertEquals("gc_third", setup.getApiToken())
+        assertEquals(1, app.shopping.unsent())
+    }
+
+    @Test
+    fun `more came while the question was open - not sending asks again, going on sending does not`() = runBlocking {
+        val app = App()
+        downloads = 1
+        val vm = app.asked()
+        downloads = 2
+        val first = vm.question()
+        vm.answerUnsent(UnsentAnswer.SWITCH)
+        assertEquals(2, vm.question(before = first).counts[UnsentKind.DOWNLOADS])
+        assertEquals("gc_one", setup.getApiToken())
+        assertEquals(emptyList<String>(), letGo)
+        downloads = 3
+        vm.answerUnsent(UnsentAnswer.KEEP)
+        withTimeout(5_000) { while (setup.getApiToken() != "gc_new") delay(20) }
+        assertEquals(emptyList<String>(), letGo)
+    }
+
+    private val link = com.gatecontrol.android.common.EnrollmentLink("https://one.example", "AB12-CD34-EF56-7890")
+    private val enrollConfig = "[Interface]\nPrivateKey = YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY=\nAddress = 10.8.0.5/32\n\n[Peer]\nPublicKey = c2VydmVycHVibGlja2V5YmFzZTY0ZW5jb2RlZHh5eiE=\nEndpoint = vpn.example.com:51820\nAllowedIPs = 0.0.0.0/0"
+
+    @Test
+    fun `later after the one-time code was used up - the same code goes on`() = runBlocking {
+        val app = App().apply { fill() }
+        profile.value = ProfileJson.encode(ProfileJson.parse(person(7).body()!!)!!.copy(installation = "a".repeat(64)), setup.signIn().owner)
+        installed("b".repeat(64))
+        coEvery { client.getMyProfileWithToken(any()) } returns person(7)
+        coEvery { client.enroll(any()) } returns com.gatecontrol.android.network.EnrollResponse(ok = true, token = "gc_code", peerId = 6, peerName = "p", config = enrollConfig, hash = "h")
+        val vm = app.setupScreen()
+        vm.onEnrollmentLink(link)
+        vm.confirmEnrollment()
+        vm.question()
+        vm.answerUnsent(UnsentAnswer.LATER)
+        withTimeout(5_000) { while (vm.uiState.value.isLoading) delay(20) }
+        assertEquals(com.gatecontrol.android.ui.UiText.Res(com.gatecontrol.android.R.string.setup_code_kept), vm.uiState.value.statusMessage)
+        assertEquals("gc_one", setup.getApiToken())
+        vm.onEnrollmentLink(link)
+        vm.confirmEnrollment()
+        vm.question()
+        vm.answerUnsent(UnsentAnswer.KEEP)
+        withTimeout(5_000) { while (setup.getApiToken() != "gc_code") delay(20) }
+        coVerify(exactly = 1) { client.enroll(any()) }
+        app.assertAllThere()
+    }
+
+    @Test
+    fun `nobody is signed in, but something without an owner lies here - the setup goes through without a question`() = runBlocking {
+        setup.clear()
+        downloads = 1
+        coEvery { client.registerWithToken(any(), any()) } returns RegisterResponse(ok = true, peerId = 4, peerName = "p", config = null, hash = null)
+        val vm = App().setupScreen()
+        vm.onServerUrlChanged(one)
+        vm.onApiTokenChanged("gc_new")
+        vm.saveAndRegister()
+        withTimeout(5_000) { while (setup.getApiToken() != "gc_new") delay(20) }
+        assertNull(vm.uiState.value.unsent)
+        assertEquals("not theirs to give away", emptyList<String>(), letGo)
+    }
+
+    @Test
+    fun `signed out while the question was open - it does not turn in circles, and nothing goes out`() = runBlocking {
+        val app = App()
+        val vm = app.asked()
+        setup.clear()
+        // what it tried before belongs to the former sign-in
+        delay(300)
+        io.mockk.clearMocks(notizenApi, familieApi, chatApi, answers = false)
+        vm.answerUnsent(UnsentAnswer.KEEP)
+        withTimeout(5_000) { while (setup.getApiToken() != "gc_new") delay(20) }
+        app.cleanup.clean()
+        delay(300)
+        assertEquals(
+            "the answer was about somebody who is gone", listOf(0, 0, 0, 0),
+            listOf(app.shopping.unsent(), app.notizen.unsent(), app.drops.unsent(), app.chats.unsent()),
+        )
+        coVerify(exactly = 0) { notizenApi.completeTask(any(), any()) }
+        coVerify(exactly = 0) { chatApi.send(any(), any()) }
+        coVerify(exactly = 0) { familieApi.shoppingOps(any()) }
+    }
+
+    @Test
+    fun `it keeps changing - after a few rounds it gives up with an error, nothing is stored`() = runBlocking {
+        var asked = 0
+        val always = object : SignInSwitch {
+            override suspend fun check(serverUrl: String, token: String?) = SignInSwitch.Check(false, Unsent(mapOf(UnsentKind.NOTES to 1)), setup.signIn())
+            override suspend fun grown(check: SignInSwitch.Check) = true
+        }
+        val first = always.check(one, "gc_new").decide { UnsentAnswer.SWITCH }!!
+        val r = runCatching { always.store(setup, first, { always.check(one, "gc_new") }, { asked++; UnsentAnswer.SWITCH }) { error("stored") } }
+        assertEquals(com.gatecontrol.android.R.string.account_keeps_changing, (r.exceptionOrNull() as? SignInStopped)?.text)
+        assertEquals(10, asked)
+        assertEquals("gc_one", setup.getApiToken())
     }
 }

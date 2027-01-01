@@ -1,6 +1,7 @@
 package com.gatecontrol.android.notify
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -88,6 +89,7 @@ class PushPrefsStore @Inject constructor(private val dataStore: DataStore<Prefer
         val SYNCED_PREFS = stringPreferencesKey("push_synced_prefs")
         val TOPICS = stringPreferencesKey("push_topics")
         val SERVER = stringPreferencesKey("push_server")
+        val OWNER = stringPreferencesKey("push_owner")
         val QUIET = stringPreferencesKey("push_quiet")
         val START_HINT_DISMISSED = booleanPreferencesKey("push_start_hint_dismissed")
         val ALARM_BYPASS = booleanPreferencesKey("push_alarm_bypass")
@@ -217,23 +219,41 @@ class PushPrefsStore @Inject constructor(private val dataStore: DataStore<Prefer
     /**
      * Ties the stream state to [serverUrl]. Sequence numbers, pending acks
      * and topics belong to one server: when the setup points to another
-     * one, they are dropped. Returns true when the server changed.
+     * one, they are dropped. So they are when somebody else is signed in at
+     * the same server ([owner]: the key of the sign-in, null while nobody
+     * can say — then nothing is dropped). Returns true when one changed.
      */
-    suspend fun bindServer(serverUrl: String): Boolean {
+    suspend fun bindServer(serverUrl: String, owner: String? = null): Boolean {
         var changed = false
         dataStore.edit {
             val prev = it[SERVER]
-            if (prev != serverUrl) {
+            val before = it[OWNER]
+            val other = owner != null && before != null && before != owner
+            if (prev != serverUrl || other) {
                 changed = prev != null
                 it[SERVER] = serverUrl
-                it.remove(LAST_SEQ)
-                it.remove(PENDING_ACKS)
-                it.remove(SYNCED_PREFS)
-                it.remove(TOPICS)
-                it.remove(QUIET)
+                it.remove(OWNER)
+                it.dropStream()
             }
+            if (owner != null) it[OWNER] = owner
         }
         return changed
+    }
+
+    /** Messages were kept for [boundServer] by a version that did not note whose they are. */
+    suspend fun ownerUnknown(): Boolean = dataStore.data.first().let { it[SERVER] != null && it[OWNER] == null }
+
+    /** The state of the stream goes; the server and whose it is stay. */
+    suspend fun dropStreamState() {
+        dataStore.edit { it.dropStream() }
+    }
+
+    private fun MutablePreferences.dropStream() {
+        remove(LAST_SEQ)
+        remove(PENDING_ACKS)
+        remove(SYNCED_PREFS)
+        remove(TOPICS)
+        remove(QUIET)
     }
 
     private fun parseMutes(raw: String?): Map<String, Long> = try {

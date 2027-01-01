@@ -49,9 +49,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gatecontrol.android.R
+import com.gatecontrol.android.account.BoundInput
 import com.gatecontrol.android.notizen.NArea
 import com.gatecontrol.android.notizen.NEntry
 import com.gatecontrol.android.notizen.NItem
+import com.gatecontrol.android.notizen.NResult
 import com.gatecontrol.android.notizen.NotizenFormat
 import com.gatecontrol.android.notizen.NDue
 import com.gatecontrol.android.notizen.NMe
@@ -512,10 +514,18 @@ internal fun NOfflineHint(offline: Boolean, pending: Int, canEdit: Boolean = fal
     }
 }
 
+/** The answer of [ask], or why it is not asked (any more): the app is signed in as somebody else by now. */
+internal inline fun <T> BoundInput.told(ask: () -> NResult<T>): NResult<T> {
+    if (changed) return NResult.Failed(BoundInput.CHANGED, 0)
+    val r = ask()
+    return if (r !is NResult.Ok && changed) NResult.Failed(BoundInput.CHANGED, 0) else r
+}
+
 /** A short text for a result code of the view models. */
 @Composable
 internal fun messageText(code: String): String = when (code) {
     "offline" -> stringResource(R.string.notizen_msg_offline)
+    BoundInput.CHANGED -> stringResource(R.string.account_input_former)
     "offline_read", "offline_write" -> stringResource(R.string.notizen_msg_offline_write)
     "queued" -> stringResource(R.string.notizen_msg_queued)
     "gone" -> stringResource(R.string.notizen_msg_gone)

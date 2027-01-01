@@ -1,5 +1,6 @@
 package com.gatecontrol.android.notify
 
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.network.PushAckRequest
 import com.gatecontrol.android.network.PushEmailPrefsRequest
 import com.gatecontrol.android.network.PushEmailTopicDto
@@ -38,7 +39,7 @@ class PushRepository @Inject constructor(
     val inbox: InboxCache,
     private val presenter: PushPresenter,
     private val platform: PushPlatform,
-) {
+) : KeepsSignInData {
     companion object {
         const val MUTE_MS = 60 * 60_000L
         private const val MAX_ACK_BATCH = 200
@@ -63,6 +64,40 @@ class PushRepository @Inject constructor(
      */
     val email: StateFlow<EmailChannel> = _email.asStateFlow()
 
+    // ─── The sign-in ────────────────────────────────────────────────────
+
+    private val bindMutex = Mutex()
+
+    /** What is kept came from a version that did not note whose it is, and was given to the present sign-in. */
+    private var adopted = false
+
+    /** The messages kept here are those of [url] and of who is signed in; another's are gone before the first new one. */
+    suspend fun bind(url: String, owner: String? = endpoint.owner()) = bindMutex.withLock {
+        val unknown = owner != null && store.ownerUnknown()
+        if (store.bindServer(url, owner)) clear() else if (unknown) adopted = true
+    }
+
+    private suspend fun clear() {
+        inbox.clear()
+        _email.value = EmailChannel.UNKNOWN
+        adopted = false
+    }
+
+    override suspend fun dropFormer(owner: String) {
+        val url = endpoint.serverUrl()
+        if (url.isNotEmpty() && owner.isNotEmpty()) bind(url, owner)
+    }
+
+    override suspend fun changed() = bindMutex.withLock {
+        if (adopted) {
+            store.dropStreamState()
+            clear()
+        }
+    }
+
+    /** The server refused the token: the texts go, what was read but not reported waits for the same person. */
+    override suspend fun signedOut() = bindMutex.withLock { inbox.clear() }
+
     // ─── Stream events ──────────────────────────────────────────────────
 
     suspend fun onHello(hello: PushEvent.Hello) {
@@ -77,24 +112,23 @@ class PushRepository @Inject constructor(
      * topic is switched off on this device), then remembered as processed
      * and acknowledged as delivered right away.
      */
-    suspend fun onNotification(message: PushMessage) {
+    suspend fun onNotification(message: PushMessage, from: String? = endpoint.owner()) {
+        if (former(from)) return
         // A data push (`kind: "data"`) or one an app feature handles by itself:
         // dispatched to the app, never in the inbox or the shade, just the ack.
         val consumed = runCatching { presenter.consume(message) }.getOrDefault(false)
         if (consumed || message.isData) {
-            store.addPendingAcks(listOf(PendingAck(message.seq, PushState.DELIVERED)))
-            store.saveLastSeq(message.seq)
-            flushAcks()
+            delivered(message.seq, from)
             return
         }
         if (message.isChat) {
-            onChat(message)
+            onChat(message, from)
             return
         }
         inbox.load()
         val settings = store.current()
         val seenBefore = inbox.get(message.id)?.seq == message.seq
-        inbox.upsert(message)
+        bindMutex.withLock { if (former(from)) null else inbox.upsert(message).let { } } ?: return
         val topicOff = message.topic in settings.mutedTopics &&
             message.priorityLevel != PushPriority.CRITICAL && message.topic != PushTopic.ADMIN_NOTICE
         // A replay of a message already read here (ack still pending) stays out of the shade.
@@ -111,8 +145,18 @@ class PushRepository @Inject constructor(
             runCatching { presenter.onNew(message) }
                 .onFailure { Timber.w("Push: message hook failed (%s)", it.javaClass.simpleName) }
         }
-        store.addPendingAcks(listOf(PendingAck(message.seq, PushState.DELIVERED)))
-        store.saveLastSeq(message.seq)
+        delivered(message.seq, from)
+    }
+
+    /** A connection belongs to the sign-in it was opened under ([from]); its last message may come after somebody else signed in. */
+    private fun former(from: String?): Boolean = from != null && endpoint.owner().let { it != null && it != from }
+
+    private suspend fun delivered(seq: Long, from: String?) {
+        bindMutex.withLock {
+            if (former(from)) return
+            store.addPendingAcks(listOf(PendingAck(seq, PushState.DELIVERED)))
+            store.saveLastSeq(seq)
+        }
         flushAcks()
     }
 
@@ -121,16 +165,14 @@ class PushRepository @Inject constructor(
      * it out of its inbox too), shown by the chat feature unless its topic
      * is switched off here, acknowledged as delivered like any other.
      */
-    private suspend fun onChat(message: PushMessage) {
+    private suspend fun onChat(message: PushMessage, from: String?) {
         val settings = store.current()
         val topicOff = message.topic in settings.mutedTopics
         if (settings.enabled && !topicOff && message.isUnread) {
             runCatching { presenter.showChat(message, settings.isLocallyMuted(message.topic, clock())) }
                 .onFailure { Timber.w("Push: chat notification not shown (%s)", it.javaClass.simpleName) }
         }
-        store.addPendingAcks(listOf(PendingAck(message.seq, PushState.DELIVERED)))
-        store.saveLastSeq(message.seq)
-        flushAcks()
+        delivered(message.seq, from)
     }
 
     /**
@@ -266,10 +308,12 @@ class PushRepository @Inject constructor(
     suspend fun refreshInbox(): Boolean {
         val url = endpoint.serverUrl()
         if (url.isEmpty()) return false
+        val owner = endpoint.owner()
         return try {
             val response = endpoint.api(url).pushInbox(limit = InboxCache.MAX_ITEMS)
             val items = response.items.orEmpty().mapNotNull { PushEventParser.toMessage(it) }
-            val before = inbox.replaceAll(items)
+            // somebody else signed in while the answer came
+            val before = bindMutex.withLock { if (endpoint.owner() == owner) inbox.replaceAll(items) else null } ?: return false
             val stillUnread = items.filter { it.isUnread }.map { it.id }.toSet()
             val gone = before.filter { it.isUnread && it.id !in stillUnread }.map { it.id }
             if (gone.isNotEmpty()) cancelShown(gone, before)

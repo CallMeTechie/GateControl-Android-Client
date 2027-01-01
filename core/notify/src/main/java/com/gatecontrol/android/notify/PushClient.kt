@@ -144,10 +144,11 @@ class PushClient @Inject constructor(
                 kicks.receive()
                 continue
             }
-            if (store.bindServer(url)) repository.inbox.clear()
+            val owner = endpoint.owner()
+            repository.bind(url, owner)
 
             setStatus(PushStatus.Connecting)
-            val outcome = connectOnce(url, base, runScope)
+            val outcome = connectOnce(url, base, owner, runScope)
             if (outcome is StreamOutcome.Kicked ||
                 (outcome is StreamOutcome.Ended && outcome.openForMs >= PushRetryPolicy.STABLE_MS)
             ) {
@@ -185,7 +186,7 @@ class PushClient @Inject constructor(
         }
     }
 
-    private suspend fun connectOnce(url: String, base: okhttp3.HttpUrl, runScope: CoroutineScope): StreamOutcome = coroutineScope {
+    private suspend fun connectOnce(url: String, base: okhttp3.HttpUrl, owner: String?, runScope: CoroutineScope): StreamOutcome = coroutineScope {
         var via = "direct"
         val since = store.lastSeq()
         val conn = async {
@@ -209,7 +210,7 @@ class PushClient @Inject constructor(
                                 .onFailure { Timber.w("Push: plugin catch-up failed (%s)", it.javaClass.simpleName) }
                         }
                         is PushEvent.Notification ->
-                            repository.onNotification(event.message.copy(receivedAt = clock(), via = via))
+                            repository.onNotification(event.message.copy(receivedAt = clock(), via = via), owner)
                         is PushEvent.Read -> repository.onRead(event.ids)
                         is PushEvent.Revoke -> repository.onRevoke(event.ids)
                         is PushEvent.Control -> {

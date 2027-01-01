@@ -1,5 +1,6 @@
 package com.gatecontrol.android.ui.mail.contacts
 
+import com.gatecontrol.android.account.BoundInput
 import com.gatecontrol.android.mail.cardDraft
 import com.gatecontrol.android.mail.createCard
 import com.gatecontrol.android.mail.deleteCard
@@ -25,6 +26,7 @@ import com.gatecontrol.android.mail.MailPimLogic
 import com.gatecontrol.android.mail.MailRepository
 import com.gatecontrol.android.navigation.Screen
 import com.gatecontrol.android.ui.mail.MailHomeViewModel
+import com.gatecontrol.android.ui.mail.told
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -83,10 +85,15 @@ class MailContactEditViewModel @Inject constructor(
     private val _state = MutableStateFlow(ContactEditState())
     val state: StateFlow<ContactEditState> = _state.asStateFlow()
 
+    /** The form belongs to the sign-in it was opened under. */
+    private val input = BoundInput(repository.cache.setupRepository, viewModelScope) { _state.value.let { it.done == null && !it.loading && filled != null && (it.card != filled || it.photo != null) } }
+    /** The card as it was filled in, before the person changed it. */
+    @Volatile private var filled: MCard? = null
+
     val isNew: Boolean get() = id == null
 
     init {
-        if (pim.books.value == null) viewModelScope.launch { pim.refreshBooks() }
+        if (pim.books.value == null) input.launch { pim.refreshBooks() }
         when {
             id != null -> load(id!!)
             email != null -> draft(email)
@@ -114,6 +121,7 @@ class MailContactEditViewModel @Inject constructor(
                 loading = false,
             )
         }
+        filled = _state.value.card
     }
 
     private fun defaultBook(): Long? {
@@ -124,7 +132,7 @@ class MailContactEditViewModel @Inject constructor(
 
     private fun load(cardId: Long) {
         _state.update { it.copy(loading = true) }
-        viewModelScope.launch {
+        input.launch {
             when (val r = pim.card(cardId)) {
                 is MResult.Ok -> start(r.value)
                 else -> _state.update { it.copy(loading = false, message = MailHomeViewModel.code(r)) }
@@ -135,7 +143,7 @@ class MailContactEditViewModel @Inject constructor(
     /** "Als Kontakt speichern": name and address from the mail, phone, company and position from the signature. */
     private fun draft(address: String) {
         _state.update { it.copy(loading = true) }
-        viewModelScope.launch {
+        input.launch {
             when (val r = api.cardDraft(message, address)) {
                 is MResult.Ok -> {
                     val d = r.value.draft
@@ -198,11 +206,11 @@ class MailContactEditViewModel @Inject constructor(
         val s = _state.value
         if (!canSave(s)) return
         _state.update { it.copy(saving = true) }
-        viewModelScope.launch {
+        input.launch {
             val cardId = id
             // the whole form: what was removed stays removed (Mail 1.3.6); a value taken over from a linked card goes
             // back to it (Mail 1.4.0, `writeBack`)
-            val r: MResult<MCardSaved> = if (cardId == null) {
+            val r: MResult<MCardSaved> = input.told { if (cardId == null) {
                 when (val c = api.createCard(MailPimJson.cardBody(form(s), addressbookId = s.addressbookId))) {
                     is MResult.Ok -> MResult.Ok(MCardSaved(c.value, emptyList()))
                     is MResult.Failed -> c
@@ -210,7 +218,7 @@ class MailContactEditViewModel @Inject constructor(
                 }
             } else {
                 api.patchCard(cardId, MailPimJson.cardBody(form(s), etag = etag))
-            }
+            } }
             when (r) {
                 is MResult.Ok -> {
                     val card = r.value.card
@@ -249,8 +257,8 @@ class MailContactEditViewModel @Inject constructor(
     /** Deletes the contact; [linkedToo] (a GC contact with links, Mail 1.4.0): its linked cards at their provider too. */
     fun delete(linkedToo: Boolean = false) {
         val cardId = id ?: return
-        viewModelScope.launch {
-            when (val r = api.deleteCard(cardId, linkedToo)) {
+        input.launch {
+            when (val r = input.told { api.deleteCard(cardId, linkedToo) }) {
                 is MResult.Ok -> {
                     pim.forgetCard(cardId)
                     _state.update { it.copy(done = 0L) }

@@ -113,6 +113,7 @@ fun StoryComposerScreen(
 @Composable
 private fun StoryComposer(initialKind: String, onClose: () -> Unit, viewModel: StatusViewModel) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val openedFor = rememberSaveable { viewModel.openedFor() }
     val people by viewModel.people.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val res = androidx.compose.ui.platform.LocalResources.current
@@ -126,6 +127,8 @@ private fun StoryComposer(initialKind: String, onClose: () -> Unit, viewModel: S
     val chosen = remember { mutableStateListOf<Long>() }
     var pickPeople by remember { mutableStateOf(false) }
     var durationH by rememberSaveable { mutableIntStateOf(ChatStory.DEFAULT_DURATION_H) }
+    // the page keeps its text while another tab is open: counted until it is sent or left
+    LaunchedEffect(text.isNotBlank() || media != null) { viewModel.writing(openedFor, text.isNotBlank() || media != null) }
     var pickDuration by remember { mutableStateOf(false) }
     // A failed post stays visible here (not only as a toast).
     var error by remember { mutableStateOf<String?>(null) }
@@ -151,8 +154,8 @@ private fun StoryComposer(initialKind: String, onClose: () -> Unit, viewModel: S
     } && (visibility != ChatStatus.VIS_CUSTOM || chosen.isNotEmpty())
     val send: () -> Unit = {
         error = null
-        if (kind == ChatStory.KIND_TEXT) viewModel.postText(text.trim(), bg, font, visibility, chosen.toList(), durationH, onClose)
-        else mediaUri?.let { viewModel.postMedia(it, kind == ChatStory.KIND_VIDEO, text.trim().takeIf { t -> t.isNotEmpty() }, visibility, chosen.toList(), durationH, onClose) }
+        if (kind == ChatStory.KIND_TEXT) viewModel.postText(openedFor, text.trim(), bg, font, visibility, chosen.toList(), durationH, onClose)
+        else mediaUri?.let { viewModel.postMedia(openedFor, it, kind == ChatStory.KIND_VIDEO, text.trim().takeIf { t -> t.isNotEmpty() }, visibility, chosen.toList(), durationH, onClose) }
     }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF05090D)).imePadding()) {

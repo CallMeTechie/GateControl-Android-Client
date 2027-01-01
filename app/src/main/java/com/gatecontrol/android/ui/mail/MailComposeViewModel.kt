@@ -8,6 +8,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gatecontrol.android.R
+import com.gatecontrol.android.account.BoundInput
 import com.gatecontrol.android.mail.MAddress
 import com.gatecontrol.android.mail.MAtt
 import com.gatecontrol.android.mail.MChanged
@@ -140,6 +141,8 @@ class MailComposeViewModel @Inject constructor(
     val event: StateFlow<ComposeEvent?> = _event.asStateFlow()
 
     private val saveMutex = Mutex()
+    /** The mail belongs to the sign-in it was begun under. */
+    private val input = BoundInput(repository.cache.setupRepository, viewModelScope) { touched && dirty && !_state.value.empty }
     private var autosave: Job? = null
     private var suggestJob: Job? = null
     private var scanReload: Job? = null
@@ -149,8 +152,8 @@ class MailComposeViewModel @Inject constructor(
     @Volatile private var touched = argReply != null
 
     init {
-        viewModelScope.launch { start() }
-        viewModelScope.launch { repository.changed.collect(::onChanged) }
+        input.launch { start() }
+        input.launch { repository.changed.collect(::onChanged) }
     }
 
     /**
@@ -162,7 +165,7 @@ class MailComposeViewModel @Inject constructor(
         val draftId = _state.value.draftId
         if (!MailLogic.concernsDraft(c, draftId) || draftId == null) return
         scanReload?.cancel()
-        scanReload = viewModelScope.launch {
+        scanReload = input.launch {
             // after a save that is under way: its answer carries the attachments as they are now
             saveMutex.withLock {
                 val fresh = api.draft(draftId).valueOrNull() ?: return@withLock
@@ -257,7 +260,7 @@ class MailComposeViewModel @Inject constructor(
         dirty = true
         touched = true
         autosave?.cancel()
-        autosave = viewModelScope.launch {
+        autosave = input.launch {
             delay(AUTOSAVE_MS)
             if (!_state.value.empty) save()
         }
@@ -300,7 +303,7 @@ class MailComposeViewModel @Inject constructor(
             _state.update { it.copy(suggestions = emptyList(), suggestFor = null) }
             return
         }
-        suggestJob = viewModelScope.launch {
+        suggestJob = input.launch {
             delay(250)
             val found = api.contacts(q).valueOrNull().orEmpty()
             val taken = _state.value.recipients(f).map { it.email.lowercase() }.toSet()
@@ -361,7 +364,7 @@ class MailComposeViewModel @Inject constructor(
     fun addFiles(uris: List<Uri>) {
         uris.forEach { uri ->
             val key = "u" + UUID.randomUUID().toString()
-            viewModelScope.launch {
+            input.launch {
                 val meta = withContext(Dispatchers.IO) { meta(uri) }
                 if (meta.second > MailLogic.ATTACH_MAX_BYTES) {
                     _event.value = ComposeEvent.Toast(context.getString(R.string.mail_attach_too_large, meta.first))
@@ -399,7 +402,7 @@ class MailComposeViewModel @Inject constructor(
                 },
             )
         }
-        viewModelScope.launch { save() }
+        input.launch { save() }
     }
 
     private fun meta(uri: Uri): Pair<String, Long> {
@@ -453,9 +456,13 @@ class MailComposeViewModel @Inject constructor(
         // what is still typed in a recipient field counts
         RecipientField.entries.forEach { f -> if (MailLogic.parseRecipients(_state.value.inputs[f].orEmpty()).addresses.isNotEmpty()) commit(f) }
         val s = _state.value
+        if (input.changed) {
+            _state.update { it.copy(error = BoundInput.CHANGED) }
+            return@withLock input.told { MResult.Offline }
+        }
         _state.update { it.copy(saving = true) }
         dirty = false
-        val r = s.draftId?.let { api.updateDraft(it, body(s)) } ?: api.createDraft(body(s))
+        val r = input.told { s.draftId?.let { api.updateDraft(it, body(s)) } ?: api.createDraft(body(s)) }
         when (r) {
             is MResult.Ok -> _state.update { now ->
                 // attachments added meanwhile stay pending
@@ -491,7 +498,7 @@ class MailComposeViewModel @Inject constructor(
             return
         }
         _state.update { it.copy(sending = true) }
-        viewModelScope.launch {
+        input.launch {
             val saved = save()
             if (saved !is MResult.Ok) {
                 _state.update { it.copy(sending = false) }
@@ -499,7 +506,7 @@ class MailComposeViewModel @Inject constructor(
                 return@launch
             }
             val started = SystemClock.elapsedRealtime()
-            when (val r = api.send(saved.value.id, sendAt)) {
+            when (val r = input.told { api.send(saved.value.id, sendAt) }) {
                 is MResult.Ok -> {
                     repository.startUndo(r.value, saved.value.id, SystemClock.elapsedRealtime() - started)
                     _event.value = ComposeEvent.Sent
@@ -561,8 +568,19 @@ class MailComposeViewModel @Inject constructor(
      * for an answer goes again, a draft that was opened stays as it was.
      */
     fun close() {
-        viewModelScope.launch {
+        input.launch {
             val s = _state.value
+            if (input.changed) {
+                // said once, then the screen may go: nothing of it can be kept under the other account
+                if (touched && s.error != BoundInput.CHANGED) {
+                    save()
+                    _event.value = ComposeEvent.Toast(mailText(context, BoundInput.CHANGED))
+                } else {
+                    autosave?.cancel()
+                    _event.value = ComposeEvent.Discarded
+                }
+                return@launch
+            }
             if (!touched) {
                 autosave?.cancel()
                 if (argDraft == null) s.draftId?.let { api.deleteDraft(it) }
@@ -577,7 +595,7 @@ class MailComposeViewModel @Inject constructor(
     /** "Verwerfen": the draft goes. */
     fun discard() {
         autosave?.cancel()
-        viewModelScope.launch {
+        input.launch {
             _state.value.draftId?.let { api.deleteDraft(it) }
             _event.value = ComposeEvent.Discarded
         }

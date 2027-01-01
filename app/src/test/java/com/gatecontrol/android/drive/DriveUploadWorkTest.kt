@@ -80,6 +80,9 @@ class DriveUploadWorkTest {
             WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(it.id)
         } catch (_: IllegalArgumentException) {
             Unit
+        } catch (_: IllegalStateException) {
+            // replaced a moment later, between being looked up and started
+            Unit
         }
     }
     private fun scan(name: String) = transfers.uploadWritten(File(context.cacheDir, name).apply { writeText(name) }, name, null, 5, DriveLogic.ON_CONFLICT_RENAME, scan = true)

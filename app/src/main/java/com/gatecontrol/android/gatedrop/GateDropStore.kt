@@ -59,6 +59,9 @@ class GateDropStore @Inject constructor(
         }
     }
 
+    /** The jobs of older versions have got their sign-in (not while it cannot be read). */
+    fun jobsOwned(): Boolean = prefs.getBoolean(KEY_JOBS_OWNED, false)
+
     private fun read(): List<GdReceived> {
         if (prefs.getString(KEY_OWNER, null) != owner()) return emptyList()
         return GateDropStoreJson.receivedList(prefs.getString(KEY_RECEIVED, null))

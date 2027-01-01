@@ -48,6 +48,8 @@ class MediaOfflineDownloader(
     private val limit: () -> Long,
     private val free: () -> Long,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Only the present sign-in's are loaded ([MediaOfflineOwner.mine]). */
+    private val mine: (OfflineItem) -> Boolean = { true },
 ) {
     enum class Outcome { DONE, RETRY }
 
@@ -60,7 +62,7 @@ class MediaOfflineDownloader(
     suspend fun runAll(onProgress: (OfflineItem) -> Unit = {}): Outcome {
         val tried = HashSet<String>()
         while (true) {
-            val next = store.items.value.filter { it.active && it.id !in tried }.minByOrNull { it.addedAt } ?: return Outcome.DONE
+            val next = store.items.value.filter { it.active && mine(it) && it.id !in tried }.minByOrNull { it.addedAt } ?: return Outcome.DONE
             tried += next.id
             when (one(next, onProgress)) {
                 Step.Retry -> return Outcome.RETRY

@@ -34,6 +34,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.gatecontrol.android.R
+import com.gatecontrol.android.account.BoundInput
 import com.gatecontrol.android.chat.ChatShareRules
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
@@ -87,12 +88,14 @@ class NotizenShareViewModel @Inject constructor(
         val error: String? = null,
     )
 
+    private val input = BoundInput(repo.setup, viewModelScope) { _ui.value.let { !it.done && (it.text != null || it.files.isNotEmpty()) } }
+
     private val _ui = MutableStateFlow(Ui())
     val ui: StateFlow<Ui> = _ui.asStateFlow()
 
     fun start(subject: String?, text: String?, files: List<Uri>) {
         _ui.update { it.copy(subject = subject, text = text, files = files, note = files.isNotEmpty() || (text?.length ?: 0) > 120) }
-        viewModelScope.launch {
+        input.launch {
             repo.meOrCached()
             _ui.update { it.copy(area = repo.currentArea()) }
         }
@@ -104,7 +107,7 @@ class NotizenShareViewModel @Inject constructor(
     fun save() {
         val u = _ui.value
         if (u.busy) return
-        viewModelScope.launch {
+        input.launch {
             _ui.update { it.copy(busy = true, error = null) }
             val (title, rest) = NotizenShare.split(u.subject, u.text)
             val fallback = context.getString(R.string.notizen_share_title_files)
@@ -149,7 +152,7 @@ class NotizenShareViewModel @Inject constructor(
         }
     }
 
-    private fun fail(code: String?) = _ui.update { it.copy(busy = false, error = code ?: "failed") }
+    private fun fail(code: String?) = _ui.update { it.copy(busy = false, error = if (input.changed) BoundInput.CHANGED else code ?: "failed") }
 }
 
 /**

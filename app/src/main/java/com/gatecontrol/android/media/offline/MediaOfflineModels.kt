@@ -100,6 +100,8 @@ data class OfflineItem(
      * („beginnt von vorn“) when it is loaded next. Cleared once it loads again.
      */
     val restarted: Boolean = false,
+    /** Whose it is: the key of the sign-in it was loaded under ([MediaOfflineOwner]); null: from before the app kept that. */
+    val owner: String? = null,
 ) {
     val itemId: String get() = title.id
     val ready: Boolean get() = state == OfflineState.READY
@@ -115,7 +117,7 @@ data class OfflineItem(
         other.title == title && other.quality == quality && other.failure == failure && other.size == size && other.expected == expected &&
         other.positionMs == positionMs && other.played == played && other.playedAt == playedAt && other.dirty == dirty &&
         other.version == version && other.subtitles == subtitles && other.addedAt == addedAt && other.audioIndex == audioIndex && other.key.contentEquals(key) &&
-        other.restarted == restarted
+        other.restarted == restarted && other.owner == owner
 
     override fun hashCode(): Int = id.hashCode() * 31 + state.hashCode()
 

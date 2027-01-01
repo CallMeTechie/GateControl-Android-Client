@@ -4,6 +4,24 @@
     <string name="account_unsent_question">This is lost when you switch. Switch anyway?</string>
     <string name="account_unsent_switch">Switch</string>
     <string name="account_person_unknown">The server does not say right now whether this is still your account. If you try again later and it is yours, everything stays.</string>
+    <string name="account_keeps_changing">The sign-in or what waits kept changing meanwhile. Nothing was changed. Try again in a moment.</string>
+    <string name="account_unclear_title">Is this yours?</string>
+    <string name="account_unclear_waiting">This is still on this phone and not sent:</string>
+    <!-- As above, with downloads among it: they are kept or deleted, never sent. -->
+    <string name="account_unclear_here">This is still on this phone:</string>
+    <string name="setup_code_kept">Nothing changed. The code still works while this page is open. After that you need a new one.</string>
+    <string name="account_unclear_server">The server was set up anew or restored from an older backup.</string>
+    <string name="account_unclear_unnamed">The server was set up anew or restored from an older backup, or it does not answer right now.</string>
+    <string name="account_unclear_number">There are two accounts with this name on the server, or yours got a new number.</string>
+    <string name="account_unclear_name">It was saved under another name. %1$s is being signed in now.</string>
+    <string name="account_unclear_name_unknown">It was saved under another name.</string>
+    <string name="account_unclear_discard">“Do not send” deletes it from this phone.</string>
+    <string name="account_unclear_delete">“Delete” removes it from this phone.</string>
+    <string name="account_go_on_sending">Keep sending</string>
+    <string name="account_do_not_send">Do not send</string>
+    <string name="account_not_now">Later</string>
+    <string name="account_keep">Keep</string>
+    <string name="account_delete">Delete</string>
     <string name="account_later">Try again later</string>
     <string name="account_switch_anyway">Switch anyway</string>
     <string name="account_unreadable">Android does not hand out the stored sign-in right now. Nothing was changed. Try again in a moment.</string>
@@ -30,5 +48,17 @@
     <plurals name="account_unsent_transfers">
         <item quantity="one">%d transfer</item>
         <item quantity="other">%d transfers</item>
+    </plurals>
+    <!-- A screen opened before the change of the sign-in: shown instead of sending. -->
+    <string name="account_input_former">The app is signed in with another account by now. This belongs to the former one and is not sent.</string>
+    <!-- Title of the question when only downloads would go. -->
+    <string name="account_downloads_title">Deleted from this phone</string>
+    <plurals name="account_unsent_inputs">
+        <item quantity="one">%d unfinished entry</item>
+        <item quantity="other">%d unfinished entries</item>
+    </plurals>
+    <plurals name="account_unsent_downloads">
+        <item quantity="one">%d downloaded title from Media</item>
+        <item quantity="other">%d downloaded titles from Media</item>
     </plurals>
 </resources>
