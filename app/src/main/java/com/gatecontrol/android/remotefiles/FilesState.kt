@@ -77,6 +77,8 @@ data class FilesState(
     val free: Long? = null,
     val owner: String? = null,
     val ask: Boolean = false,
+    /** As administrator: who changes something in the folder shown. */
+    val way: Way? = null,
     val by: SortBy = SortBy.NAME,
     val desc: Boolean = false,
     val hidden: Boolean = false,

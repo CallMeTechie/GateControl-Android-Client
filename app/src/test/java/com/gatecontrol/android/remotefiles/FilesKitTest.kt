@@ -154,4 +154,14 @@ class FilesKitTest {
         assertNull(whose(""","way":"lost","as":"demo""""))
         assertNull(whose(""))
     }
+
+    @Test
+    fun `who changes something in the folder, as far as the server says it`() {
+        fun way(rest: String) = FilesJson.listing(com.google.gson.JsonParser.parseString("""{"ok":true,"dir":"Lw","crumbs":[],"entries":[]$rest}""").asJsonObject)!!.way
+        assertEquals(Way.Move, way(""","way":"move""""))
+        assertEquals(Way.Account("demo"), way(""","way":"account","as":"demo""""))
+        assertEquals(Way.Lost("demo"), way(""","way":"lost","as":"demo""""))
+        // simply root, an older server, something new, no name
+        listOf(""","way":"root"""", "", ""","way":"neu","as":"demo"""", ""","way":"lost"""").forEach { assertNull(way(it)) }
+    }
 }

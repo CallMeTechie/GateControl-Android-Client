@@ -332,6 +332,9 @@
     <string name="files_zip_link_title">Verknüpfung herunterladen?</string>
     <string name="files_zip_link_to">„%1$s“ ist eine Verknüpfung. Als Administrator kommt ins ZIP, worauf sie zeigt:</string>
     <string name="files_zip_looks">Dateien für das ZIP werden gezählt …</string>
+    <string name="files_way_account">Änderungen hier geschehen mit den Rechten von „%1$s“.</string>
+    <string name="files_way_lost">Die Verbindung mit den Rechten von „%1$s“ ist abgebrochen. Beende „Als Administrator“ und starte es neu.</string>
+    <string name="files_way_move">Hier dürfen auch andere etwas ändern.</string>
     <plurals name="files_and_more">
         <item quantity="one">und %1$s weiterer</item>
         <item quantity="other">und %1$s weitere</item>

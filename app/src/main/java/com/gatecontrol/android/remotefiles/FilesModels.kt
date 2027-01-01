@@ -64,9 +64,24 @@ data class Listing(
     val free: Long?,
     val owner: String?,
     val ask: Boolean,
-    /** As administrator: what is pasted here usually belongs to this account; null: nothing to say. */
-    val becomes: String? = null,
-)
+    /** As administrator: who changes something in this folder; null: simply root, or not said. */
+    val way: Way? = null,
+) {
+    /** What is pasted here usually belongs to this account; null: nothing to say. */
+    val becomes: String? get() = (way as? Way.Account)?.name
+}
+
+/** Who changes something in a folder „Als Administrator“ (`way` of `list`), when it is not simply root. */
+sealed interface Way {
+    /** Others may change things here too: what is replaced is moved away first. */
+    data object Move : Way
+
+    /** With the rights of the account the folder belongs to. */
+    data class Account(val name: String) : Way
+
+    /** Those rights broke off: nothing is changed here until „Als Administrator“ starts anew. */
+    data class Lost(val name: String) : Way
+}
 
 data class Started(val dir: String, val home: String, val write: Boolean, val account: String?, val sudo: Boolean)
 
@@ -193,8 +208,18 @@ object FilesJson {
         return Listing(
             dir, crumbs.ifEmpty { listOf(Crumb(dir, "/")) }, entries.objects().mapNotNull(::entry).distinctBy { it.id }.toList(), b.bool("more") == true,
             b.long("free"), b.str("owner")?.take(100), b.bool("ask") == true,
-            b.str("as")?.take(100)?.takeIf { b.str("way") == "account" && it.isNotBlank() },
+            way(b),
         )
+    }
+
+    private fun way(b: JsonObject): Way? {
+        val name = b.str("as")?.take(100)?.takeIf { it.isNotBlank() }
+        return when (b.str("way")) {
+            "move" -> Way.Move
+            "account" -> name?.let { Way.Account(it) }
+            "lost" -> name?.let { Way.Lost(it) }
+            else -> null
+        }
     }
 
     fun hasBin(b: JsonObject): HasBin = HasBin(b.bool("bin") == true, b.str("whose")?.take(100)?.takeIf { it.isNotBlank() }, b.bool("forever"))

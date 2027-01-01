@@ -332,6 +332,9 @@
     <string name="files_zip_link_title">Download a link?</string>
     <string name="files_zip_link_to">“%1$s” is a link. As administrator, the ZIP will hold what it points to:</string>
     <string name="files_zip_looks">Counting the files for the ZIP …</string>
+    <string name="files_way_account">Changes here are made with the rights of “%1$s”.</string>
+    <string name="files_way_lost">The connection with the rights of “%1$s” broke off. End “As administrator” and start it again.</string>
+    <string name="files_way_move">Others may change things here as well.</string>
     <plurals name="files_and_more">
         <item quantity="one">and %1$s more</item>
         <item quantity="other">and %1$s more</item>

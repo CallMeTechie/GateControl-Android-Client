@@ -244,6 +244,35 @@ class TerminalUiTest {
     @Test fun `terminal ready dark`() = ready(dark = true)
 
     @Test
+    fun `connecting again says the picture is old, the files are in the menu too`() {
+        var ui by mutableStateOf(TermUi(2, "pi-werkstatt", "tmux", TermPhase.Connecting(0, again = true), 46, 24, files = true))
+        var files = 0
+        rule.setContent {
+            GateControlTheme(darkTheme = false) {
+                TerminalScreen(
+                    ui = ui, settings = TermSettings(), ctrl = Latch.OFF, alt = Latch.OFF, pendingPaste = null, fontHint = 0L, confirmLeave = false,
+                    actions = TerminalScreenActions(
+                        createView = { error("no view") }, releaseView = {}, onKey = {}, onPaste = {}, onPasteConfirm = { _, _ -> }, onPasteCancel = {},
+                        onCopyAll = {}, onFont = {}, onExtraKeys = {}, onTrust = {}, onReconnect = {}, onLeave = {}, onLeaveCancel = {}, onDisconnect = {},
+                        onFiles = { files++ },
+                    ),
+                    terminal = { m -> Box(m) },
+                )
+            }
+        }
+        rule.onNodeWithText("Verbinde neu …").assertIsDisplayed()
+        rule.onNodeWithText("Das Bild ist noch von vorhin.", substring = true).assertIsDisplayed()
+        rule.onNodeWithTag("term_menu").performClick()
+        rule.onNodeWithTag("term_menu_files").performClick()
+        assertEquals(1, files)
+        // a session without files (the server does not say why) has no entry
+        ui = ui.copy(files = false, phase = TermPhase.Connecting())
+        rule.onNodeWithText("Verbinde mit pi-werkstatt …").assertIsDisplayed()
+        rule.onNodeWithTag("term_menu").performClick()
+        rule.onNodeWithTag("term_menu_files").assertDoesNotExist()
+    }
+
+    @Test
     fun `interrupted, ended by an administrator, host key and a changed key`() {
         var phase by mutableStateOf<TermPhase>(TermPhase.Reconnecting(3, System.currentTimeMillis() + 4_000))
         var trusted: Boolean? = null
