@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.184.0] - 2027-01-01
+
+### Features
+- SSH-Fenster sagt beim Neuverbinden, dass das Bild alt ist, und hat „Dateien“ im Menü (#364)
+
+---
+
 ## [1.183.3] - 2027-01-01
 
 ### Fixes
