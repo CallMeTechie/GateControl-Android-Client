@@ -4,8 +4,8 @@
     <string name="account_unsent_question">Beim Wechsel geht das verloren. Trotzdem wechseln?</string>
     <string name="account_unsent_switch">Wechseln</string>
     <plurals name="account_unsent_messages_only">
-        <item quantity="one">%d Nachricht ist noch nicht gesendet. Trotzdem wechseln?</item>
-        <item quantity="other">%d Nachrichten sind noch nicht gesendet. Trotzdem wechseln?</item>
+        <item quantity="one">%d Nachricht ist noch nicht gesendet. Beim Wechsel geht sie verloren. Trotzdem wechseln?</item>
+        <item quantity="other">%d Nachrichten sind noch nicht gesendet. Beim Wechsel gehen sie verloren. Trotzdem wechseln?</item>
     </plurals>
     <plurals name="account_unsent_messages">
         <item quantity="one">%d Nachricht</item>

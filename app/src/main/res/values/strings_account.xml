@@ -4,8 +4,8 @@
     <string name="account_unsent_question">This is lost when you switch. Switch anyway?</string>
     <string name="account_unsent_switch">Switch</string>
     <plurals name="account_unsent_messages_only">
-        <item quantity="one">%d message has not been sent yet. Switch anyway?</item>
-        <item quantity="other">%d messages have not been sent yet. Switch anyway?</item>
+        <item quantity="one">%d message has not been sent yet. It is lost when you switch. Switch anyway?</item>
+        <item quantity="other">%d messages have not been sent yet. They are lost when you switch. Switch anyway?</item>
     </plurals>
     <plurals name="account_unsent_messages">
         <item quantity="one">%d message</item>

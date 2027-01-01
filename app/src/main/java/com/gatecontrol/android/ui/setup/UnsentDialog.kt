@@ -14,7 +14,7 @@ import com.gatecontrol.android.R
 import com.gatecontrol.android.account.Unsent
 import com.gatecontrol.android.account.UnsentKind
 
-/** „3 Nachrichten sind noch nicht gesendet. Trotzdem wechseln?“ — before another sign-in takes the place of this one. */
+/** „3 Nachrichten sind noch nicht gesendet. Beim Wechsel gehen sie verloren. Trotzdem wechseln?“ — before another sign-in takes the place of this one. */
 @Composable
 fun UnsentDialog(unsent: Unsent, onSwitch: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(

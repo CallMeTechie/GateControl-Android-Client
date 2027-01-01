@@ -47,10 +47,16 @@ class UnsentDialogTest {
     @Test
     fun `messages alone are asked about in one sentence`() {
         show(Unsent(mapOf(UnsentKind.MESSAGES to 3, UnsentKind.NOTES to 0)), dark = false)
-        rule.onNodeWithText("3 Nachrichten sind noch nicht gesendet. Trotzdem wechseln?").assertIsDisplayed()
+        rule.onNodeWithText("3 Nachrichten sind noch nicht gesendet. Beim Wechsel gehen sie verloren. Trotzdem wechseln?").assertIsDisplayed()
         shoot("unsent-nachrichten-hell")
         rule.onNodeWithText("Wechseln").performClick()
         assertEquals(listOf(true), answers)
+    }
+
+    @Test
+    fun `one message is asked about in the singular`() {
+        show(Unsent(mapOf(UnsentKind.MESSAGES to 1)), dark = false)
+        rule.onNodeWithText("1 Nachricht ist noch nicht gesendet. Beim Wechsel geht sie verloren. Trotzdem wechseln?").assertIsDisplayed()
     }
 
     @Test
