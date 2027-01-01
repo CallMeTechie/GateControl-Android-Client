@@ -14,6 +14,8 @@
     <string name="rules_none">No rules here yet.</string>
     <string name="rules_log">Log</string>
     <string name="rules_log_fired">%1$s → ran</string>
+    <string name="rules_log_pending">%1$s → under way</string>
+    <string name="rules_log_unconfirmed">%1$s → not confirmed</string>
     <string name="rules_log_failed">%1$s → failed</string>
     <string name="rules_log_not_fired">%1$s · not fired</string>
     <string name="rules_new">New rule</string>

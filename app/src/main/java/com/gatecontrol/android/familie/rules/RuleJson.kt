@@ -304,6 +304,20 @@ object RuleJson {
             // Familie 1.9: `skipped` (a condition was not met); `fired: false` of earlier drafts too.
             fired = o.bool("skipped") != true && o.bool("fired") != false,
             text = (o.str("text") ?: o.str("summary"))?.let { clean(it, 200) }?.takeIf { it.isNotBlank() },
+            open = o.str("open")?.takeIf { it == RuleLogEntry.OPEN_PENDING || it == RuleLogEntry.OPEN_UNCONFIRMED },
+            lateFailures = o.arr("results")?.objects()?.mapNotNull(::lateFailure)?.take(10).orEmpty(),
+        )
+    }
+
+    /** A step of `results[]` with `endedAt` (only Familie ≥ 1.33 has it) that failed; null for every other one. */
+    private fun lateFailure(r: JsonObject): RuleLateFailure? {
+        val at = stamp(r.str("endedAt")) ?: return null
+        if (r.bool("ok") != false || r.str("error") != "failed") return null
+        val step = listOfNotNull(r.str("title"), r.str("verb")).map { clean(it, 60) }.filter { it.isNotBlank() }.joinToString(" – ")
+        return RuleLateFailure(
+            step = step.ifBlank { clean(r.str("id"), 60) },
+            reason = r.str("message")?.let { clean(it, 120) }?.takeIf { it.isNotBlank() },
+            at = at,
         )
     }
 

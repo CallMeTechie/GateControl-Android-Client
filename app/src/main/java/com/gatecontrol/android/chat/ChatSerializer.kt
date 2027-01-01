@@ -98,6 +98,7 @@ object ChatSerializer {
                 s.guests?.let { addProperty("guests", it) }
                 s.otherUserId?.let { addProperty("asUserId", it) }
                 s.ok?.let { addProperty("ok", it) }
+                if (s.pending) addProperty("pending", true)
             }
         } ?: JsonNull.INSTANCE)
         add("reactions", ChatJsonPatch.reactions(JsonObject(), m.reactions).get("reactions"))

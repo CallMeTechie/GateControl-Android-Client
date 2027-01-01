@@ -84,6 +84,7 @@
     <string name="chat_action_request_text">Kann das jemand erledigen? Nur wer darf, kann freigeben.</string>
     <string name="chat_action_grant_text">%1$s darf es bis %2$s schalten</string>
     <string name="chat_action_done">Erledigt</string>
+    <string name="chat_action_allowed">Erlaubt</string>
     <string name="chat_action_denied">Abgelehnt</string>
     <string name="chat_action_expired">Abgelaufen</string>
     <string name="chat_action_failed">Hat nicht geklappt: %1$s</string>

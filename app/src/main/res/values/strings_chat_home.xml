@@ -102,6 +102,7 @@
     <string name="chat_req_not_allowed">The administrator does not let you send door requests.</string>
     <string name="chat_action_expires">expires %1$s</string>
     <string name="chat_sys_grant_off">“%1$s” was switched off at the end of sharing</string>
+    <string name="chat_sys_grant_off_pending">“%1$s” is being switched off at the end of sharing</string>
     <string name="chat_sys_grant_off_failed">“%1$s” could not be switched off at the end of sharing</string>
     <string name="chat_task_no_card">Task created – its card did not reach the chat (%1$s).</string>
     <string name="chat_shop_not_delivered">Asked – but the message did not arrive (%1$s).</string>

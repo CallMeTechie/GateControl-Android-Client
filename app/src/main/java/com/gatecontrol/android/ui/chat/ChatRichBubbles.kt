@@ -511,7 +511,7 @@ fun ActionContent(m: ChatMessage, a: ChatActionCard, conversation: ChatConversat
             }
         }
         when (a.state) {
-            ChatActionCard.STATE_DONE -> StateLine(stringResource(R.string.chat_action_done) + (a.by?.let { " · " + ChatText.nameOf(ctx, conversation, it, myId) } ?: ""), extra.accentText)
+            ChatActionCard.STATE_DONE -> StateLine(stringResource(if (a.resultPending) R.string.chat_action_allowed else R.string.chat_action_done) + (a.by?.let { " · " + ChatText.nameOf(ctx, conversation, it, myId) } ?: ""), extra.accentText)
             ChatActionCard.STATE_DENIED -> StateLine(stringResource(R.string.chat_action_denied) + (a.by?.let { " · " + ChatText.nameOf(ctx, conversation, it, myId) } ?: ""), scheme.error)
             ChatActionCard.STATE_EXPIRED -> StateLine(stringResource(R.string.chat_action_expired), extra.muted)
             else -> Unit

@@ -266,7 +266,19 @@ data class RuleLogEntry(
     val ok: Boolean,
     val fired: Boolean = true,
     val text: String? = null,
-)
+    /** Familie 1.33: nothing failed, but not every step is done — [OPEN_PENDING] or [OPEN_UNCONFIRMED]; else null. */
+    val open: String? = null,
+    /** Familie 1.33: steps whose end the other plugin reported later and that did not work, with its reason. */
+    val lateFailures: List<RuleLateFailure> = emptyList(),
+) {
+    companion object {
+        const val OPEN_PENDING = "pending"
+        const val OPEN_UNCONFIRMED = "unconfirmed"
+    }
+}
+
+/** A step that failed after it was under way: „Elroq – Verriegeln“, the plugin's [reason] (plain text), when. */
+data class RuleLateFailure(val step: String, val reason: String?, val at: String?)
 
 /** What the caller may create (`can`). */
 data class RuleCan(val house: Boolean = false, val personal: Boolean = false) {
