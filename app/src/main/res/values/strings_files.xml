@@ -90,7 +90,7 @@
     <string name="files_err_phone_space">There is not enough space on the phone.</string>
     <string name="files_err_phone_write">The file could not be saved on the phone.</string>
     <string name="files_err_read_only">You can only view and download here.</string>
-    <string name="files_err_root_away">The app was not in front for more than 2 minutes. That ended “As administrator”, and the transfers begun that way.</string>
+    <string name="files_err_root_away">The app was not in front for more than about 2 minutes. That ended “As administrator”, and the transfers begun that way.</string>
     <string name="files_err_root_over">The connection was interrupted or administrator mode was ended. Enter the password again to continue.</string>
     <string name="files_err_same_place">It is already in this folder.</string>
     <string name="files_err_second_factor">The device asks for more than the password, for example a code. That is only possible in the terminal.</string>

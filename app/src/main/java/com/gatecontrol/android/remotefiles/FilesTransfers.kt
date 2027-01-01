@@ -365,7 +365,7 @@ class FilesTransfers(private val core: FilesCore, private val store: FilesStore,
         }
     }
 
-    private suspend fun <T> phone(code: String, close: () -> Unit = {}, block: () -> T): T = onPhone(code, STALL_MS, close, block)
+    private suspend fun <T> phone(code: String, close: () -> Unit = {}, block: () -> T): T = onPhone(code, STALL_MS, close, foreign = code == "phone_read", block)
 
     /** All of [bytes] at once: a text is small. Broken off: again a few times. */
     suspend fun sendText(w: Where, u: Begun, bytes: ByteArray) {

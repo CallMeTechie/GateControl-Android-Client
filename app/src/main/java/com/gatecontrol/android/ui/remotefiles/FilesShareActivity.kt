@@ -40,6 +40,7 @@ import com.gatecontrol.android.chat.ChatShareRules
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.familie.PluginDirectory
+import com.gatecontrol.android.remote.RemoteAccess
 import com.gatecontrol.android.remote.RemoteApi
 import com.gatecontrol.android.remote.RemoteResult
 import com.gatecontrol.android.remotefiles.FilesTarget
@@ -91,7 +92,12 @@ class FilesShareActivity : ComponentActivity() {
                 names = withContext(Dispatchers.IO) { PhoneFiles(this@FilesShareActivity).files(uris.take(SHOWN), getString(R.string.files_share_unnamed)).mapNotNull { it.file?.name } }
             }
             LaunchedEffect(Unit) {
-                when (val r = api.sshDevices()) {
+                val access = api.access()
+                val r = api.sshDevices()
+                // signed in otherwise meanwhile: these are the devices of the one before
+                if (access == null || !api.still(access)) return@LaunchedEffect done(R.string.files_share_error)
+                from = access
+                when (r) {
                     is RemoteResult.Ok -> {
                         val all = r.value.devices.filter { it.files?.control == true }
                         if (all.isEmpty()) setEnabled(this@FilesShareActivity, false)
@@ -115,7 +121,11 @@ class FilesShareActivity : ComponentActivity() {
         else -> emptyList()
     }.filterNotNull().distinct().filter { ChatShareRules.acceptable(it.scheme, it.authority, packageName) }.take(MAX_FILES)
 
+    /** Whose devices the sheet shows. */
+    private var from: RemoteAccess? = null
+
     private fun choose(d: SshDevice, uris: List<Uri>) {
+        if (from?.let(api::still) != true) return done(R.string.files_share_error)
         files.open(FilesTarget(d.id, d.name, d.confirm), share = uris)
         // the right to read them goes along to the page, which outlives this sheet
         val i = FilesActivity.intent(this).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

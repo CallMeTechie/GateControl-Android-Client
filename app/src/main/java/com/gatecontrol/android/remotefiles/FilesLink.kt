@@ -1,5 +1,6 @@
 package com.gatecontrol.android.remotefiles
 
+import com.gatecontrol.android.remote.RemoteAccess
 import com.gatecontrol.android.remotefiles.FilesJson.bool
 import com.gatecontrol.android.remotefiles.FilesJson.int
 import com.gatecontrol.android.remotefiles.FilesJson.long
@@ -50,6 +51,8 @@ class FilesLink(
     val ofTerminal: Boolean = false,
     /** Is the app still signed in as when the ticket was made? If not, the ref goes nowhere any more. */
     private val still: () -> Boolean = { true },
+    /** That sign-in itself, for the one thing that is said after it: [bye]. */
+    private val access: RemoteAccess? = null,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val base: HttpUrl = requireNotNull(baseUrl.toHttpUrlOrNull()) { "server address" }
@@ -73,6 +76,16 @@ class FilesLink(
         body.addProperty("op", op)
         if (root) body.addProperty("as", "root")
         return post(if (op in READS) http else once, body.toString().toByteArray())
+    }
+
+    /**
+     * The area closes. Said also after the app signed out or to another server: to the address this ticket is from and with
+     * the sign-in it was made for. Nothing else is.
+     */
+    suspend fun bye() {
+        val bytes = "{\"op\":\"bye\"}".toByteArray()
+        val r = request(address("do").build()).post(OnceBody(bytes, 0, bytes.size, JSON) {}).apply { access?.sign(this) }.build()
+        answer(once.newBuilder().callTimeout(15, TimeUnit.SECONDS).build().newCall(r), always = true) { }
     }
 
     private suspend fun post(client: OkHttpClient, bytes: ByteArray): JsonObject =
@@ -178,8 +191,8 @@ class FilesLink(
     }
 
     /** Runs [call] and reads its answer away from the main thread; cancelled, the connection goes at once. */
-    private suspend fun <T> answer(call: Call, use: (Response) -> T): T {
-        if (!still()) throw FilesFault("ended")
+    private suspend fun <T> answer(call: Call, always: Boolean = false, use: (Response) -> T): T {
+        if (!always && !still()) throw FilesFault("ended")
         val r = suspendCancellableCoroutine { c ->
             c.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {

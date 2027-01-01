@@ -3,6 +3,7 @@ package com.gatecontrol.android.remotefiles
 import com.gatecontrol.android.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,6 +69,7 @@ class FilesSession(
         core.onRole = {
             find.none()
             transfers.endRoot()
+            if (!s.root) viewer.endRoot()
         }
     }
 
@@ -567,6 +569,9 @@ class FilesSession(
             password?.fill('\u0000')
             return core.tell(t(R.string.files_root_open), t(R.string.files_root_running))
         }
+        // an end that is still to be told must not hit the role that begins now; root_on ends the one before by itself
+        owesRootOff = false
+        rootOff?.cancelAndJoin()
         val dir = s.fault?.dir ?: s.dir
         core.set { copy(busy = true) }
         try {
@@ -633,19 +638,40 @@ class FilesSession(
         core.forget()
         val dir = s.dir
         core.setRoot(false)
-        core.set { copy(bin = null, picture = picture?.takeIf { !it.w.root }) }
+        core.set { copy(bin = null) }
         core.scope.launch { core.tell(t(R.string.files_root_over_title), t(R.string.files_err_root_away)) }
-        var tries = 0
-        while (!s.over && !s.root) {
-            try {
-                core.area("root_off")
-                break
-            } catch (e: FilesFault) {
-                if (!FilesKit.again(e.code)) break
-                delay(FilesKit.backoff(tries++) ?: break)
-            }
-        }
+        owesRootOff = true
+        tellRootOff().join()
         if (dir != null && !s.over && !s.root && s.text == null) open(dir)
+    }
+
+    /** The role is over here and the server does not know yet. */
+    private var owesRootOff = false
+    private var rootOff: Job? = null
+
+    /** Tells the server, a few minutes long; once more when the page comes to the front ([front]). */
+    private fun tellRootOff(): Job {
+        rootOff?.takeIf { it.isActive }?.let { return it }
+        return core.go {
+            var tries = 0
+            while (owesRootOff && !s.over && !s.root) {
+                try {
+                    core.area("root_off")
+                    owesRootOff = false
+                } catch (e: FilesFault) {
+                    if (!FilesKit.again(e.code)) owesRootOff = false
+                    else delay(FilesKit.backoff(tries++) ?: break)
+                }
+            }
+        }.also { rootOff = it }
+    }
+
+    /** The page is in front again: what could not be said before is said now, without waiting for the next try. */
+    fun front() {
+        if (!owesRootOff) return
+        rootOff?.cancel()
+        rootOff = null
+        tellRootOff()
     }
 
     fun endRoot() {
@@ -679,7 +705,7 @@ class FilesSession(
         if (s.over || link == null) return
         core.scope.launch {
             try {
-                link.act("bye", false, json())
+                link.bye()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: FilesFault) {

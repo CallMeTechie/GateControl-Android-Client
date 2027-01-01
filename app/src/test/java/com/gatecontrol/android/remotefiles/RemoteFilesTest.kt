@@ -216,11 +216,14 @@ class RemoteFilesTest {
             signIn(other)
             until("ended") { files.session.value == null }
             assertTrue(s.state.value.transfers.none { it.active })
+            until("bye") { "bye" in server.seen }
             repeat(20) {
                 shadowOf(Looper.getMainLooper()).idle()
                 Thread.sleep(10)
             }
-            assertTrue("nothing with the old ref: ${server.seen}", server.seen.isEmpty())
+            // one thing only: the area closes, said where it was and with the sign-in it was made for
+            assertEquals(listOf("bye"), server.seen.toList())
+            assertEquals("eins", server.requests.last().getHeader("X-API-Token"))
             server.before = { _, _, _ -> null }
         }
     }
@@ -285,6 +288,51 @@ class RemoteFilesTest {
         until("told the server") { "root_off" in server.seen }
         val a = state().asks.single() as FilesAsk.Choice
         assertEquals(com.gatecontrol.android.R.string.files_err_root_away, (a.lines.single() as Words.Text).id)
+    }
+
+    @Test
+    fun `a text of the administrator closes with the role, one with changes stays`() {
+        server.files["/home/demo/n.txt"] = "geheim".toByteArray()
+        root()
+        val s = files.session.value!!
+        for (changed in listOf(false, true)) {
+            if (changed) {
+                s.core.answer(state().asks.single().id, null)
+                s.becomeRoot()
+                until("root again") { state().root && !state().busy }
+            }
+            s.viewer.text(FEntry(FakeFilesServer.id("n.txt"), "n.txt", "file", 6))
+            until("text") { state().text != null }
+            if (changed) s.viewer.typed(state().text!!, "geheim, neu")
+            files.front(false)
+            pass(RemoteFiles.ROOT_AWAY_MS + 100)
+            files.front(true)
+            until("said") { !state().root && state().asks.isNotEmpty() }
+            assertEquals(changed, state().text != null)
+        }
+        assertEquals("geheim, neu", state().text!!.live.toString())
+    }
+
+    @Test
+    fun `no reception when the role ends - said again as soon as the page is in front`() {
+        root()
+        val before = server.before
+        server.before = { op, b, r -> if (op == "root_off") FakeFilesServer.cut() else before(op, b, r) }
+        files.front(false)
+        pass(RemoteFiles.ROOT_AWAY_MS + 100)
+        until("tried") { "root_off" in server.seen }
+        assertFalse(state().root)
+        // minutes later every try was in vain
+        repeat(40) {
+            pass(30_000)
+            Thread.sleep(5)
+        }
+        server.seen.clear()
+        server.before = before
+        pass(120_000)
+        assertFalse("root_off" in server.seen)
+        files.front(true)
+        until("said") { "root_off" in server.seen }
     }
 
     @Test

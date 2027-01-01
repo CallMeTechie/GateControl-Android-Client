@@ -32,6 +32,11 @@ class RemoteAccess(val url: String, private val token: String) {
     override fun equals(other: Any?) = other is RemoteAccess && other.url == url && other.token == token
     override fun hashCode() = url.hashCode()
     override fun toString() = "RemoteAccess"
+
+    /** Only for a request to [url]: with this sign-in, whatever the app's is by now. */
+    fun sign(r: okhttp3.Request.Builder) {
+        r.header("X-API-Token", token)
+    }
 }
 
 /** Outcome of a call of the screen sharing (plugin „Fernzugriff“ and the core's token). */

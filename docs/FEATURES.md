@@ -510,8 +510,9 @@ weder Terminal noch Dateien. Was die Dateien dürfen, legt der Server fest (`doc
   Übertragung endet der Bereich, wenn die Seite zu ist. Wischt man die App weg, bricht alles ab.
 - **„Als Administrator“:** Passwort nur im Fenster (FLAG_SECURE, kein Autofill, kein gespeicherter Zustand), einmal
   gesendet, nie wiederholt. Beim Verlassen der Seite endet die Rolle samt ihren Übertragungen.
-  Ebenso nach 2 Minuten hinter einer anderen App oder bei gesperrtem Handy (`RemoteFiles.front`, dazu die Uhr von
-  Android in `FilesRoleReceiver`). Die Seite sagt danach, warum. Übertragungen des Kontos laufen weiter.
+  Ebenso nach etwa 2 Minuten hinter einer anderen App oder bei gesperrtem Handy (`RemoteFiles.front`, dazu die Uhr von
+  Android in `FilesRoleReceiver`). Die Seite sagt danach, warum. Ein unveränderter Text schließt
+  sich mit, einer mit Änderungen bleibt offen. Übertragungen des Kontos laufen weiter.
 - **Nur für diese Anmeldung:** Abmelden, ungültiger Zugang, anderer Server oder anderes Konto beenden Bereich, Text und
   Übertragungen sofort, ebenso die Sitzung im Terminal (`RemoteApi.still`). Der `ref` geht nie an einen anderen Server.
 - **Ende:** `ended`, `device_disabled`, `account_disabled` und 401 schließen den Bereich. Nur „Neu öffnen“ holt ein

@@ -120,10 +120,14 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
 
     /**
      * A new session with [t] — the one running before ends (its tmux keeps running on the device). [window]: the
-     * window of the attached tmux session to show first („Fenster öffnen“), null for the one tmux shows.
+     * window of the attached tmux session to show first („Fenster öffnen“), null for the one tmux shows. [a]: the sign-in
+     * [t] was asked for with; if the app is signed in otherwise by now, the ticket goes nowhere. → it started.
      */
-    fun start(t: TermTicket, deviceName: String, window: Int? = null) {
-        val a = api.access() ?: return disconnect()
+    fun start(t: TermTicket, deviceName: String, a: RemoteAccess, window: Int? = null): Boolean {
+        if (!api.still(a)) {
+            mine()
+            return false
+        }
         endSocket(sendBye = true)
         session?.finish()
         session = null
@@ -135,6 +139,7 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
         rows = 0
         _ui.value = TermUi(t.deviceId, t.deviceName.ifBlank { deviceName }, t.tmux, TermPhase.Connecting(), files = t.files != null)
         // the socket opens once the view knows its size (the first `hello` carries it)
+        return true
     }
 
     private val remote = object : TerminalSession.Remote {

@@ -442,6 +442,15 @@ class FilesViewer(
         bytes = null
     }
 
+    /**
+     * Nobody is administrator any more: what was opened as one closes. Only a text with changes stays, so that they are
+     * not lost; it can be copied, but no more saved as administrator.
+     */
+    fun endRoot() {
+        val s = core.now
+        if (s.picture?.w?.root == true || s.text?.let { it.w.root && it.live.toString() == it.was.text } == true) end()
+    }
+
     fun end() {
         look?.cancel()
         stopPicture()

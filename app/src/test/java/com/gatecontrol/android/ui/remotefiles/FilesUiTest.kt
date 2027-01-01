@@ -366,7 +366,7 @@ class FilesUiTest {
         session.core.set { copy(transfers = listOf(TransferUi(1, TransferUi.Kind.UP, "sicherung.tar", TransferUi.State.FAILED, 40_000_000, 100_000_000, note = session.core.why("root_away", true), root = true))) }
         rule.onNodeWithTag("files_menu").performClick()
         rule.onNodeWithText("Übertragungen anzeigen").performClick()
-        rule.onNodeWithText("Die App war länger als 2 Minuten nicht im Vordergrund.", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Die App war länger als etwa 2 Minuten nicht im Vordergrund.", substring = true).assertIsDisplayed()
         shoot("administrator-uebertragung")
     }
 

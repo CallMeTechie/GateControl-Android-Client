@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -322,6 +323,25 @@ class FilesAreaTest {
         assertTrue(closed.await(5, TimeUnit.SECONDS))
         s.idle()
         assertEquals(TransferUi.State.STOPPED, s.state.value.transfers.single { it.name == "haengt.bin" }.state)
+    }
+
+    @Test
+    fun `many that hang take no thread from the rest of the app`() {
+        val stop = java.util.concurrent.CountDownLatch(1)
+        val hung = List(80) { scope.launch { onPhone("phone_read", 60_000, foreign = true) { while (stop.count > 0) try { stop.await() } catch (_: InterruptedException) { } } } }
+        Thread.sleep(500)
+        hung.forEach { it.cancel() }
+        // the threads all of the app shares are free, and so is the phone's own storage
+        val shared = java.util.concurrent.CountDownLatch(1)
+        val own = java.util.concurrent.CountDownLatch(1)
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { shared.countDown() }
+        scope.launch { onPhone("phone_write", 30_000) { own.countDown() } }
+        try {
+            assertTrue(shared.await(3, TimeUnit.SECONDS))
+            assertTrue(own.await(3, TimeUnit.SECONDS))
+        } finally {
+            stop.countDown()
+        }
     }
 
     // ─── Downloads ───
@@ -679,7 +699,7 @@ class FilesAreaTest {
         until("asked") { s.state.value.asks.isNotEmpty() }
         on { s.becomeRoot() }
         until("root") { s.state.value.root }
-        assertTrue(s.state.value.asks.isEmpty())
+        until("the question is gone") { s.state.value.asks.isEmpty() }
         assertFalse("mkdir" in server.seen)
         on { s.endRoot() }
         until("account") { !s.state.value.root }

@@ -145,7 +145,7 @@ class RemoteFiles @Inject constructor(
     private fun link(ref: String, a: RemoteAccess, ofTerminal: Boolean): FilesLink? {
         if (!api.still(a)) return null
         val (url, client) = api.relayClient() ?: return null
-        return if (url == a.url) FilesLink(url, client, ref, ofTerminal, still = { api.still(a) }) else null
+        return if (url == a.url) FilesLink(url, client, ref, ofTerminal, still = { api.still(a) }, access = a) else null
     }
 
     /** A new ticket, only because the person opens the files. null: said on the page why not. */
@@ -221,7 +221,7 @@ class RemoteFiles @Inject constructor(
         s.core.go {
             var fault: String? = null
             try {
-                val items = onPhone("phone_read", LOOK_MS) { read() }
+                val items = onPhone("phone_read", LOOK_MS, foreign = true) { read() }
                 if (_session.value === s) s.transfers.add(items, w)
             } catch (e: FilesFault) {
                 fault = e.code
@@ -277,6 +277,7 @@ class RemoteFiles @Inject constructor(
             FilesRoleReceiver.cancel(context)
             // asleep no clock of the app ran
             if (since > 0 && SystemClock.elapsedRealtime() - since >= ROOT_AWAY_MS) roleOver()
+            _session.value?.front()
         } else {
             awaySince = SystemClock.elapsedRealtime()
             clock()

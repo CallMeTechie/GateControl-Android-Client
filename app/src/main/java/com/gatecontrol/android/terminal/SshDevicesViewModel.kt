@@ -122,8 +122,12 @@ class SshDevicesViewModel @Inject constructor(
 
     fun load() {
         if (!available) return
+        val access = api.access() ?: return
         viewModelScope.launch {
-            when (val r = api.sshDevices()) {
+            val r = api.sshDevices()
+            // signed in otherwise meanwhile: these are the devices of the one before
+            if (!api.still(access)) return@launch
+            when (r) {
                 is RemoteResult.Ok -> {
                     _devices.value = r.value.devices
                     _sshRight.value = r.value.sshRight
@@ -234,13 +238,14 @@ class SshDevicesViewModel @Inject constructor(
             return
         }
         val (choice, record, window) = a
+        val access = api.access() ?: return
         _sheet.value = s.copy(connecting = true, error = null, confirm = null)
         viewModelScope.launch {
             when (val r = api.termTicket(s.device.id, choice, s.device.recording, record, files = s.device.files != null, confirm = confirmed)) {
                 is RemoteResult.Ok -> {
-                    sessions.start(r.value, s.device.name, window.takeIf { choice is TmuxChoice.Attach })
+                    val started = sessions.start(r.value, s.device.name, access, window.takeIf { choice is TmuxChoice.Attach })
                     _sheet.value = null
-                    _open.trySend(Unit)
+                    if (started) _open.trySend(Unit)
                 }
                 is RemoteResult.Failed -> {
                     if (r.code == "host_key_mismatch") lock(s.device.id)

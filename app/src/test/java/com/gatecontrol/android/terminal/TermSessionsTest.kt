@@ -129,7 +129,7 @@ class TermSessionsTest {
     @Test
     fun `connect, ready, output, input, reconnect with a new token, shell_refused ends`() {
         val sessions = sessions()
-        sessions.start(TermTicket(ref, 0L, true, "tmux", 2, "pi-werkstatt"), "pi-werkstatt")
+        sessions.start(TermTicket(ref, 0L, true, "tmux", 2, "pi-werkstatt"), "pi-werkstatt", access)
         val term = sessions.terminal(client)!!
         term.updateSize(80, 24, 10, 20)
 
@@ -178,7 +178,7 @@ class TermSessionsTest {
     fun `an expired ticket goes back to the list, a host key is asked and answered`() {
         coEvery { api.termToken(ref) } returns RemoteResult.Failed("not_found", 404)
         val sessions = sessions()
-        sessions.start(TermTicket(ref, 0L, false, null, 2, "pi"), "pi")
+        sessions.start(TermTicket(ref, 0L, false, null, 2, "pi"), "pi", access)
         sessions.terminal(client)!!.updateSize(80, 24, 10, 20)
         waitFor("expired") { sessions.ui.value?.phase is TermPhase.Failed }
         assertEquals(TermProtocol.Verdict.EXPIRED, (sessions.ui.value!!.phase as TermPhase.Failed).verdict)
@@ -186,7 +186,7 @@ class TermSessionsTest {
         coEvery { api.termToken(ref) } returns RemoteResult.Ok(TermToken("K".repeat(43), "/api/v1/remote/ssh-tunnel"))
         onHello = { it.send("""{"t":"hostkey","hostKey":{"alg":"ssh-ed25519","sha256":"q7Xv2mL0cR9sT4bN8kW1zE5yH3gJ6uA0pD2fK9iO7lM"}}""") }
         val again = sessions()
-        again.start(TermTicket(ref, 0L, false, null, 2, "pi"), "pi")
+        again.start(TermTicket(ref, 0L, false, null, 2, "pi"), "pi", access)
         again.terminal(client)!!.updateSize(80, 24, 10, 20)
         waitFor("host key") { again.ui.value?.phase is TermPhase.HostKey }
         again.answerHostKey(false)
@@ -197,7 +197,7 @@ class TermSessionsTest {
     @Test
     fun `open a window - after ready tmux shows it, a reconnect does not switch again`() {
         val sessions = sessions()
-        sessions.start(TermTicket(ref, 0L, false, "tmux", 2, "pi"), "pi", window = 2)
+        sessions.start(TermTicket(ref, 0L, false, "tmux", 2, "pi"), "pi", access, window = 2)
         sessions.terminal(client)!!.updateSize(80, 24, 10, 20)
         waitFor("window") { received.contains("bin:\u00022") }
 
@@ -216,7 +216,7 @@ class TermSessionsTest {
     @Test
     fun `another account or server ends the session, its ref goes nowhere`() {
         val s = sessions()
-        s.start(TermTicket(ref, Long.MAX_VALUE, false, "tmux", 2, "appserver"), "appserver")
+        s.start(TermTicket(ref, Long.MAX_VALUE, false, "tmux", 2, "appserver"), "appserver", access)
         s.terminal(client)!!.updateSize(80, 24, 10, 20)
         waitFor("ready") { s.ui.value?.phase is TermPhase.Ready }
         assertEquals(1, tokens)
@@ -228,11 +228,23 @@ class TermSessionsTest {
         assertEquals(1, tokens)
 
         // changed between two attempts, before anybody said so
-        s.start(TermTicket(ref, Long.MAX_VALUE, false, "tmux", 2, "appserver"), "appserver")
+        s.start(TermTicket(ref, Long.MAX_VALUE, false, "tmux", 2, "appserver"), "appserver", access)
         access = com.gatecontrol.android.remote.RemoteAccess("https://drei.beispiel/", "drei")
         s.terminal(client)?.updateSize(80, 24, 10, 20)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
         assertEquals(1, tokens)
         assertEquals(null, s.ui.value)
+    }
+
+    @Test
+    fun `a ticket asked for before the change does not start`() {
+        val s = sessions()
+        val before = access
+        access = com.gatecontrol.android.remote.RemoteAccess("https://zwei.beispiel/", "zwei")
+        org.junit.Assert.assertFalse(s.start(TermTicket(ref, Long.MAX_VALUE, false, "tmux", 2, "appserver"), "appserver", before))
+        assertEquals(null, s.ui.value)
+        assertEquals(null, s.terminal(client))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        assertEquals(0, tokens)
     }
 }
