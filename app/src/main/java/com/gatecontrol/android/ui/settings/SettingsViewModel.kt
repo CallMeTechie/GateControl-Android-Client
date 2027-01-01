@@ -339,6 +339,7 @@ class SettingsViewModel @Inject constructor(
                 val leaving = MediaServerSwitch.changes(oldUrl, setupRepository.getApiToken(), url, token)
                 val signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
                 setupRepository.save(url, token, peerId.coerceAtLeast(0), check.samePerson || answer == UnsentAnswer.KEEP)
+                if (answer == UnsentAnswer.SWITCH) signInSwitch.letGo(check)
                 apiClientProvider.invalidate()
                 if (leaving) mediaSwitch.switched(ok = true, sameServer = MediaServerSwitch.sameServer(oldUrl, url), signedOut = signedOut)
                 // New server / token: the old server's policy must not stick.

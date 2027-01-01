@@ -530,6 +530,7 @@ class SetupViewModel @Inject constructor(
                 leaving = MediaServerSwitch.changes(previousUrl, setupRepository.getApiToken(), url, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
                 setupRepository.save(url, token, response.peerId, check.samePerson || answer == UnsentAnswer.KEEP)
+                if (answer == UnsentAnswer.SWITCH) signInSwitch.letGo(check)
                 // Invalidate cached clients so new token is picked up
                 apiClientProvider.invalidate()
 
@@ -647,6 +648,7 @@ class SetupViewModel @Inject constructor(
                 }
 
                 setupRepository.save(serverUrl, token, peerId, samePerson = check?.samePerson == true || answer == UnsentAnswer.KEEP)
+                if (check != null && answer == UnsentAnswer.SWITCH) signInSwitch.letGo(check)
                 setupRepository.saveWireGuardConfig(config)
                 hash?.let { setupRepository.saveConfigHash(it) }
                 apiClientProvider.invalidate()

@@ -99,6 +99,8 @@ class SignInSwitchTest {
         every { commitBatch(*anyVararg()) } answers { firstArg<Array<Pair<String, Any>>>().forEach { stored[it.first] = it.second } }
     }
     private var setup = SetupRepository(secure)
+    private var downloads = 0
+    private val letGo = mutableListOf<String>()
     private val client = mockk<ApiClient>()
     private val provider = mockk<ApiClientProvider> {
         every { getClient(any()) } returns client
@@ -146,7 +148,8 @@ class SignInSwitchTest {
         val cleanup = FormerSignInCleanup(context, setup, listOf(shopping, drops, chats, notizen, profiles))
         val switch = SignInSwitcher(
             setup, provider, settings,
-            listOf(UnsentKind.MESSAGES to chats, UnsentKind.SHOPPING to shopping, UnsentKind.NOTES to notizen, UnsentKind.TRANSFERS to drops),
+            listOf(UnsentKind.MESSAGES to chats, UnsentKind.SHOPPING to shopping, UnsentKind.NOTES to notizen, UnsentKind.TRANSFERS to drops, UnsentKind.DOWNLOADS to object : com.gatecontrol.android.data.HoldsUnsent { override suspend fun unsent() = downloads }),
+            { letGo += it },
         )
 
         fun setupScreen() = SetupViewModel(
@@ -689,5 +692,17 @@ class SignInSwitchTest {
         app.cleanup.clean()
         assertEquals("gc_new", setup.getApiToken())
         assertEquals(0, app.shopping.unsent() + app.notizen.unsent() + app.drops.unsent())
+    }
+
+    @Test
+    fun `downloads named in the question go with the answer, not with the others`() = runBlocking {
+        val former = setup.signIn().owner
+        downloads = 2
+        unclear(UnsentAnswer.LATER)
+        unclear(UnsentAnswer.KEEP)
+        assertEquals(emptyList<String>(), letGo)
+        setup.save(one, "gc_one", 3, samePerson = true)
+        unclear(UnsentAnswer.SWITCH)
+        assertEquals(listOf(former), letGo)
     }
 }

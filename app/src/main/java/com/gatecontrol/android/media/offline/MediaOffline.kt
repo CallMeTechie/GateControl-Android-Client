@@ -269,6 +269,9 @@ class MediaOffline internal constructor(
 
     override suspend fun dropFormer(owner: String) = withContext(Dispatchers.IO) { owners.settle() }
 
+    /** What was loaded under [former] goes: the person was asked. */
+    suspend fun letGo(former: String) = withContext(Dispatchers.IO) { owners.letGo(former) }
+
     /** Another sign-in: its profile says whether it is another person too ([MediaOfflineOwner]). */
     override suspend fun changed() {
         scope.launch { profile.get().refresh() }

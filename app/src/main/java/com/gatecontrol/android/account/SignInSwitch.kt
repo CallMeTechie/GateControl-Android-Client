@@ -62,13 +62,19 @@ data class Unsent(
 /** Before another server or token is saved: is it still the same person, and what would be lost if not? */
 interface SignInSwitch {
     /** [samePerson]: everything on the phone stays theirs. Otherwise [unsent] is asked about first. */
-    data class Check(val samePerson: Boolean, val unsent: Unsent)
+    data class Check(val samePerson: Boolean, val unsent: Unsent, /** The key of the sign-in before. */ val former: String = "")
 
     /**
      * [token] null: not known yet (a setup code) — only says something about another server. Null: Android does not give
      * the stored sign-in away at the moment, so nobody knows what would be lost — stop and try again.
      */
     suspend fun check(serverUrl: String, token: String?): Check?
+
+    /**
+     * The person read in [check] what goes and switched all the same; the new sign-in is stored. Downloads named there go
+     * too, though it may not be certain that somebody else is signed in now.
+     */
+    suspend fun letGo(check: Check) = Unit
 
     companion object {
         /** Nothing to ask (tests). */
@@ -84,6 +90,7 @@ class SignInSwitcher(
     private val apiClientProvider: ApiClientProvider,
     private val settings: SettingsRepository,
     private val holders: List<Pair<UnsentKind, HoldsUnsent>>,
+    private val letDownloadsGo: suspend (former: String) -> Unit = {},
 ) : SignInSwitch {
 
     @Inject
@@ -113,6 +120,7 @@ class SignInSwitcher(
             UnsentKind.INPUTS to OpenInputs,
             UnsentKind.DOWNLOADS to downloads,
         ),
+        downloads::letGo,
     )
 
     override suspend fun check(serverUrl: String, token: String?): SignInSwitch.Check? {
@@ -131,9 +139,22 @@ class SignInSwitcher(
                 PersonMark.Verdict.NEW_NAME, PersonMark.Verdict.UNKNOWN -> Unclear((now as Person.Known).name)
                 else -> null
             }
-            return SignInSwitch.Check(false, unsent().copy(unclear = unclear, personUnknown = now == Person.NoAnswer || before == Person.NoAnswer))
+            return SignInSwitch.Check(false, unsent().copy(unclear = unclear, personUnknown = now == Person.NoAnswer || before == Person.NoAnswer), old.owner)
         }
         return SignInSwitch.Check(false, unsent())
+    }
+
+    override suspend fun letGo(check: SignInSwitch.Check) {
+        if (check.former.isNotEmpty() && (check.unsent.counts[UnsentKind.DOWNLOADS] ?: 0) > 0) {
+            try {
+                letDownloadsGo(check.former)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // the new sign-in is stored and counts all the same
+                Timber.w("Sign-in: downloads not let go (%s)", e.javaClass.simpleName)
+            }
+        }
     }
 
     private sealed interface Person {

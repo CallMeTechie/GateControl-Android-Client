@@ -66,6 +66,14 @@ class MediaOfflineOwner(
         people.keep(store.items.value.mapNotNull { it.owner }.toSet() + now.owner)
     }
 
+    /** The person let go of what was loaded under the sign-in [former] (they were asked), now that another one is there. */
+    @Synchronized
+    fun letGo(former: String) {
+        val now = present() ?: return
+        if (former == now.owner) return
+        store.items.value.filter { it.owner == former && !ownAccess(it.sourceId) }.forEach { store.remove(it.id) }
+    }
+
     /** Who is signed in; null while nobody is, or nobody can say. */
     private fun present(): SignIn? = setup.readSignIn()?.takeIf { it.complete && !setup.isExpired() }
 }

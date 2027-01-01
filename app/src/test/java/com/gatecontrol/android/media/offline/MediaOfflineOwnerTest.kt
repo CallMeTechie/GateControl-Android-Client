@@ -268,4 +268,18 @@ class MediaOfflineOwnerTest {
         says(8, "Ben Muster", x)
         until { o.items.value.isEmpty() }
     }
+
+    @Test
+    fun `not certain, but the person let go of them - the downloads of that sign-in go, no others`() = runBlocking {
+        val o = start()
+        val id = watched(o)
+        val former = app.setup.signIn().owner
+        o.letGo(former)
+        assertNotNull("still signed in there", o.store.get(id))
+        app.other()
+        o.letGo("somebody")
+        assertNotNull(o.store.get(id))
+        o.letGo(former)
+        assertEquals(0, o.items.value.size)
+    }
 }
