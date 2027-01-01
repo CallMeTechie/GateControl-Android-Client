@@ -4,6 +4,7 @@
     <string name="account_unsent_question">This is lost when you switch. Switch anyway?</string>
     <string name="account_unsent_switch">Switch</string>
     <string name="account_person_unknown">The server does not say right now whether this is still your account. If you try again later and it is yours, everything stays.</string>
+    <string name="account_keeps_changing">The sign-in or what waits kept changing meanwhile. Nothing was changed. Try again in a moment.</string>
     <string name="account_unclear_title">Is this yours?</string>
     <string name="account_unclear_waiting">This is still on this phone and not sent:</string>
     <!-- As above, with downloads among it: they are kept or deleted, never sent. -->

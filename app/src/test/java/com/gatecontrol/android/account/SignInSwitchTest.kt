@@ -838,7 +838,7 @@ class SignInSwitchTest {
         }
         val first = always.check(one, "gc_new").decide { UnsentAnswer.SWITCH }!!
         val r = runCatching { always.store(setup, first, { always.check(one, "gc_new") }, { asked++; UnsentAnswer.SWITCH }) { error("stored") } }
-        assertEquals("sign-in keeps changing", r.exceptionOrNull()?.message)
+        assertEquals(com.gatecontrol.android.R.string.account_keeps_changing, (r.exceptionOrNull() as? SignInStopped)?.text)
         assertEquals(10, asked)
         assertEquals("gc_one", setup.getApiToken())
     }

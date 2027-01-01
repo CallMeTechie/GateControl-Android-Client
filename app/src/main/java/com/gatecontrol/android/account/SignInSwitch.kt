@@ -1,5 +1,6 @@
 package com.gatecontrol.android.account
 
+import com.gatecontrol.android.R
 import com.gatecontrol.android.chat.ChatRepository
 import com.gatecontrol.android.common.ServerAddress
 import com.gatecontrol.android.data.HoldsUnsent
@@ -126,8 +127,11 @@ suspend fun SignInSwitch.store(
         }
         now = again().decide(ask) ?: return null
     }
-    throw IllegalStateException("sign-in keeps changing")
+    throw SignInStopped(R.string.account_keeps_changing)
 }
+
+/** The change of the sign-in stopped, nothing was stored; [text] says why. */
+class SignInStopped(val text: Int) : Exception("sign-in not changed")
 
 private const val MAX_ROUNDS = 10
 
