@@ -200,6 +200,8 @@ class DriveWrittenTest {
         val files = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, String>>()
         @Volatile var online = true
         @Volatile var loseAnswer = false
+        /** The content it answers with a 500. */
+        @Volatile var stumbles: String? = null
         private val media = java.util.concurrent.ConcurrentHashMap<String, String>()
 
         private fun node(name: String) = DNode(1, "mine:2", 5, name, false, 1, null, "m", files[name]!!.first, null, null, null)
@@ -212,7 +214,8 @@ class DriveWrittenTest {
                 else DResult.Ok(DUploadCheck(there != null, there != null && sha(there.second) == thirdArg<String>(), there?.let { node(secondArg()) }))
             }
             coEvery { api.upload(any<File>(), any(), any()) } answers {
-                if (!online) DResult.Offline else DResult.Ok("m${media.size}".also { media[it] = firstArg<File>().readText() })
+                val text = firstArg<File>().readText()
+                if (!online) DResult.Offline else if (text == stumbles) DResult.Failed("http_500", 500) else DResult.Ok("m${media.size}".also { media[it] = text })
             }
             coEvery { api.commit(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 var name = thirdArg<String>()
@@ -224,7 +227,6 @@ class DriveWrittenTest {
             }
         }
 
-        fun put(id: String, text: String) { media[id] = text }
         fun opened() = node("Brief.txt")
         fun contents() = files.mapValues { it.value.second }.toSortedMap().toMap()
     }
@@ -257,20 +259,18 @@ class DriveWrittenTest {
     fun `the first save rests, the second goes through - the first does not come on top of it`() = runBlocking {
         val server = Server().apply { files["Brief.txt"] = 3 to "alt" }
         val t = transfers()
+        t.retryMs = 50
         val opened = server.opened()
-        coEvery { api.upload(any<File>(), any(), any()) } returnsMany listOf(DResult.Failed("http_500", 500))
+        server.stumbles = "eins"
         t.change(opened, "eins")
         t.until { it.code == "network_wait" }
-        val first = written().single()
-        // from now on Drive answers again; the first is still resting
-        val fresh = Server().apply { files["Brief.txt"] = 3 to "alt" }
-        coEvery { api.upload(match<File> { it == first }, any(), any()) } returns DResult.Failed("http_500", 500)
         t.change(opened, "zwei")
-        withTimeout(5_000) { while (fresh.contents()["Brief.txt"] != "zwei") delay(20) }
-        coEvery { api.upload(match<File> { it == first }, any(), any()) } returns DResult.Ok("m0")
-        fresh.put("m0", "eins")
-        transfers().ended(1)
-        assertEquals(mapOf("Brief.txt" to "zwei", "Brief (2).txt" to "eins"), fresh.contents())
+        t.ended(1)
+        assertEquals(mapOf("Brief.txt" to "zwei"), server.contents())
+        // Drive takes it again
+        server.stumbles = null
+        t.ended(2)
+        assertEquals(mapOf("Brief.txt" to "zwei", "Brief (2).txt" to "eins"), server.contents())
     }
 
     @Test
