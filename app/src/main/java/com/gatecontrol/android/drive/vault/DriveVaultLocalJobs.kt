@@ -1,6 +1,9 @@
 package com.gatecontrol.android.drive.vault
 
 import android.content.Context
+import com.gatecontrol.android.data.KeepsSignInData
+import com.gatecontrol.android.data.asContext
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.drive.DNode
 import com.gatecontrol.android.drive.DResult
 import com.gatecontrol.android.drive.DVault
@@ -11,11 +14,14 @@ import com.gatecontrol.android.drive.DriveJson
 import com.gatecontrol.android.drive.DriveOfflineStore
 import com.gatecontrol.android.drive.notOk
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,7 +58,9 @@ class DriveVaultLocalJobs internal constructor(
     private val tmpDir: () -> File,
     /** The server this phone is signed in to (written with the folder). */
     private val serverUrl: () -> String = { "" },
-) {
+    /** A job belongs to the sign-in it was asked for under: after a change it stops, and what is here stays. */
+    private val signIn: () -> CoroutineContext = { EmptyCoroutineContext },
+) : KeepsSignInData {
     @Inject constructor(
         @ApplicationContext context: Context,
         api: DriveApi,
@@ -79,6 +87,7 @@ class DriveVaultLocalJobs internal constructor(
         work = { DriveVaultLocalWork.start(context) },
         tmpDir = { File(context.cacheDir, "drive-vault-local") },
         serverUrl = { setup.getServerUrl() },
+        signIn = { setup.signIn().asContext() },
     )
 
     /** What a job needs of the open vault. */
@@ -132,7 +141,7 @@ class DriveVaultLocalJobs internal constructor(
     val progress: StateFlow<Map<Long, Progress>> = _progress.asStateFlow()
 
     /** A job asked for and not yet run by the work: the device's key pair is taken for it now (just confirmed). */
-    private class Request(val kind: Kind, val vault: DVault, val node: DNode, val name: String, val pair: DriveVaultCrypto.KeyPair, val keepOffline: Boolean)
+    private class Request(val kind: Kind, val vault: DVault, val node: DNode, val name: String, val pair: DriveVaultCrypto.KeyPair, val keepOffline: Boolean, val signIn: CoroutineContext)
 
     private val queue = ArrayDeque<Request>()
     private val running = HashMap<Long, Job>()
@@ -150,11 +159,11 @@ class DriveVaultLocalJobs internal constructor(
      * after the person confirmed (it proves this device at the end and is overwritten then).
      */
     fun move(vault: DVault, node: DNode, name: String, pair: DriveVaultCrypto.KeyPair) =
-        enqueue(Request(Kind.MOVE, vault, node, name, pair, keepOffline = false))
+        enqueue(Request(Kind.MOVE, vault, node, name, pair, keepOffline = false, signIn()))
 
     /** Back to the server (the placeholder [node]); [keepOffline]: the copy stays here as "zusätzlich offline". */
     fun back(vault: DVault, node: DNode, name: String, pair: DriveVaultCrypto.KeyPair, keepOffline: Boolean) =
-        enqueue(Request(Kind.BACK, vault, node, name, pair, keepOffline))
+        enqueue(Request(Kind.BACK, vault, node, name, pair, keepOffline, signIn()))
 
     @Synchronized
     private fun enqueue(r: Request) {
@@ -171,7 +180,7 @@ class DriveVaultLocalJobs internal constructor(
     suspend fun drain(onProgress: (Progress) -> Unit = {}) {
         while (true) {
             val r = synchronized(this) { queue.removeFirstOrNull() } ?: return
-            val job = scope.launch { run(r) }
+            val job = scope.launch(r.signIn) { run(r) }
             synchronized(this) { running[r.node.id] = job }
             val watch = scope.launch {
                 progress.collect { m -> m[r.node.id]?.let(onProgress) }
@@ -217,6 +226,23 @@ class DriveVaultLocalJobs internal constructor(
         }
     }
 
+    override suspend fun dropFormer(owner: String) = Unit
+
+    /**
+     * Somebody else is signed in: no job goes on under that account, and the names of the folders leave the screen. The
+     * folders themselves stay: this phone may hold their only copy. Once the former person opens the vault again, a job
+     * that was cut off shows "Weiter" ([stalled]).
+     */
+    override suspend fun changed() {
+        val jobs = synchronized(this) {
+            queue.forEach { it.pair.wipe() }
+            queue.clear()
+            running.values.toList()
+        }
+        jobs.forEach { it.cancelAndJoin() }
+        _progress.value = emptyMap()
+    }
+
     private suspend fun run(r: Request) {
         try {
             session.busy {
@@ -239,11 +265,11 @@ class DriveVaultLocalJobs internal constructor(
     }
 
     /** Keeps the lease on the server while [block] runs. */
-    private suspend fun <T> leased(vaultId: String, nodeId: Long, deviceId: String, block: suspend () -> T): T {
-        val lease = scope.launch {
+    private suspend fun <T> leased(r: Request, deviceId: String, block: suspend () -> T): T {
+        val lease = scope.launch(r.signIn) {
             while (isActive) {
                 delay(DriveVaultLocalLogic.LEASE_EVERY_MS)
-                api.vaultLocalLease(vaultId, nodeId, deviceId)
+                api.vaultLocalLease(r.vault.id, r.node.id, deviceId)
             }
         }
         try {
@@ -298,7 +324,7 @@ class DriveVaultLocalJobs internal constructor(
         }
         var manifest = start.value.items
         try {
-            leased(vaultId, nodeId, deviceId) {
+            leased(r, deviceId) {
                 var tries = 0
                 while (true) {
                     folder = fetchAll(r, store.get(nodeId)!!, manifest, lk)
@@ -482,7 +508,7 @@ class DriveVaultLocalJobs internal constructor(
         store.update(nodeId) { it.copy(state = DriveVaultLocalFolder.State.RETURNING) }
         val lkKeys: (Int) -> ByteArray? = { v -> if (v == DriveVaultCrypto.LOCAL_KEY_VERSION) lk else null }
         try {
-            leased(vaultId, nodeId, deviceId) {
+            leased(r, deviceId) {
                 val all = DriveVaultLocalLogic.reachable(start)
                 val files = all.filter { !it.isDir }
                 set(nodeId) { it.copy(total = files.size, done = files.count { f -> f.up != null }, checked = files.count { f -> f.up != null }) }

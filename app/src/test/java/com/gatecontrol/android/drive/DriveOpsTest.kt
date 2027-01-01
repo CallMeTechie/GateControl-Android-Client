@@ -246,4 +246,20 @@ class DriveOpsTest {
         assertTrue(files.all { it.state == "waiting" })
         assertEquals(1, DriveBulk.waitingFiles(nodes, max = 1).size)
     }
+
+    @Test
+    fun `somebody else signed in - no job and no name of the former one is left, nothing more is asked`() = runTest {
+        coEvery { api.startOp(any(), any(), any(), any()) } returns DResult.Ok(op("running", 2))
+        coEvery { api.op(id) } returns DResult.Ok(op("running", 2))
+        val ops = ops()
+        ops.start("move", listOf(1, 2), 7L, null, "PXL_20261020.jpg", "FEC")
+        ops.markFresh(listOf(3))
+        runCurrent()
+        ops.changed()
+        advanceTimeBy(DriveOps.POLL_MS * 5)
+        runCurrent()
+        assertTrue(ops.jobs.value.isEmpty())
+        assertTrue(ops.fresh.value.isEmpty())
+        coVerify(exactly = 0) { api.op(any()) }
+    }
 }

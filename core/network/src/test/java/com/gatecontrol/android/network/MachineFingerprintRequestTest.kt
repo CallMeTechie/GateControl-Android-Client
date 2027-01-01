@@ -6,6 +6,7 @@ import com.gatecontrol.android.data.MachineFingerprint
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
@@ -182,5 +183,42 @@ class MachineFingerprintRequestTest {
         assertEquals(MachineBindingError.INVALID, MachineBindingError.fromResponse(400, "{\"error\":\"Ungültiges Fingerprint-Format\"}"))
         assertNull(MachineBindingError.fromResponse(500, "bound to a different machine"))
         assertNull(MachineBindingError.fromResponse(403, null))
+    }
+
+    @Test
+    fun `a body is not sent on to another host`() {
+        val http = provider.buildOkHttpClient(server.url("/").toString())
+        for (code in listOf(307, 308)) {
+            server.enqueue(MockResponse().setResponseCode(code).setHeader("Location", foreign.url("/steal")))
+            foreign.enqueue(ok())
+            org.junit.jupiter.api.Assertions.assertThrows(RedirectedAwayException::class.java) {
+                http.newCall(Request.Builder().url(server.url("/api/v1/client/enroll")).post("code".toRequestBody()).build()).execute().close()
+            }
+        }
+        assertEquals(0, foreign.requestCount)
+    }
+
+    @Test
+    fun `a body goes on within the server`() {
+        server.enqueue(MockResponse().setResponseCode(308).setHeader("Location", server.url("/neu")))
+        server.enqueue(ok())
+        provider.buildOkHttpClient(server.url("/").toString()).newCall(Request.Builder().url(server.url("/alt")).post("code".toRequestBody()).build()).execute().close()
+        server.takeRequest()
+        assertEquals("code", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun `the same host name from http to https may have the body, no other one`() {
+        fun goes(from: String, to: String): Boolean {
+            val request = Request.Builder().url(to).header("X-API-Token", "gc_token").post("code".toRequestBody()).build()
+            val chain = mockk<okhttp3.Interceptor.Chain> {
+                every { request() } returns request
+                every { proceed(any()) } returns mockk()
+            }
+            return runCatching { ServerScopedHeadersInterceptor(from.toHttpUrl()) { fingerprint }.intercept(chain) }.isSuccess
+        }
+        assertEquals(true, goes("http://gate.example", "https://gate.example/x"))
+        assertEquals(false, goes("https://gate.example", "http://gate.example/x"))
+        assertEquals(false, goes("http://gate.example", "https://other.example/x"))
     }
 }

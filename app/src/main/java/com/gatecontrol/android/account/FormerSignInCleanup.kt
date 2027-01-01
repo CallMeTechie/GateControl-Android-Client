@@ -19,11 +19,13 @@ import com.gatecontrol.android.drive.DriveLive
 import com.gatecontrol.android.drive.DriveLocal
 import com.gatecontrol.android.drive.DriveNodeResolver
 import com.gatecontrol.android.drive.DriveOffline
+import com.gatecontrol.android.drive.DriveOps
 import com.gatecontrol.android.drive.DrivePlacesPrefs
 import com.gatecontrol.android.drive.DriveTransfers
 import com.gatecontrol.android.drive.backup.DriveBackup
 import com.gatecontrol.android.drive.backup.DriveFolderBackup
 import com.gatecontrol.android.drive.backup.DrivePhotoLabels
+import com.gatecontrol.android.drive.vault.DriveVaultLocalJobs
 import com.gatecontrol.android.drive.work.DriveWorkStore
 import com.gatecontrol.android.familie.FamilieRepository
 import com.gatecontrol.android.familie.emergency.EmergencyRepository
@@ -41,10 +43,10 @@ import com.gatecontrol.android.gatedrop.GateDropSendWorker
 import com.gatecontrol.android.gatedrop.GateDropStore
 import com.gatecontrol.android.location.LocationShareRepository
 import com.gatecontrol.android.logbook.LogbookRepository
-import com.gatecontrol.android.notizen.NotizenRepository
-import com.gatecontrol.android.notizen.NotizenShopping
 import com.gatecontrol.android.media.offline.MediaOffline
 import com.gatecontrol.android.notify.PushRepository
+import com.gatecontrol.android.notizen.NotizenRepository
+import com.gatecontrol.android.notizen.NotizenShopping
 import com.gatecontrol.android.profile.ProfileRepository
 import com.gatecontrol.android.quickactions.QuickActionRepository
 import com.gatecontrol.android.remote.ScreenShareRepository
@@ -116,7 +118,9 @@ class FormerSignInCleanup(
         vault: VaultRepository,
         mediaDownloads: MediaOffline,
         notices: PushRepository,
-    ) : this(context, setup, listOf(emergency, familie, presence, geofences, shopping, school, internet, rules, logbook, chatExtras, door, dns, location, quickActions, hubShopping, gateDrop, driveTransfers, driveBackup, driveFolders, drivePlaces, driveLabels, driveWork, screenShare, driveLive, driveLocal, driveNodes, driveOffline, driveFiling, chats, notizen, profile, vault, mediaDownloads, notices),
+        driveOps: DriveOps,
+        driveVaultJobs: DriveVaultLocalJobs,
+    ) : this(context, setup, listOf(emergency, familie, presence, geofences, shopping, school, internet, rules, logbook, chatExtras, door, dns, location, quickActions, hubShopping, gateDrop, driveTransfers, driveBackup, driveFolders, drivePlaces, driveLabels, driveWork, screenShare, driveLive, driveLocal, driveNodes, driveOffline, driveFiling, chats, notizen, profile, vault, mediaDownloads, notices, driveOps, driveVaultJobs),
         driveCache::clear,
     )
 

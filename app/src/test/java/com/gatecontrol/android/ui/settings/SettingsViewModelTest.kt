@@ -447,4 +447,39 @@ class SettingsViewModelTest {
         assertFalse(viewModel.uiState.value.supportDialogVisible)
         assertEquals(UiText.Res(R.string.support_not_configured), viewModel.uiState.value.supportMessage)
     }
+
+    /** Storing the new access data fails, or not: what [SettingsViewModel] does in which order. */
+    private fun switchServer(dir: java.io.File, stored: () -> Unit): Pair<List<String>, Int> {
+        val folders = com.gatecontrol.android.drive.vault.DriveVaultLocalStore(java.io.File(dir, "d"), java.io.File(dir, "k"))
+        folders.put(
+            com.gatecontrol.android.drive.vault.DriveVaultLocalFolder(
+                "https://gate.example.com", "Vt9bJm0n2QwErTyUiOpAsD", 10, 1, "mine:1", null, "dev",
+                com.gatecontrol.android.drive.vault.DriveVaultLocalFolder.State.LOCAL, since = 1,
+            ),
+        )
+        val order = mutableListOf<String>()
+        val switch = object : com.gatecontrol.android.media.server.MediaServerSwitch {
+            override suspend fun leaving() = true.also { order += "leaving" }
+            override fun switched(ok: Boolean, sameServer: Boolean, signedOut: Boolean) { order += "switched:$ok:$sameServer:$signedOut" }
+        }
+        every { setupRepository.save(any(), any(), any(), any()) } answers { stored() }
+        coEvery { apiClient.pingWithToken(any()) } returns PingResponse(ok = true, version = "1.0.0", timestamp = "2026-04-05")
+        val vm = SettingsViewModel(
+            setupRepository, settingsRepository, apiClientProvider, licenseRepository, supportBundleCollector, supportBundleUploader,
+            com.gatecontrol.android.service.fakeClientPolicyManager(), machineFingerprint, switch, localFolders = folders,
+        ).also { models += it }
+        vm.saveServerDroppingLocal("https://other.example.com", "gc_othertoken123456")
+        testDispatcher.scheduler.advanceUntilIdle()
+        return order to folders.load().size
+    }
+
+    @Test
+    fun `storing the new server fails - the folders only here stay, Jellyfin is signed in again`(@org.junit.jupiter.api.io.TempDir dir: java.io.File) = runTest {
+        assertEquals(listOf("leaving", "switched:false:true:true") to 1, switchServer(dir) { throw IllegalStateException("storage") })
+    }
+
+    @Test
+    fun `the new server is stored - then the folders only here go`(@org.junit.jupiter.api.io.TempDir dir: java.io.File) = runTest {
+        assertEquals(listOf("leaving", "switched:true:false:true") to 0, switchServer(dir) {})
+    }
 }

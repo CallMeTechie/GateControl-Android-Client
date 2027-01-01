@@ -293,6 +293,8 @@ class DriveTransfers @Inject constructor(
         /** So many failures in a row are bad luck, more are trouble. */
         private const val FEW = 3
         private const val REST_MAX_MS = 6 * 3600_000L
+        /** The longest silence while a scan of today waits: it exists nowhere else, and the person looks for it in Drive. */
+        private const val SCAN_MAX_MS = 3600_000L
         private const val SLACK_MS = 5_000L
         private const val SETTLE_MS = 500L
         private const val NUDGE_MS = 5 * 60_000L
@@ -439,6 +441,12 @@ class DriveTransfers @Inject constructor(
         val now = System.currentTimeMillis()
         val (sending, rests) = mutex.withLock { (queue + listOfNotNull(current)).any { it.kept != null } to resting.any { it.kept != null } }
         if (!sending && !rests || setup.isExpired() || _paused.value) return unplan()
+        val longest = longest()
+        // a scan came into a long silence: it does not wait for its end
+        if (offlineUntil - now > longest) {
+            offlineUntil = now + longest
+            written.offline = silent to offlineUntil
+        }
         val wanted = when {
             sending && network.waitsForWifi() -> 0
             sending && offlineWait?.isActive == true -> offlineUntil - now
@@ -448,7 +456,13 @@ class DriveTransfers @Inject constructor(
         }
         // The app and Android may see the same thing differently (is there a network, does it cost something, can the sign-in
         // be read): without a pause of its own, growing while the jobs achieve nothing, they would start each other for ever.
-        plan(maxOf(wanted, (retryMs shl idle.coerceAtMost(20)).coerceAtMost(REST_MAX_MS)))
+        plan(maxOf(wanted, (retryMs shl idle.coerceAtMost(20)).coerceAtMost(longest)))
+    }
+
+    /** How long a pause while Drive gives no answer may be at most. */
+    private suspend fun longest(): Long = mutex.withLock {
+        val now = System.currentTimeMillis()
+        if ((queue + listOfNotNull(current) + resting).any { it.scan && it.kept != null && now - (it.mtime ?: 0) in 0 until DAY_MS }) SCAN_MAX_MS else REST_MAX_MS
     }
 
     /** False: too much waits already, another app should not save here now ([DriveWritten.room]). */
@@ -820,7 +834,7 @@ class DriveTransfers @Inject constructor(
         if (network.online()) {
             // what an earlier run left counts, also when this comes before [restore]
             silent = maxOf(silent, written.offline.first)
-            offlineUntil = System.currentTimeMillis() + (retryMs shl silent.coerceAtMost(20)).coerceAtMost(REST_MAX_MS)
+            offlineUntil = System.currentTimeMillis() + (retryMs shl silent.coerceAtMost(20)).coerceAtMost(longest())
             silent++
             written.offline = silent to offlineUntil
         } else {

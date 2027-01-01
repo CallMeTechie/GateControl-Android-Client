@@ -1,5 +1,6 @@
 package com.gatecontrol.android.drive.vault
 
+import com.gatecontrol.android.data.asContext
 import com.gatecontrol.android.drive.DNode
 import com.gatecontrol.android.drive.DResult
 import com.gatecontrol.android.drive.DVault
@@ -14,6 +15,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -67,7 +69,7 @@ class DriveVaultLocalJobsTest {
 
     private class Env(val api: DriveApi, val store: DriveVaultLocalStore, val jobs: DriveVaultLocalJobs, val dropped: MutableList<Long>, val kept: MutableList<Long>)
 
-    private fun env(dir: File, now: Long = 1_000_000L): Env {
+    private fun env(dir: File, now: Long = 1_000_000L, signIn: () -> kotlin.coroutines.CoroutineContext = { kotlin.coroutines.EmptyCoroutineContext }): Env {
         val api = mockk<DriveApi>(relaxed = true)
         val store = DriveVaultLocalStore(File(dir, "data"), File(dir, "keys"))
         val dropped = mutableListOf<Long>()
@@ -90,6 +92,7 @@ class DriveVaultLocalJobsTest {
             now = { now },
             tmpDir = { File(dir, "tmp") },
             serverUrl = { "srv" },
+            signIn = signIn,
         )
         return Env(api, store, jobs, dropped, kept)
     }
@@ -272,5 +275,39 @@ class DriveVaultLocalJobsTest {
         coEvery { e.api.vaultLocalForget(vaultId, 10, deviceId, DriveVaultCrypto.b64u(secret)) } returns DResult.Ok(Unit)
         assertTrue(runBlocking { e.jobs.deleteHere(10, DriveVaultCrypto.keyFromSeed(device.privateKey)) } is DResult.Ok)
         assertNull(e.store.get(10))
+    }
+
+    @Test
+    fun `somebody else signed in during the way back - it stops, the only copy stays`(@TempDir dir: File) {
+        val e = moved(dir)
+        val reached = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { e.api.vaultLocalReturn(vaultId, 10, deviceId) } returns DResult.Ok(DVaultLocalState(localState(DVaultLocal.STATE_RETURNING)))
+        coEvery { e.api.createVaultFolder(any(), any(), any()) } coAnswers { reached.complete(Unit); kotlinx.coroutines.awaitCancellation() }
+        e.jobs.back(vault, folderNode, "Ausweise", DriveVaultCrypto.keyFromSeed(device.privateKey), keepOffline = false)
+        runBlocking {
+            val work = launch(kotlinx.coroutines.Dispatchers.IO) { e.jobs.drain() }
+            reached.await()
+            e.jobs.changed()
+            kotlinx.coroutines.withTimeout(5_000) { work.join() }
+        }
+        assertTrue(e.jobs.progress.value.isEmpty(), "no name of the former one on the screen")
+        assertArrayEquals(plainA, plainOf(e, 21))
+        coVerify(exactly = 0) { e.api.vaultLocalReturnCommit(any(), any(), any(), any(), any()) }
+        // the vault opened again: "Weiter"
+        e.jobs.stalled(e.store.get(10)!!, "Ausweise")
+        assertEquals("stopped", e.jobs.progress.value[10]!!.error)
+    }
+
+    @Test
+    fun `a job runs under the sign-in it was asked for, also when it starts later`(@TempDir dir: File) {
+        var now = com.gatecontrol.android.data.SignIn("https://one.example", "a")
+        val seen = java.util.concurrent.CopyOnWriteArrayList<com.gatecontrol.android.data.SignIn?>()
+        val e = env(dir, signIn = { now.asContext() })
+        coEvery { e.api.vaultLocalStart(any(), any(), any()) } coAnswers { seen += com.gatecontrol.android.data.SignIn.bound(); DResult.Offline }
+        e.jobs.move(vault, folderNode, "Ausweise", DriveVaultCrypto.keyFromSeed(device.privateKey))
+        val asked = now
+        now = com.gatecontrol.android.data.SignIn("https://one.example", "b")
+        runBlocking { e.jobs.drain() }
+        assertEquals(listOf(asked), seen.toList())
     }
 }

@@ -1,6 +1,7 @@
 package com.gatecontrol.android.drive
 
 import android.os.SystemClock
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.support.CrashReports
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,13 +41,24 @@ class DriveOps internal constructor(
     private val scope: CoroutineScope,
     /** Milliseconds since boot (tests: the virtual time). */
     private val clock: () -> Long,
-) {
+) : KeepsSignInData {
     @Inject constructor(api: DriveApi, live: DriveLive) : this(
         api,
         live,
         CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler),
         { SystemClock.elapsedRealtime() },
     )
+
+    override suspend fun dropFormer(owner: String) = Unit
+
+    /** Somebody else is signed in: the names of the former one's files go, and their jobs are not asked about any more. */
+    override suspend fun changed() {
+        _jobs.value = emptyMap()
+        _fresh.value = emptySet()
+        lastEvent.clear()
+        cancelled.clear()
+        restored = false
+    }
 
     /**
      * A job followed here: the server's state ([op]) and what the app knows besides — the first item's name ([title])

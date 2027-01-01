@@ -312,6 +312,9 @@ class SettingsViewModel @Inject constructor(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
+            // signed out of Jellyfin, and the new access data are not stored yet: undone when that fails
+            var leaving = false
+            var signedOut = false
             try {
                 apiClientProvider.invalidate()
                 val client = apiClientProvider.getClient(url)
@@ -330,15 +333,17 @@ class SettingsViewModel @Inject constructor(
                     _uiState.update { it.copy(isLoading = false) }
                     return@launch
                 }
-                if (dropLocal) localFolders?.let { store -> store.load().keys.toList().forEach(store::remove) }
-
                 // the old token still counts: this device is signed out of Jellyfin first (never blocks the change)
                 val oldUrl = setupRepository.getServerUrl()
-                val leaving = MediaServerSwitch.changes(oldUrl, setupRepository.getApiToken(), url, token)
-                val signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
+                leaving = MediaServerSwitch.changes(oldUrl, setupRepository.getApiToken(), url, token)
+                signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
                 setupRepository.save(url, token, peerId.coerceAtLeast(0), check.samePerson)
+                val left = leaving
+                leaving = false
+                // only now: had storing the access data failed, this phone's only copies would be gone for nothing
+                if (dropLocal) localFolders?.let { store -> store.load().keys.toList().forEach(store::remove) }
                 apiClientProvider.invalidate()
-                if (leaving) mediaSwitch.switched(ok = true, sameServer = MediaServerSwitch.sameServer(oldUrl, url), signedOut = signedOut)
+                if (left) mediaSwitch.switched(ok = true, sameServer = MediaServerSwitch.sameServer(oldUrl, url), signedOut = signedOut)
                 // New server / token: the old server's policy must not stick.
                 clientPolicyManager.reset()
                 _uiState.update {
@@ -351,6 +356,7 @@ class SettingsViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Failed to save server settings")
+                if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
