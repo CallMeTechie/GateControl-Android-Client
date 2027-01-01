@@ -35,7 +35,7 @@ class DriveUploadWorker(appContext: Context, params: WorkerParameters) : Corouti
     override suspend fun doWork(): Result {
         val transfers = DriveUploadWork.transfers(applicationContext)
         // not through by then: Android would stop this soon anyway, a large file goes on where it is ([DriveApi.uploadKept])
-        val through = withTimeoutOrNull(LONGEST_MS) { transfers.work() } != null
+        val through = withTimeoutOrNull(LONGEST_MS) { transfers.work(daily = DriveUploadWork.isDaily(inputData)) } != null
         if (DriveUploadWork.isDaily(inputData)) {
             if (transfers.daysLeft()) DriveUploadWork.daily(applicationContext, again = true)
             return Result.success()

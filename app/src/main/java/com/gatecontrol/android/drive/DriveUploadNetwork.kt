@@ -53,8 +53,7 @@ class DriveUploadNetwork @Inject constructor(
     }
 
     private fun take(caps: NetworkCapabilities) {
-        _unmetered.value = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED)
+        _unmetered.value = free(caps)
         update()
     }
 
@@ -65,11 +64,21 @@ class DriveUploadNetwork @Inject constructor(
     }
 
     /** The network now is unmetered (WLAN, Ethernet): the offline copies may load with "nur im WLAN". */
-    fun unmetered(): Boolean = _unmetered.value
+    fun unmetered(): Boolean = unmeteredNow()
 
     /** There is a network (whether Drive answers over it or not). */
     fun online(): Boolean = runCatching { cm?.activeNetwork != null }.getOrDefault(!gone)
 
+    /**
+     * As Android says it this moment: [take] only hears of a change while the app runs, and one that was frozen at home and
+     * wakes up on the way would otherwise begin over mobile data.
+     */
+    private fun unmeteredNow(): Boolean =
+        runCatching { cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }?.let(::free) }.getOrNull() ?: _unmetered.value
+
+    private fun free(caps: NetworkCapabilities) = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED)
+
     /** Uploads must wait for WLAN now. */
-    fun waitsForWifi(): Boolean = !_allowed.value
+    fun waitsForWifi(): Boolean = !DriveSettingsLogic.uploadAllowed(settings.current.wifiOnly, connected = true, unmetered = unmeteredNow())
 }

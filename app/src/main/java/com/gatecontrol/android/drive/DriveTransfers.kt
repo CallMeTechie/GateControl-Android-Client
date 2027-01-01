@@ -113,6 +113,10 @@ class DriveTransfers @Inject constructor(
         @Volatile var baseRev: Int? = null,
         /** An answer to the commit never came: look whether it is there before sending it again. */
         @Volatile var sent: Boolean = false,
+        /** The how manieth upload id ([stuck]), and how often and since when the present one is stuck. */
+        @Volatile var round: Int = 0,
+        @Volatile var stuckTries: Int = 0,
+        @Volatile var stuckSince: Long = 0,
         /** Broke off in the middle of the file, in this run. */
         @Volatile var cuts: Int = 0,
         /** Whoever was signed in when it was picked: it goes up under this sign-in or not at all. */
@@ -213,6 +217,8 @@ class DriveTransfers @Inject constructor(
     private var lastNudge: Long? = null
     private var nudgeLater: kotlinx.coroutines.Job? = null
     @Volatile internal var nudgeMs = NUDGE_MS
+    /** [stuck]; shorter in a test. */
+    @Volatile internal var stuckMs = NUDGE_MS
     /** Once a day what was refused is tried again. */
     private var dayTimer: kotlinx.coroutines.Job? = null
     /** Revisions this phone made itself: (file, the revision before) → the one after. */
@@ -352,7 +358,10 @@ class DriveTransfers @Inject constructor(
         if (taken == null && onlyKept) return false
         // first this, then the plan: the job may start at once
         taking.incrementAndGet()
-        if (taken != null) plan(0)
+        if (taken != null) {
+            anew()
+            plan(0)
+        }
         scope.launch {
             try {
                 val sha = runCatching { sha256(kept) }.getOrNull()
@@ -379,14 +388,23 @@ class DriveTransfers @Inject constructor(
      * For [DriveUploadWorker], in a new process or in one Android had frozen with all its timers: tries what is due by now,
      * returns once nothing works any more and has planned the next time if something still waits.
      */
-    suspend fun work() {
+    suspend fun work(daily: Boolean = false) {
         restored.await()
-        idle = maxOf(idle, written.idle.first) + 1
-        written.idle = idle to 0L
+        // the daily one is for what Drive refused: it says nothing about the others
+        if (!daily) {
+            idle = maxOf(idle, written.idle.first) + 1
+            written.idle = idle to 0L
+        }
         // never in the job itself: Android ends that (its time is over, a new plan takes its place), and the upload goes on
         scope.launch { due() }.join()
         while (taking.get() > 0 || mutex.withLock { running }) delay(SETTLE_MS)
         scope.launch { planNext() }.join()
+    }
+
+    /** Something new: a file, a network, the person looking. The next job comes soon again, whatever the ones before achieved. */
+    private fun anew() {
+        idle = 0
+        written.idle = 0 to 0L
     }
 
     /** Ends every pause that is over by the clock; the rules of the pauses stay as they are. */
@@ -615,9 +633,10 @@ class DriveTransfers @Inject constructor(
         } else {
             val progress = { sent: Long -> set(job.id) { it.copy(sent = sent) } }
             // one that is kept goes on where it stopped, whatever ended it: a cut, the pauses, the end of the app
-            val media = if (job.kept != null) api.uploadKept(file, job.mime, job.kept, sha, progress) else api.upload(file, job.mime, progress)
+            val media = if (job.kept != null) api.uploadKept(file, job.mime, if (job.round == 0) job.kept else "${job.kept}-${job.round}", sha, progress) else api.upload(file, job.mime, progress)
             if (media !is DResult.Ok) {
                 if (outOf(media)) return park(job, choice)
+                if ((media as? DResult.Failed)?.code == "incomplete") stuck(job)
                 // it breaks off again and again: that costs the whole file each time, so it rests longer and longer too
                 if (later(job, media)) return waitForNetwork(job, choice, all = media == DResult.Offline && ++job.cuts < FEW)
                 val code = (media as? DResult.Failed)?.let(::why) ?: "offline"
@@ -646,6 +665,20 @@ class DriveTransfers @Inject constructor(
             is DResult.Failed -> if (outOf(r)) park(job, choice) else if (later(job, r)) waitForNetwork(job, choice, all = false) else if (r.code == DriveJson.DEVICE_LOCKED) pause(job, choice) else fail(job, why(r))
             else -> unanswered(job, choice)
         }
+    }
+
+    /**
+     * The server has every byte of [job] and makes no file of it: still at it, or it ended in the middle and would say so for a
+     * day. After two tries and some minutes it goes up under another id.
+     */
+    private fun stuck(job: Job) {
+        val now = System.currentTimeMillis()
+        if (job.stuckTries++ == 0) job.stuckSince = now
+        if (job.stuckTries >= 2 && now - job.stuckSince >= stuckMs) {
+            job.round++
+            job.stuckTries = 0
+        }
+        job.kept?.let { id -> written.update(id) { it.copy(round = job.round, stuckTries = job.stuckTries, stuckSince = job.stuckSince) } }
     }
 
     /** Exactly this is in Drive already. */
@@ -828,10 +861,7 @@ class DriveTransfers @Inject constructor(
     /** Drive took something: the trouble is over, what rests goes up now. */
     private suspend fun answered() {
         offlineTries = 0
-        if (idle > 0) {
-            idle = 0
-            written.idle = 0 to 0L
-        }
+        if (idle > 0) anew()
         if (silent > 0) {
             silent = 0
             written.offline = 0 to 0L
@@ -863,6 +893,7 @@ class DriveTransfers @Inject constructor(
             return
         }
         lastNudge = now
+        anew()
         offlineWait?.cancel()
         offlineWait = null
         mutex.withLock {
@@ -918,7 +949,7 @@ class DriveTransfers @Inject constructor(
                 val job = Job(
                     id, null, e.folderId, file = file, name = e.name, mime = e.mime, mtime = e.mtime, sha = runCatching { sha256(file) }.getOrNull(),
                     onExists = e.onExists, text = e.text, dropEmpty = e.dropEmpty, propose = e.scan, scan = e.scan, kept = e.id, signIn = now, owner = e.owner,
-                    nodeId = e.nodeId, baseRev = e.baseRev, sent = e.sent,
+                    nodeId = e.nodeId, baseRev = e.baseRev, sent = e.sent, round = e.round, stuckTries = e.stuckTries, stuckSince = e.stuckSince,
                 )
                 _uploads.update { it + Upload(id, if (whose == DriveWritten.Whose.MINE) e.name else "", e.folderId, file.length()) }
                 if (whose == DriveWritten.Whose.UNCLEAR) {

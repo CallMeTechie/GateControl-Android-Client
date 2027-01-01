@@ -337,7 +337,7 @@ class SignInSwitchTest {
         val t = transfers()
         val file = written()
         t.uploadWritten(file, "Probe.txt", "text/plain", 5, "rename")
-        withTimeout(5_000) { while (t.unsent() == 0 || t.uploads.value.single().state != DriveTransfers.State.QUEUED) delay(20) }
+        withTimeout(5_000) { while (t.unsent() == 0 || t.uploads.value.singleOrNull()?.state != DriveTransfers.State.QUEUED) delay(20) }
         delay(100)
         fun kept() = File(context.noBackupFilesDir, "drive-written").listFiles().orEmpty().count { it.extension == "bin" }
         assertEquals(1, kept())
@@ -354,7 +354,7 @@ class SignInSwitchTest {
         assertTrue(check.samePerson)
         setup.save(one, "gc_new", 4, check.samePerson)
         app.assertAllThere()
-        withTimeout(5_000) { while (t.uploads.value.single().state != DriveTransfers.State.SAME) delay(20) }
+        withTimeout(5_000) { while (t.uploads.value.singleOrNull()?.state != DriveTransfers.State.SAME) delay(20) }
     }
 
     @Test
@@ -507,7 +507,7 @@ class SignInSwitchTest {
         mockk(relaxed = true),
         mockk<DriveUploadNetwork>(relaxed = true) { every { allowed } returns MutableStateFlow(true); every { better } returns MutableStateFlow(0); every { waitsForWifi() } returns wifi },
         mockk(relaxed = true), setup,
-    )
+    ).apply { plan = {}; unplan = {}; ensurePlan = {}; daily = {} }
 
     private fun written() = File(context.cacheDir, "drive-up/w.part").apply { parentFile!!.mkdirs(); writeText("Probe") }
 

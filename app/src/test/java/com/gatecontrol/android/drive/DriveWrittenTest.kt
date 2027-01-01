@@ -58,7 +58,10 @@ class DriveWrittenTest {
         mockk(relaxed = true),
         mockk<DriveUploadNetwork>(relaxed = true) { every { allowed } returns MutableStateFlow(true); every { better } returns this@DriveWrittenTest.better; every { waitsForWifi() } answers { wifiOnly }; every { online() } answers { online }; every { unmetered() } answers { !metered } },
         mockk(relaxed = true), setup,
-    )
+    ).apply {
+        // no jobs of this class in the WorkManager of the process ([DriveUploadWorkTest])
+        plan = {}; unplan = {}; ensurePlan = {}; daily = {}
+    }
 
     private fun DriveTransfers.scan() {
         val f = File(context.cacheDir, "drive-scan/s.pdf").apply { parentFile!!.mkdirs(); writeText("Probe") }
@@ -105,7 +108,7 @@ class DriveWrittenTest {
         coEvery { api.uploadCheck(any(), any(), any(), any()) } coAnswers { setup.expire(); DResult.Offline }
         val t = transfers()
         t.scan()
-        withTimeout(5_000) { while (!setup.isExpired() || t.uploads.value.single().state != DriveTransfers.State.QUEUED) delay(20) }
+        withTimeout(5_000) { while (!setup.isExpired() || t.uploads.value.singleOrNull()?.state != DriveTransfers.State.QUEUED) delay(20) }
         assertEquals(listOf("bin", "json"), files())
         there()
         setup.save("https://one.example", "gc_new", 1, samePerson = true)
@@ -528,7 +531,8 @@ class DriveWrittenTest {
         t.save("neu")
         withTimeout(5_000) { while (t.uploads.value.size < 2 || t.uploads.value.any { it.code != "network_wait" && it.state != DriveTransfers.State.QUEUED }) delay(5) }
         t.work()
-        assertTrue("${plans.next}", plans.next!! >= last)
+        // the pause of the silence, less the moment gone by
+        assertTrue("${plans.next}", plans.next!! >= last - 5_000)
     }
 
     @Test
@@ -613,6 +617,57 @@ class DriveWrittenTest {
         assertEquals("done_scan_doc", com.gatecontrol.android.ui.drive.scanDone(null))
         val text = com.gatecontrol.android.ui.drive.driveText(context, com.gatecontrol.android.ui.drive.scanDone("phone_full"))
         assertTrue(text, "nicht behalten" in text || "not kept" in text)
+    }
+
+    @Test
+    fun `after long pauses something new comes soon - a scan, the network, a look at Drive, the daily job does not count`() = runBlocking {
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.NotConfigured
+        val t = transfers()
+        val plans = Plans(t)
+        t.nudgeMs = 0
+        t.scan()
+        t.until { it.state == DriveTransfers.State.QUEUED }
+        suspend fun long() { repeat(9) { t.work() }; assertTrue("${plans.next}", plans.next!! > 3_600_000) }
+        long()
+        val before = DriveWritten(dir).idle
+        t.work(daily = true)
+        assertEquals("the daily one does not count", before, DriveWritten(dir).idle)
+
+        t.scan()
+        assertEquals("tried at once", 0L, plans.all.last { it == 0L })
+        t.work()
+        assertTrue("${plans.next}", plans.next!! in 30_000L..15 * 60_000L)
+        long()
+        better.value++
+        withTimeout(5_000) { while (plans.next!! > 15 * 60_000L) delay(10) }
+        assertTrue("${plans.next}", plans.next!! >= 30_000)
+        long()
+        t.opened()
+        withTimeout(5_000) { while (plans.next!! > 15 * 60_000L) delay(10) }
+        assertTrue("${plans.next}", plans.next!! >= 30_000)
+    }
+
+    @Test
+    fun `the server has it all and makes no file of it - another upload id after two tries and some time, also after a start`() = runBlocking {
+        val used = java.util.concurrent.CopyOnWriteArrayList<String>()
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Ok(DUploadCheck(false, false, null))
+        coEvery { api.uploadKept(any(), any(), any(), any(), any()) } answers { used += thirdArg<String>(); DResult.Failed("incomplete", 503) }
+        val t = transfers()
+        t.retryMs = 40
+        t.stuckMs = 200
+        t.save("eins")
+        withTimeout(5_000) { while (used.toSet().size < 2) delay(5) }
+        val first = used.first()
+        assertTrue("$used", used.count { it == first } >= 3)
+        assertEquals("$first-1", used.last())
+        assertTrue(Regex("[A-Za-z0-9_-]{8,64}").matches(used.last()))
+        // the next start goes on with it
+        assertEquals(1, DriveWritten(dir).all().single().round)
+        DriveWritten(dir).rest = 0 to 0L
+        val n = used.size
+        transfers()
+        withTimeout(5_000) { while (used.size == n) delay(5) }
+        assertEquals("$first-1", used[n])
     }
 
     @Test

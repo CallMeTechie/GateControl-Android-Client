@@ -1035,7 +1035,7 @@ class DriveApi @Inject constructor(
         if (url.isBlank() || !setupRepository.isConfigured()) return DResult.NotConfigured
         val client = apiClientProvider.mediaClient(url)
         val uploadId = known ?: newUploadId()
-        var offset = known?.let { uploadOffset(it) }?.takeIf { it in 0 until length } ?: 0L
+        var offset = known?.let { uploadOffset(it) }?.takeIf { it in 0..length } ?: 0L
         if (offset > 0) onProgress(offset)
         var failures = 0
         while (true) {

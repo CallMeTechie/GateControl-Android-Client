@@ -36,6 +36,10 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
         val stumbled: Boolean = false,
         /** Without an [owner]: a hash of the token then, if that could be read; tells later whose it is. */
         val token: String = "",
+        /** The how manieth upload id it goes up under, and how often and since when the server is stuck with the present one. */
+        val round: Int = 0,
+        val stuckTries: Int = 0,
+        val stuckSince: Long = 0,
     ) {
         /** Is it the sign-in [now]'s? Without an [owner] only the token proves it; otherwise the person is asked. */
         fun whose(now: SignIn): Whose = whose(owner, token, now)
@@ -105,6 +109,9 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
         addProperty("sent", e.sent)
         addProperty("stumbled", e.stumbled)
         addProperty("token", e.token)
+        addProperty("round", e.round)
+        addProperty("stuckTries", e.stuckTries)
+        addProperty("stuckSince", e.stuckSince)
     }.toString()
 
     /** Drive does not take it ([code]): from the first time its days are counted. True: that is new. */
@@ -177,6 +184,7 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
             e("text")?.asString, o.get("dropEmpty").asBoolean, o.get("scan").asBoolean, e("owner")!!.asString,
             nodeId = e("node")?.asLong, baseRev = e("baseRev")?.asInt, sent = e("sent")?.asBoolean == true,
             stumbled = e("stumbled")?.asBoolean == true, token = e("token")?.asString.orEmpty(),
+            round = e("round")?.asInt ?: 0, stuckTries = e("stuckTries")?.asInt ?: 0, stuckSince = e("stuckSince")?.asLong ?: 0,
         )
     }.getOrNull()
 
