@@ -33,9 +33,9 @@ enum class UnsentKind { MESSAGES, SHOPPING, NOTES, VAULT, TRANSFERS, INPUTS, DOW
 
 /**
  * Why ([PersonMark.Verdict]): [newName] the name the number has now; null when the name fits and the installation is another,
- * or ([newNumber]) the number.
+ * or ([newNumber]) the number, or ([unnamed]) the server does not say its installation now.
  */
-data class Unclear(val newName: String?, val newNumber: Boolean = false)
+data class Unclear(val newName: String?, val newNumber: Boolean = false, val unnamed: Boolean = false)
 
 /** What the person says to what waits ([Unsent]). */
 enum class UnsentAnswer {
@@ -113,19 +113,23 @@ suspend fun SignInSwitch.store(
     save: (samePerson: Boolean) -> Unit,
 ): Decided? {
     var now = decided
-    while (true) {
+    // each round asks the person again; without an end it would only be a mistake of ours that turns in circles
+    repeat(MAX_ROUNDS) {
         val former = now.check.former
         if (now.answer == UnsentAnswer.KEEP || !grown(now.check)) {
             if (former == null) save(now.samePerson) else if (!setup.replace(former) { save(now.samePerson) }) {
                 now = again().decide(ask) ?: return null
-                continue
+                return@repeat
             }
             if (now.answer == UnsentAnswer.SWITCH && !now.samePerson) letGo(now.check)
             return now
         }
         now = again().decide(ask) ?: return null
     }
+    throw IllegalStateException("sign-in keeps changing")
 }
+
+private const val MAX_ROUNDS = 10
 
 @Singleton
 class SignInSwitcher(
@@ -170,7 +174,7 @@ class SignInSwitcher(
         if (setup.signInUnreadable()) return null
         val old = setup.signIn()
         // nothing there before; only half of it (an address that got lost): nobody can say whose the rest is
-        if (!old.complete) return SignInSwitch.Check(false, if (old.serverUrl.isEmpty() && old.header().isEmpty()) Unsent() else unsent(), old)
+        if (!old.complete) return SignInSwitch.Check(false, if (nobody(old)) Unsent() else unsent(), old)
         if (token != null && ServerAddress.same(old.serverUrl, serverUrl)) {
             if (token == old.header()) return SignInSwitch.Check(true, Unsent(), old)
             val now = personOf(old.serverUrl, token)
@@ -179,6 +183,7 @@ class SignInSwitcher(
             if (verdict == PersonMark.Verdict.SAME) return SignInSwitch.Check(true, Unsent(), old)
             val unclear = when (verdict) {
                 PersonMark.Verdict.NEW_INSTALLATION -> Unclear(null)
+                PersonMark.Verdict.UNNAMED -> Unclear(null, unnamed = true)
                 PersonMark.Verdict.NEW_NUMBER -> Unclear(null, newNumber = true)
                 PersonMark.Verdict.NEW_NAME, PersonMark.Verdict.UNKNOWN -> Unclear((now as Person.Known).name)
                 else -> null
@@ -188,8 +193,11 @@ class SignInSwitcher(
         return SignInSwitch.Check(false, unsent(), old)
     }
 
+    /** Nobody was signed in: [check] names nothing then, and what lies here without an owner goes to no one by itself. */
+    private fun nobody(former: SignIn?): Boolean = former == null || (former.serverUrl.isEmpty() && former.header().isEmpty())
+
     override suspend fun grown(check: SignInSwitch.Check): Boolean =
-        !check.samePerson && unsent().counts.any { (kind, n) -> n > (check.unsent.counts[kind] ?: 0) }
+        !check.samePerson && !nobody(check.former) && unsent().counts.any { (kind, n) -> n > (check.unsent.counts[kind] ?: 0) }
 
     override suspend fun letGo(check: SignInSwitch.Check) {
         val former = check.former?.owner?.takeIf { it.isNotEmpty() } ?: return

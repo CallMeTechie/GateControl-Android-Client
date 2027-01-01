@@ -58,6 +58,8 @@ class GateDropSendWorker(appContext: Context, params: WorkerParameters) : Corout
         val job = repo.store.loadJob(jobId) ?: return Result.failure()
         // Android cannot read the sign-in for a moment: later
         val owner = repo.store.ownerNow() ?: return Result.retry()
+        // nobody could say whose it is when it was made: it is not sent in the name of whoever is signed in now, and that is said
+        if (job.owner == null) return if (repo.store.jobsOwned()) giveUp(repo, notifier, "unknown_owner", null) else Result.retry()
         // made under another sign-in: its files never go to those recipients in this one's name
         if (job.owner != null && job.owner != owner) return former(repo, notifier)
         val cancel = WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)

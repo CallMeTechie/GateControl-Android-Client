@@ -10,6 +10,7 @@
     <string name="account_unclear_here">Das liegt noch auf diesem Handy:</string>
     <string name="setup_code_kept">Nichts geändert. Der Code gilt noch, solange diese Seite offen ist. Danach brauchst du einen neuen.</string>
     <string name="account_unclear_server">Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt.</string>
+    <string name="account_unclear_unnamed">Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt, oder er antwortet gerade nicht.</string>
     <string name="account_unclear_number">Auf dem Server gibt es zwei Konten mit diesem Namen, oder deins hat eine neue Nummer bekommen.</string>
     <string name="account_unclear_name">Gespeichert wurde es unter einem anderen Namen. Angemeldet wird jetzt %1$s.</string>
     <string name="account_unclear_name_unknown">Gespeichert wurde es unter einem anderen Namen.</string>

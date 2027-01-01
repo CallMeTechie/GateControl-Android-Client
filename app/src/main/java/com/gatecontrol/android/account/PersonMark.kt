@@ -32,8 +32,10 @@ object PersonMark {
         OTHER,
         /** Another number, but the name fits or is not known: a backup may have been put back where the old number was taken already. */
         NEW_NUMBER,
-        /** The name fits, the installation is another or not named any more, whatever the number: set up anew, or an older backup put back on a fresh server. */
+        /** The name fits, the installation is another, whatever the number: set up anew, or an older backup put back on a fresh server. */
         NEW_INSTALLATION,
+        /** Number and name fit, but the server does not say its installation now, as it did before. */
+        UNNAMED,
         /** The number fits, the name does not, and no installation says that it is the same one: renamed, or somebody else. */
         NEW_NAME,
         /** One of them is not known. */
@@ -53,8 +55,9 @@ object PersonMark {
             }
             named && x[2] == y[2] -> Verdict.SAME
             x[1] == NONE || x[1] != y[1] -> Verdict.NEW_NAME
-            // the former one was named, this one is not (an older server now, or it did not answer): that says nothing for it
-            x[2] != NONE -> Verdict.NEW_INSTALLATION
+            named -> Verdict.NEW_INSTALLATION
+            // an older server now, or it did not answer: that says nothing for it
+            x[2] != NONE -> Verdict.UNNAMED
             else -> Verdict.SAME
         }
     }
