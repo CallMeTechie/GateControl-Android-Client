@@ -137,4 +137,10 @@ class UnsentDialogTest {
         rule.onNodeWithText("Auf dem Server gibt es zwei Konten mit diesem Namen, oder deins hat eine neue Nummer bekommen.").assertIsDisplayed()
         shoot("unsent-neue-nummer-hell")
     }
+
+    @Test
+    fun `the server does not say its installation - it may just not answer`() {
+        show(Unsent(mapOf(UnsentKind.MESSAGES to 1), unclear = Unclear(null, unnamed = true)), dark = false)
+        rule.onNodeWithText("Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt, oder er antwortet gerade nicht.").assertIsDisplayed()
+    }
 }

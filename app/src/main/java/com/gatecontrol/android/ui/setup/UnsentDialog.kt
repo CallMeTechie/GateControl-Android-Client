@@ -47,6 +47,7 @@ fun UnsentDialog(unsent: Unsent, onAnswer: (UnsentAnswer) -> Unit) {
                     when {
                         unclear == null -> Text(stringResource(R.string.account_unsent_question))
                         unclear.newNumber -> Text(stringResource(R.string.account_unclear_number))
+                        unclear.unnamed -> Text(stringResource(R.string.account_unclear_unnamed))
                         unclear.newName == null -> Text(stringResource(R.string.account_unclear_server))
                         unclear.newName.isBlank() -> Text(stringResource(R.string.account_unclear_name_unknown))
                         else -> Text(stringResource(R.string.account_unclear_name, unclear.newName))

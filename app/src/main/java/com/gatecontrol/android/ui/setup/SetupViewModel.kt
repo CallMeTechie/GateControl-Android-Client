@@ -1,5 +1,6 @@
 package com.gatecontrol.android.ui.setup
 
+import com.gatecontrol.android.account.SignInStopped
 import com.gatecontrol.android.account.decide
 import com.gatecontrol.android.account.store
 import com.gatecontrol.android.account.UnsentAnswer
@@ -523,7 +524,7 @@ class SetupViewModel @Inject constructor(
             try {
                 val client = apiClientProvider.getClient(url)
                 client.pingWithToken(token)
-                val check = signInSwitch.check(url, token) ?: throw SignInUnreadable()
+                val check = signInSwitch.check(url, token) ?: throw SignInStopped(R.string.account_unreadable)
                 val decided = check.decide(::confirmed) ?: return@launch
                 val response = register(url, token)
 
@@ -531,7 +532,7 @@ class SetupViewModel @Inject constructor(
                 leaving = MediaServerSwitch.changes(previousUrl, setupRepository.getApiToken(), url, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
                 signInSwitch.store(
-                    setupRepository, decided, again = { signInSwitch.check(url, token) ?: throw SignInUnreadable() }, ask = ::confirmed,
+                    setupRepository, decided, again = { signInSwitch.check(url, token) ?: throw SignInStopped(R.string.account_unreadable) }, ask = ::confirmed,
                 ) { samePerson -> setupRepository.save(url, token, response.peerId, samePerson) } ?: run {
                     if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
                     return@launch
@@ -561,7 +562,7 @@ class SetupViewModel @Inject constructor(
             } catch (e: Exception) {
                 Timber.w(e, "saveAndRegister failed")
                 if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
-                val message = if (e is SignInUnreadable) UiText.Res(R.string.account_unreadable)
+                val message = if (e is SignInStopped) UiText.Res(e.text)
                 else MachineBindingError.from(e)?.toUiText() ?: UiText.Res(R.string.setup_error, e.localizedMessage ?: "")
                 _uiState.update {
                     it.copy(
@@ -614,7 +615,7 @@ class SetupViewModel @Inject constructor(
             try {
                 // Another server: asked before the one-time code is used up.
                 val other = !ServerAddress.same(previousUrl, serverUrl)
-                val decided = if (!other) null else (signInSwitch.check(serverUrl, null) ?: throw SignInUnreadable()).decide(::confirmed) ?: return@launch
+                val decided = if (!other) null else (signInSwitch.check(serverUrl, null) ?: throw SignInStopped(R.string.account_unreadable)).decide(::confirmed) ?: return@launch
                 apiClientProvider.invalidate()
                 // a code counts once: after „Später“ the same one goes on with what it gave
                 val response = enrolled?.takeIf { it.first == serverUrl && it.second == code }?.third ?: apiClientProvider.getClient(serverUrl).enroll(
@@ -632,7 +633,7 @@ class SetupViewModel @Inject constructor(
                 }
                 enrolled = Triple(serverUrl, code, response)
                 // The same server: only the new token says whether it is the same person.
-                val checked = decided ?: (signInSwitch.check(serverUrl, token) ?: throw SignInUnreadable()).decide(::confirmed) ?: return@launch codeKept()
+                val checked = decided ?: (signInSwitch.check(serverUrl, token) ?: throw SignInStopped(R.string.account_unreadable)).decide(::confirmed) ?: return@launch codeKept()
                 // the old token still counts: this device is signed out of Jellyfin first (never blocks the setup)
                 leaving = MediaServerSwitch.changes(previousUrl, setupRepository.getApiToken(), serverUrl, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
@@ -653,7 +654,7 @@ class SetupViewModel @Inject constructor(
                 }
 
                 signInSwitch.store(
-                    setupRepository, checked, again = { signInSwitch.check(serverUrl, token) ?: throw SignInUnreadable() }, ask = ::confirmed,
+                    setupRepository, checked, again = { signInSwitch.check(serverUrl, token) ?: throw SignInStopped(R.string.account_unreadable) }, ask = ::confirmed,
                 ) { samePerson -> setupRepository.save(serverUrl, token, peerId, samePerson) } ?: run {
                     if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
                     return@launch codeKept()
@@ -681,7 +682,7 @@ class SetupViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        statusMessage = if (e is SignInUnreadable) UiText.Res(R.string.account_unreadable) else enrollErrorMessage(e),
+                        statusMessage = if (e is SignInStopped) UiText.Res(e.text) else enrollErrorMessage(e),
                         statusType = StatusType.ERROR,
                     )
                 }
@@ -708,9 +709,6 @@ class SetupViewModel @Inject constructor(
         if (!registered.ok || registered.peerId <= 0) throw IllegalStateException("Registration rejected by server")
         return registered
     }
-
-    /** Android does not give the stored sign-in away right now: nobody knows what would be lost, so the setup stops. */
-    private class SignInUnreadable : Exception("sign-in unreadable")
 
     private var unsentAnswer: CompletableDeferred<UnsentAnswer>? = null
 

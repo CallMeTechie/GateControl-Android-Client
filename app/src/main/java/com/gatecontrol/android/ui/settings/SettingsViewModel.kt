@@ -1,5 +1,6 @@
 package com.gatecontrol.android.ui.settings
 
+import com.gatecontrol.android.account.SignInStopped
 import com.gatecontrol.android.account.decide
 import com.gatecontrol.android.account.store
 import com.gatecontrol.android.account.UnsentAnswer
@@ -342,7 +343,7 @@ class SettingsViewModel @Inject constructor(
                 leaving = MediaServerSwitch.changes(oldUrl, setupRepository.getApiToken(), url, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
                 val stored = signInSwitch.store(
-                    setupRepository, decided, again = { signInSwitch.check(url, token) ?: throw IllegalStateException("sign-in unreadable") }, ask = ::confirmed,
+                    setupRepository, decided, again = { signInSwitch.check(url, token) ?: throw SignInStopped(R.string.account_unreadable) }, ask = ::confirmed,
                 ) { samePerson -> setupRepository.save(url, token, peerId.coerceAtLeast(0), samePerson) }
                 if (stored == null) {
                     if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
@@ -371,7 +372,7 @@ class SettingsViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        error = UiText.Res(R.string.setup_connection_failed, e.localizedMessage ?: ""),
+                        error = if (e is SignInStopped) UiText.Res(e.text) else UiText.Res(R.string.setup_connection_failed, e.localizedMessage ?: ""),
                         connectionTestStatus = ConnectionTestStatus.Failure
                     )
                 }

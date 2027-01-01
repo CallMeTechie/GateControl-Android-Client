@@ -282,4 +282,22 @@ class MediaOfflineOwnerTest {
         o.letGo(former)
         assertEquals(0, o.items.value.size)
     }
+
+    @Test
+    fun `downloads of an older version while nobody was signed in do not become the next person's`() = runBlocking {
+        val o = start()
+        val id = watched(o)
+        app.setup.clear()
+        profile.value = null
+        delay(200)
+        o.store.update(id) { it.copy(owner = null) }
+        o.dropFormer("")
+        app.other()
+        says(8, "Ben Muster")
+        delay(300)
+        o.sync()
+        told(0)
+        assertEquals("not theirs", 0, o.unsent())
+        assertNotNull("and nothing is deleted unasked", o.store.get(id))
+    }
 }

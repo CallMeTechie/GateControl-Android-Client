@@ -4,12 +4,14 @@
     <string name="account_unsent_question">Beim Wechsel geht das verloren. Trotzdem wechseln?</string>
     <string name="account_unsent_switch">Wechseln</string>
     <string name="account_person_unknown">Der Server sagt gerade nicht, ob das noch dein Konto ist. Versuchst du es später noch einmal und es ist deins, bleibt alles erhalten.</string>
+    <string name="account_keeps_changing">Die Anmeldung oder das Wartende hat sich dabei immer wieder geändert. Es wurde nichts geändert. Versuche es gleich noch einmal.</string>
     <string name="account_unclear_title">Gehört das zu dir?</string>
     <string name="account_unclear_waiting">Das liegt noch auf diesem Handy und ist nicht gesendet:</string>
     <!-- As above, with downloads among it: they are kept or deleted, never sent. -->
     <string name="account_unclear_here">Das liegt noch auf diesem Handy:</string>
     <string name="setup_code_kept">Nichts geändert. Der Code gilt noch, solange diese Seite offen ist. Danach brauchst du einen neuen.</string>
     <string name="account_unclear_server">Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt.</string>
+    <string name="account_unclear_unnamed">Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt, oder er antwortet gerade nicht.</string>
     <string name="account_unclear_number">Auf dem Server gibt es zwei Konten mit diesem Namen, oder deins hat eine neue Nummer bekommen.</string>
     <string name="account_unclear_name">Gespeichert wurde es unter einem anderen Namen. Angemeldet wird jetzt %1$s.</string>
     <string name="account_unclear_name_unknown">Gespeichert wurde es unter einem anderen Namen.</string>

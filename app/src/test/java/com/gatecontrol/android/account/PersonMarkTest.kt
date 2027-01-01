@@ -38,7 +38,7 @@ class PersonMarkTest {
         check(PersonMark.Verdict.SAME, mark(7, "Anna Probe"), mark(7, "Anna Probe", y))
         check(PersonMark.Verdict.NEW_NAME, mark(7, "Anna Probe", x), mark(7, "Ben Muster"))
         // it was named before and is not now: that is no proof
-        check(PersonMark.Verdict.NEW_INSTALLATION, mark(7, "Anna Probe", x), mark(7, "Anna Probe"))
+        check(PersonMark.Verdict.UNNAMED, mark(7, "Anna Probe", x), mark(7, "Anna Probe"))
     }
 
     @Test

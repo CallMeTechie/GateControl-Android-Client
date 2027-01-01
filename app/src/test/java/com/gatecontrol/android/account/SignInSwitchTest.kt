@@ -631,7 +631,7 @@ class SignInSwitchTest {
         coEvery { client.pingWithToken(any()) } throws java.io.IOException("offline")
         val silent = app.switch.check(one, "gc_new")!!
         assertFalse(silent.samePerson)
-        assertEquals(Unclear(null), silent.unsent.unclear)
+        assertEquals(Unclear(null, unnamed = true), silent.unsent.unclear)
     }
 
     @Test
@@ -792,5 +792,54 @@ class SignInSwitchTest {
         withTimeout(5_000) { while (setup.getApiToken() != "gc_code") delay(20) }
         coVerify(exactly = 1) { client.enroll(any()) }
         app.assertAllThere()
+    }
+
+    @Test
+    fun `nobody is signed in, but something without an owner lies here - the setup goes through without a question`() = runBlocking {
+        setup.clear()
+        downloads = 1
+        coEvery { client.registerWithToken(any(), any()) } returns RegisterResponse(ok = true, peerId = 4, peerName = "p", config = null, hash = null)
+        val vm = App().setupScreen()
+        vm.onServerUrlChanged(one)
+        vm.onApiTokenChanged("gc_new")
+        vm.saveAndRegister()
+        withTimeout(5_000) { while (setup.getApiToken() != "gc_new") delay(20) }
+        assertNull(vm.uiState.value.unsent)
+        assertEquals("not theirs to give away", emptyList<String>(), letGo)
+    }
+
+    @Test
+    fun `signed out while the question was open - it does not turn in circles, and nothing goes out`() = runBlocking {
+        val app = App()
+        val vm = app.asked()
+        setup.clear()
+        // what it tried before belongs to the former sign-in
+        delay(300)
+        io.mockk.clearMocks(notizenApi, familieApi, chatApi, answers = false)
+        vm.answerUnsent(UnsentAnswer.KEEP)
+        withTimeout(5_000) { while (setup.getApiToken() != "gc_new") delay(20) }
+        app.cleanup.clean()
+        delay(300)
+        assertEquals(
+            "the answer was about somebody who is gone", listOf(0, 0, 0, 0),
+            listOf(app.shopping.unsent(), app.notizen.unsent(), app.drops.unsent(), app.chats.unsent()),
+        )
+        coVerify(exactly = 0) { notizenApi.completeTask(any(), any()) }
+        coVerify(exactly = 0) { chatApi.send(any(), any()) }
+        coVerify(exactly = 0) { familieApi.shoppingOps(any()) }
+    }
+
+    @Test
+    fun `it keeps changing - after a few rounds it gives up with an error, nothing is stored`() = runBlocking {
+        var asked = 0
+        val always = object : SignInSwitch {
+            override suspend fun check(serverUrl: String, token: String?) = SignInSwitch.Check(false, Unsent(mapOf(UnsentKind.NOTES to 1)), setup.signIn())
+            override suspend fun grown(check: SignInSwitch.Check) = true
+        }
+        val first = always.check(one, "gc_new").decide { UnsentAnswer.SWITCH }!!
+        val r = runCatching { always.store(setup, first, { always.check(one, "gc_new") }, { asked++; UnsentAnswer.SWITCH }) { error("stored") } }
+        assertEquals(com.gatecontrol.android.R.string.account_keeps_changing, (r.exceptionOrNull() as? SignInStopped)?.text)
+        assertEquals(10, asked)
+        assertEquals("gc_one", setup.getApiToken())
     }
 }

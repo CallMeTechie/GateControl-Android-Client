@@ -36,14 +36,17 @@ class MediaOfflineOwner(
 
     /** [personOf] the key of the present sign-in: its profile, as far as the server said it. */
     fun known(personOf: (owner: String) -> MyProfile?) {
-        val now = present() ?: return
-        personOf(now.owner)?.let { people.put(now.owner, PersonMark.of(now.serverUrl, it)) }
+        present()?.let { now -> personOf(now.owner)?.let { people.put(now.owner, PersonMark.of(now.serverUrl, it)) } }
         settle()
     }
 
     /** Each download to the present sign-in, or deleted, or — while it is not certain — left as it is. */
     @Synchronized
     fun settle() {
+        // downloads of an older version while nobody is signed in: whoever comes next is not simply their owner
+        if (setup.readSignIn()?.let { it.serverUrl.isEmpty() && it.header().isEmpty() } == true) {
+            store.items.value.filter { it.owner == null }.forEach { i -> store.update(i.id) { it.copy(owner = NOBODY) } }
+        }
         val now = present() ?: return
         val me = people.get(now.owner)
         for (item in store.items.value) {
@@ -72,6 +75,11 @@ class MediaOfflineOwner(
         val now = present() ?: return
         if (former == now.owner) return
         store.items.value.filter { it.owner == former && !ownAccess(it.sourceId) }.forEach { store.remove(it.id) }
+    }
+
+    private companion object {
+        /** No sign-in has this key: never certain, never reported. */
+        const val NOBODY = "nobody"
     }
 
     /** Who is signed in; null while nobody is, or nobody can say. */
