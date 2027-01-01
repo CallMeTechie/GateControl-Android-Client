@@ -769,6 +769,7 @@ object ChatJson14 {
             note = ChatJson.line(o.str("note"), 200),
             offAtEnd = grant?.flag("offAtEnd") == true || o.flag("offAtEnd") == true,
             expiresAt = ChatJson.time(o.str("expiresAt")),
+            resultPending = resultObj?.flag("ok") == true && resultObj.flag("pending") == true,
         )
     }
 
@@ -793,6 +794,7 @@ object ChatJson14 {
             add("result", JsonObject().apply {
                 a.resultOk?.let { addProperty("ok", it) }
                 put("message", a.result)
+                if (a.resultPending) addProperty("pending", true)
             })
         }
         put("by", a.by)

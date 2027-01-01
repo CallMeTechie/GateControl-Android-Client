@@ -216,6 +216,8 @@ data class ChatSystem(
     val otherUserId: Long? = null,
     /** Messenger 1.5 `grant_off`: whether switching off at the end worked. */
     val ok: Boolean? = null,
+    /** Messenger 1.28.4 `grant_off`: switching off is under way, not done. */
+    val pending: Boolean = false,
 )
 
 /** One message. Ids are server ids; [clientId] the sender's idempotency key. */

@@ -102,6 +102,7 @@
     <string name="chat_req_not_allowed">Der Admin erlaubt dir keine Tür-Anfragen.</string>
     <string name="chat_action_expires">verfällt %1$s</string>
     <string name="chat_sys_grant_off">„%1$s“ wurde am Ende des Teilens ausgeschaltet</string>
+    <string name="chat_sys_grant_off_pending">„%1$s“ wird am Ende des Teilens ausgeschaltet</string>
     <string name="chat_sys_grant_off_failed">„%1$s“ konnte am Ende des Teilens nicht ausgeschaltet werden</string>
     <string name="chat_task_no_card">Aufgabe angelegt – die Karte kam nicht im Chat an (%1$s).</string>
     <string name="chat_shop_not_delivered">Gebeten – die Nachricht kam aber nicht an (%1$s).</string>

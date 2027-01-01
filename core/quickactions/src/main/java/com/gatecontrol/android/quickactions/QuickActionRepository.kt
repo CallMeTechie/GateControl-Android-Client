@@ -153,9 +153,10 @@ sealed interface QuickActionsLoad {
  * Result of running an action. [reason]: why it failed when the server
  * sent no text of its own ([GONE], [NO_USER], [BUSY], [TIMEOUT],
  * [CONTROL_DISABLED]; null
- * otherwise), so the app can say more than „fehlgeschlagen“.
+ * otherwise), so the app can say more than „fehlgeschlagen“. [pending]: taken,
+ * but only under way (core 1.391+) — not „erledigt“.
  */
-data class QuickActionResult(val ok: Boolean, val message: String?, val reason: String? = null) {
+data class QuickActionResult(val ok: Boolean, val message: String?, val reason: String? = null, val pending: Boolean = false) {
     companion object {
         /** 404: the plugin no longer lists the action (a chain switched off, a device taken away). */
         const val GONE = "gone"
@@ -452,7 +453,7 @@ class QuickActionRepository @Inject constructor(
                 return Outcome(QuickActionResult(false, text, reason))
             }
             Outcome(
-                result = QuickActionResult(true, body.message?.let(::clean)?.take(200)),
+                result = QuickActionResult(true, body.message?.let(::clean)?.take(200), pending = body.pending == true),
                 state = body.state?.takeIf { it == "on" || it == "off" },
                 widget = QuickActionWidgetItem.from(body.widget),
             )

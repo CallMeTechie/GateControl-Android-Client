@@ -355,12 +355,12 @@ class PushNotifier @Inject constructor(
      * notification shows it quietly. Success: no buttons, gone after a few
      * minutes; failure: the buttons stay, so it can be tried again.
      */
-    suspend fun showQuickActionResult(message: PushMessage, ok: Boolean, text: String?, keepButtons: Boolean = !ok) {
+    suspend fun showQuickActionResult(message: PushMessage, ok: Boolean, text: String?, keepButtons: Boolean = !ok, pending: Boolean = false) {
         val ctx = localized()
         val channel = PushChannels.channelFor(message.copy(priority = "info", silent = false))
         if (nm.getNotificationChannel(channel.id) == null) createChannels(ctx, listOf(channel))
         val notificationId = PushChannels.notificationId(message)
-        val line = text ?: ctx.getString(if (ok) R.string.push_quick_action_done else R.string.push_quick_action_failed)
+        val line = text ?: ctx.getString(PushText.quickActionResult(ok, pending))
         val builder = baseBuilder(ctx, message, channel.id)
             .setContentText(line)
             .setStyle(NotificationCompat.BigTextStyle().bigText(line))

@@ -45,6 +45,8 @@ import com.gatecontrol.android.R
 import com.gatecontrol.android.familie.FamilieRepository
 import com.gatecontrol.android.familie.rules.Rule
 import com.gatecontrol.android.familie.rules.RuleFilter
+import com.gatecontrol.android.familie.rules.RuleLateFailure
+import com.gatecontrol.android.familie.rules.RuleLogEntry
 import com.gatecontrol.android.familie.rules.RuleLogic
 import com.gatecontrol.android.familie.rules.RuleOpen
 import com.gatecontrol.android.familie.rules.RuleOptions
@@ -101,6 +103,44 @@ internal fun rememberMyFamilieId(): Int? {
     val profile by repo.profile.collectAsStateWithLifecycle()
     return profile?.me?.userId
 }
+
+/** The protocol of the rules (newest first). */
+@Composable
+internal fun RuleLogCard(log: List<RuleLogEntry>) {
+    val extra = GateControlTheme.extraColors
+    GcCard(contentPadding = PaddingValues(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        log.take(30).forEachIndexed { i, e ->
+            if (i > 0) GcRowDivider()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(shortTime(e.at) ?: "–", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.width(72.dp))
+                Column {
+                    Text(
+                        e.text ?: stringResource(logText(e), e.ruleName),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (e.ok || e.open != null) extra.muted else MaterialTheme.colorScheme.error,
+                    )
+                    e.lateFailures.forEach { f ->
+                        Text(lateFailureText(f), style = MaterialTheme.typography.bodySmall, color = extra.muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What a line of the protocol says; the rule's name goes in. */
+internal fun logText(e: RuleLogEntry): Int = when {
+    !e.fired -> R.string.rules_log_not_fired
+    e.open == RuleLogEntry.OPEN_PENDING -> R.string.rules_log_pending
+    e.open == RuleLogEntry.OPEN_UNCONFIRMED -> R.string.rules_log_unconfirmed
+    !e.ok -> R.string.rules_log_failed
+    else -> R.string.rules_log_fired
+}
+
+/** „Elroq – Verriegeln: Das Auto meldet: nicht verriegelt. (18:32)“ */
+@Composable
+private fun lateFailureText(f: RuleLateFailure): String =
+    listOfNotNull(f.step.takeIf { it.isNotBlank() }, f.reason).joinToString(": ") + (shortTime(f.at)?.let { " ($it)" } ?: "")
 
 /** A time of today as "17:40", else with the weekday ("So 18:00"). */
 @Composable
@@ -227,23 +267,7 @@ fun RulesListScreen(
                         rules.forEach { r -> RuleRow(r, options, myId, nameOf, onClick = { r.id?.let(onOpenRule) }, onActive = { viewModel.setActive(r, it) }) }
                         if (l.payload.log.isNotEmpty()) {
                             GcSectionLabel(stringResource(R.string.rules_log), Modifier.padding(start = 4.dp, top = 8.dp))
-                            GcCard(contentPadding = PaddingValues(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                                l.payload.log.take(30).forEachIndexed { i, e ->
-                                    if (i > 0) GcRowDivider()
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Text(shortTime(e.at) ?: "–", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.width(72.dp))
-                                        Text(
-                                            e.text ?: when {
-                                                !e.fired -> stringResource(R.string.rules_log_not_fired, e.ruleName)
-                                                !e.ok -> stringResource(R.string.rules_log_failed, e.ruleName)
-                                                else -> stringResource(R.string.rules_log_fired, e.ruleName)
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = if (e.ok) extra.muted else MaterialTheme.colorScheme.error,
-                                        )
-                                    }
-                                }
-                            }
+                            RuleLogCard(l.payload.log)
                         }
                     }
                 }
