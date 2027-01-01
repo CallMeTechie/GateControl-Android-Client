@@ -29,9 +29,13 @@ import com.gatecontrol.android.familie.FamilieStorage
 import com.gatecontrol.android.familie.PluginAvailability
 import com.gatecontrol.android.familie.PluginDirectory
 import com.gatecontrol.android.familie.shopping.ShoppingRepository
+import com.gatecontrol.android.gatedrop.GateDropApi
+import com.gatecontrol.android.gatedrop.GateDropRepository
 import com.gatecontrol.android.gatedrop.GateDropStore
 import com.gatecontrol.android.gatedrop.GdJob
+import com.gatecontrol.android.gatedrop.GdJobOutcome
 import com.gatecontrol.android.gatedrop.GdRecipients
+import com.gatecontrol.android.gatedrop.GdResult
 import com.gatecontrol.android.network.ApiClient
 import com.gatecontrol.android.network.ApiClientProvider
 import com.gatecontrol.android.network.PingResponse
@@ -88,6 +92,7 @@ class SignInSwitchTest {
         every { getString(any(), any()) } answers { stored[firstArg<String>()] as? String ?: secondArg() }
         every { getInt(any(), any()) } answers { stored[firstArg<String>()] as? Int ?: secondArg() }
         every { contains(any()) } answers { stored.containsKey(firstArg<String>()) }
+        every { putInt(any(), any()) } answers { stored[firstArg()] = secondArg<Int>() }
         every { putString(any(), any()) } answers { stored[firstArg()] = secondArg<String>() }
         every { remove(any()) } answers { stored.remove(firstArg<String>()); Unit }
         every { clear(any()) } answers { stored.keys.retainAll(firstArg<Set<String>>()); Unit }
@@ -104,6 +109,7 @@ class SignInSwitchTest {
     private val settings = mockk<SettingsRepository>(relaxed = true) {
         every { getLocale() } returns flowOf("de")
         every { getProfileCache() } returns profile
+        coEvery { setProfileCache(any()) } coAnswers { profile.value = firstArg() }
     }
 
     private val one = "https://one.example"
@@ -136,7 +142,8 @@ class SignInSwitchTest {
         )
         val notizen = NotizenRepository(context, notizenApi, NotizenCache(context, setup))
         val drops = GateDropStore(context, setup)
-        val cleanup = FormerSignInCleanup(context, setup, listOf(shopping, drops))
+        val profiles = com.gatecontrol.android.profile.ProfileRepository(setup, settings, provider, mockk(relaxed = true), secure)
+        val cleanup = FormerSignInCleanup(context, setup, listOf(shopping, drops, chats, notizen, profiles))
         val switch = SignInSwitcher(
             setup, provider, settings,
             listOf(UnsentKind.MESSAGES to chats, UnsentKind.SHOPPING to shopping, UnsentKind.NOTES to notizen, UnsentKind.TRANSFERS to drops),
@@ -284,11 +291,12 @@ class SignInSwitchTest {
         coEvery { client.getMyProfileWithToken("gc_other") } returns person(8)
         coEvery { client.getMyProfileWithToken("gc_silent") } throws java.io.IOException("offline")
         for (token in listOf("gc_other", "gc_silent")) {
-            val check = app.switch.check(one, token)
+            val check = app.switch.check(one, token)!!
             assertFalse(check.samePerson)
             assertEquals(5, check.unsent.waiting.sumOf { it.second })
+            assertEquals("later it may be them after all", token == "gc_silent", check.unsent.personUnknown)
         }
-        assertTrue(app.switch.check("$one:443/", "gc_one").let { it.samePerson && it.unsent.isEmpty })
+        assertTrue(app.switch.check("$one:443/", "gc_one")!!.let { it.samePerson && it.unsent.isEmpty })
     }
 
     @Test
@@ -302,11 +310,111 @@ class SignInSwitchTest {
         setup = SetupRepository(secure)
         val again = App().apply { assertAllThere() }
         coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
-        val check = again.switch.check(one, "gc_new")
+        val check = again.switch.check(one, "gc_new")!!
         assertTrue(check.samePerson)
         setup.save(one, "gc_new", 4, check.samePerson)
         assertTrue(setup.isConfigured())
         again.assertAllThere()
+    }
+
+    @Test
+    fun `the 401 meets what waits first - after the same person's new token it all goes out`() = runBlocking {
+        val app = App().apply { fill() }
+        keepProfile(7)
+        // the jobs run into the refused token before the app knows of it
+        coEvery { notizenApi.completeTask(any(), any()) } returns NResult.Failed("unauthorized", 401)
+        coEvery { notizenApi.me() } returns NResult.Failed("unauthorized", 401)
+        coEvery { chatApi.send(any(), any()) } returns ChatResult.Failed("http_401", 401)
+        coEvery { chatApi.upload(any(), any()) } returns ChatResult.Failed("http_401", 401)
+        coEvery { familieApi.shoppingOps(any()) } returns FamilieResult.Failed("http_401", 401)
+        app.notizen.flush()
+        app.notizen.refreshMe()
+        app.chats.processOutbox(schedule = false)
+        app.shopping.sync()
+        app.assertAllThere()
+
+        coEvery { driveApi.uploadCheck(any(), any(), any(), any()) } returns DResult.Failed("unauthorized", 401)
+        val t = transfers()
+        val file = written()
+        t.uploadWritten(file, "Probe.txt", "text/plain", 5, "rename")
+        withTimeout(5_000) { while (t.unsent() == 0 || t.uploads.value.single().state != DriveTransfers.State.QUEUED) delay(20) }
+        delay(100)
+        assertTrue(file.exists())
+
+        setup.expire()
+        app.assertAllThere()
+        assertEquals(1, t.unsent())
+
+        // the same person again: everything goes out with the new token
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(7)
+        coEvery { driveApi.uploadCheck(any(), any(), any(), any()) } returns DResult.Ok(DUploadCheck(exists = false, same = true, node = null))
+        val check = app.switch.check(one, "gc_new")!!
+        assertTrue(check.samePerson)
+        setup.save(one, "gc_new", 4, check.samePerson)
+        app.assertAllThere()
+        withTimeout(5_000) { while (t.uploads.value.single().state != DriveTransfers.State.SAME) delay(20) }
+    }
+
+    @Test
+    fun `GateDrop takes a refused or missing sign-in as not now, not as never`() = runBlocking {
+        val store = GateDropStore(context, setup)
+        val api = mockk<GateDropApi>(relaxed = true)
+        val plugins = mockk<PluginDirectory> { every { state } returns MutableStateFlow(PluginAvailability.NONE) }
+        val repo = GateDropRepository(context, api, mockk(relaxed = true), mockk(relaxed = true), store, mockk(relaxed = true), plugins)
+        val job = GdJob(id = "job-12345678", files = emptyList(), text = "Probe", link = null, note = null, to = GdRecipients(people = listOf("7")))
+        for (r in listOf(GdResult.Failed("unauthorized", 401), GdResult.NotConfigured)) {
+            coEvery { api.send(any(), any(), any(), any(), any()) } returns r
+            assertEquals(GdJobOutcome.Retry(GdJobOutcome.SIGNED_OUT), repo.runJob(job))
+        }
+    }
+
+    @Test
+    fun `a job stopped by the 401 is parked and comes back only for its own sign-in`() {
+        val store = GateDropStore(context, setup)
+        fun job(id: String) = GdJob(id = id, files = emptyList(), text = "Probe", link = null, note = null, to = GdRecipients(people = listOf("7")))
+        store.saveJob(job("job-parked-1"))
+        store.saveJob(job("job-other-22"))
+        store.park("job-parked-1")
+        setup.expire()
+        assertTrue(store.takeParked().isEmpty())
+        File(context.filesDir, "gatedrop/jobs").listFiles()!!.forEach { it.setLastModified(1) }
+        store.prune()
+        assertEquals("signed out nothing counts as left over", 2, runBlocking { store.unsent() })
+        setup.save(one, "gc_new", 4, samePerson = true)
+        assertEquals(listOf("job-parked-1"), store.takeParked().map { it.id })
+        assertTrue("once", store.takeParked().isEmpty())
+        store.park("job-parked-1")
+        setup.save(two, "gc_two", 4)
+        assertTrue(store.takeParked().isEmpty())
+    }
+
+    @Test
+    fun `signed out by the server - the copies leave the phone, what is unsent stays`() = runBlocking {
+        val app = App().apply { fill() }
+        keepProfile(7)
+        val cache = NotizenCache(context, setup)
+        cache.put("me", json("""{"name":"Anna Probe"}"""))
+        coEvery { chatApi.conversation(41) } returns ChatResult.Ok(com.gatecontrol.android.chat.ChatJson.conversation(json("""{"id":41,"kind":"direct","title":"Kim Probe","unread":0,"lastActivityAt":"2026-11-17T07:12:03.120Z"}"""))!!)
+        app.chats.refreshConversation(41)
+        assertEquals("Kim Probe", app.chats.cachedConversation(41)?.title)
+        val media = File(context.cacheDir, "chat-media/m1").apply { parentFile!!.mkdirs(); writeText("x") }
+        setup.expire()
+        app.assertAllThere()
+        assertNull(app.chats.cachedConversation(41))
+        assertFalse(media.exists())
+        assertNull(cache.get("me"))
+        assertNull(profile.value)
+        assertEquals("only the number of the person", 7, setup.formerPerson())
+    }
+
+    @Test
+    fun `a stored sign-in that cannot be read for a moment stops the switch`() = runBlocking {
+        val app = App().apply { fill() }
+        val token = stored.remove("api_token")!!
+        every { secure.contains("api_token") } returns true
+        assertNull(app.switch.check(two, "gc_two"))
+        stored["api_token"] = token
+        app.assertAllThere()
     }
 
     // ─── the update itself ──────────────────────────────────────────

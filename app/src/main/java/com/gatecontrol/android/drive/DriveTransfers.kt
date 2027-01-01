@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -122,6 +123,8 @@ class DriveTransfers @Inject constructor(
     private val queue = ArrayDeque<Job>()
     private val waiting = HashMap<Long, Job>()
     @Volatile private var running = false
+    /** The server refused the sign-in: nothing goes up until the next one (or the next try of the person). */
+    @Volatile private var signedOut = false
     /** The person's answer to a taken name, by upload id. */
     private val conflictChoice = java.util.concurrent.ConcurrentHashMap<Long, String>()
 
@@ -140,6 +143,15 @@ class DriveTransfers @Inject constructor(
         scope.launch {
             network.allowed.collect { ok ->
                 if (ok && mutex.withLock { queue.isNotEmpty() }) pump()
+            }
+        }
+        // Signed in again: what waited goes on (another person's was dropped first, [dropFormer]).
+        scope.launch {
+            setup.revision.drop(1).collect {
+                if (setup.isConfigured()) {
+                    signedOut = false
+                    pump()
+                }
             }
         }
         scope.launch {
@@ -170,6 +182,7 @@ class DriveTransfers @Inject constructor(
     /** Queues [uris] for the folder [folderId]. */
     fun upload(uris: List<Uri>, folderId: Long) {
         if (uris.isEmpty()) return
+        signedOut = false
         val signIn = setup.signIn()
         scope.launch {
             mutex.withLock {
@@ -242,7 +255,7 @@ class DriveTransfers @Inject constructor(
         if (mutex.withLock { if (running) true else { running = true; false } }) return
         try {
             while (true) {
-                if (_paused.value) break
+                if (_paused.value || signedOut) break
                 if (network.waitsForWifi()) {
                     // every waiting upload says why it waits; the network's change starts the queue again
                     _uploads.update { list -> list.map { if (it.state == State.QUEUED) it.copy(code = WAIT_WIFI) else it } }
@@ -314,9 +327,9 @@ class DriveTransfers @Inject constructor(
                         return
                     }
                 }
-                is DResult.Failed -> return if (check.code == DriveJson.DEVICE_LOCKED) pause(job, choice) else fail(job, check.code)
+                is DResult.Failed -> return if (outOf(check)) park(job, choice) else if (check.code == DriveJson.DEVICE_LOCKED) pause(job, choice) else fail(job, check.code)
                 DResult.Offline -> return fail(job, "offline")
-                DResult.NotConfigured -> return fail(job, "not_configured")
+                DResult.NotConfigured -> return park(job, choice)
             }
         }
         // 3. upload and commit (an empty file: the commit alone)
@@ -326,6 +339,7 @@ class DriveTransfers @Inject constructor(
         } else {
             val media = api.upload(file, job.mime) { sent -> set(job.id) { it.copy(sent = sent) } }
             if (media !is DResult.Ok) {
+                if (outOf(media)) return park(job, choice)
                 val code = (media as? DResult.Failed)?.code ?: "offline"
                 return if (code == DriveJson.DEVICE_LOCKED) pause(job, choice) else fail(job, code)
             }
@@ -344,7 +358,8 @@ class DriveTransfers @Inject constructor(
                 if (job.propose && r.value.second) _committed.tryEmit(Committed(r.value.first, job.scan))
                 job.onDone?.invoke(r.value.first)
             }
-            is DResult.Failed -> if (r.code == DriveJson.DEVICE_LOCKED) pause(job, choice) else fail(job, r.code)
+            is DResult.Failed -> if (outOf(r)) park(job, choice) else if (r.code == DriveJson.DEVICE_LOCKED) pause(job, choice) else fail(job, r.code)
+            DResult.NotConfigured -> park(job, choice)
             else -> fail(job, "offline")
         }
     }
@@ -364,6 +379,16 @@ class DriveTransfers @Inject constructor(
         live.stopped()
         _paused.value = true
     }
+
+    /** Signed out (by the server): [job] keeps its copy and its place, the queue goes on with the next sign-in of the same person. */
+    private suspend fun park(job: Job, choice: String?) {
+        if (choice != null) conflictChoice[job.id] = choice
+        set(job.id) { it.copy(state = State.QUEUED, sent = 0, code = null) }
+        mutex.withLock { queue.addFirst(job) }
+        signedOut = true
+    }
+
+    private fun outOf(r: DResult<*>): Boolean = r == DResult.NotConfigured || (r is DResult.Failed && r.http == 401)
 
     private fun fail(job: Job, code: String) {
         job.file?.delete()

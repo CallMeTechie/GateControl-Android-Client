@@ -214,6 +214,15 @@ abstract class ChatDao {
         clearKv()
     }
 
+    /** Signed out by the server: everything but what has not been sent yet ([owner]: still whose it is). */
+    @Transaction
+    open suspend fun clearCopies(owner: KvEntity) {
+        clearConversations()
+        clearMessages()
+        clearKv()
+        putKv(owner)
+    }
+
     /** A conversation the caller left or was removed from: gone with its messages. */
     @Transaction
     open suspend fun dropConversations(ids: List<Long>) {

@@ -1,6 +1,7 @@
 package com.gatecontrol.android.profile
 
 import com.gatecontrol.android.data.EncryptedStorage
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
@@ -91,7 +92,7 @@ class ProfileRepository @Inject constructor(
     private val avatarLoader: AvatarLoader,
     /** The fields hold phone numbers: their copy only in the encrypted app storage (as the tokens). */
     private val secureStorage: EncryptedStorage,
-) {
+) : KeepsSignInData {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
     private val mutex = Mutex()
 
@@ -108,6 +109,17 @@ class ProfileRepository @Inject constructor(
                 mutex.withLock { loadCache() }
             }
         }
+    }
+
+    override suspend fun dropFormer(owner: String) = mutex.withLock { loadCache() }
+
+    /** Signed out by the server: name and phone numbers go, the user number stays (the next sign-in is compared with it). */
+    override suspend fun signedOut() = mutex.withLock {
+        val now = setupRepository.readSignIn() ?: return@withLock
+        ProfileJson.decode(runCatching { settingsRepository.getProfileCache().first() }.getOrNull(), now.owner)?.let { setupRepository.rememberFormerPerson(it.id) }
+        runCatching { settingsRepository.setProfileCache(null) }
+        writeDetails(null)
+        _state.value = ProfileState()
     }
 
     private fun owner(): String = PluginDirectory.ownerKey(setupRepository.getServerUrl(), setupRepository.getApiToken())

@@ -250,10 +250,16 @@ class RemoteFilesTest {
             access = RemoteAccess("https://anderer.beispiel/", "drei")
             RemoteResult.Ok(FakeFilesServer.REF)
         }
+        // what the sessions before still say (their goodbye) may come a moment later
+        var before = -1
+        while (before != server.seen.size) {
+            before = server.seen.size
+            Thread.sleep(300)
+        }
         server.seen.clear()
         files.open(pi)
         until("said") { files.session.value?.state?.value?.fault != null }
-        assertTrue(server.seen.isEmpty())
+        assertEquals(emptyList<String>(), server.seen.toList())
     }
 
     private fun root() {

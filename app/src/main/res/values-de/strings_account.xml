@@ -3,6 +3,10 @@
     <string name="account_unsent_title">Noch nicht gesendet</string>
     <string name="account_unsent_question">Beim Wechsel geht das verloren. Trotzdem wechseln?</string>
     <string name="account_unsent_switch">Wechseln</string>
+    <string name="account_person_unknown">Der Server sagt gerade nicht, ob das noch dein Konto ist. Versuchst du es später noch einmal und es ist deins, bleibt alles erhalten.</string>
+    <string name="account_later">Später noch einmal</string>
+    <string name="account_switch_anyway">Trotzdem wechseln</string>
+    <string name="account_unreadable">Android gibt die gespeicherte Anmeldung gerade nicht heraus. Es wurde nichts geändert. Versuche es gleich noch einmal.</string>
     <plurals name="account_unsent_messages_only">
         <item quantity="one">%d Nachricht ist noch nicht gesendet. Beim Wechsel geht sie verloren. Trotzdem wechseln?</item>
         <item quantity="other">%d Nachrichten sind noch nicht gesendet. Beim Wechsel gehen sie verloren. Trotzdem wechseln?</item>

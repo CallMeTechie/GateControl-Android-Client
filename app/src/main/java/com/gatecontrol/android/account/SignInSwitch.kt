@@ -6,7 +6,7 @@ import com.gatecontrol.android.data.HoldsUnsent
 import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
-import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.drive.DriveTransfers
 import com.gatecontrol.android.familie.shopping.ShoppingRepository
 import com.gatecontrol.android.gatedrop.GateDropStore
@@ -29,7 +29,11 @@ import javax.inject.Singleton
 enum class UnsentKind { MESSAGES, SHOPPING, NOTES, VAULT, TRANSFERS }
 
 /** What a change of the sign-in would lose: how many of each kind have not reached the server yet. */
-data class Unsent(val counts: Map<UnsentKind, Int> = emptyMap()) {
+data class Unsent(
+    val counts: Map<UnsentKind, Int> = emptyMap(),
+    /** The server did not say right now whose the token is: later it may well be the same person, and nothing is lost. */
+    val personUnknown: Boolean = false,
+) {
     val isEmpty: Boolean get() = counts.values.none { it > 0 }
 
     /** The kinds with something waiting, in their fixed order. */
@@ -41,8 +45,11 @@ interface SignInSwitch {
     /** [samePerson]: everything on the phone stays theirs. Otherwise [unsent] is asked about first. */
     data class Check(val samePerson: Boolean, val unsent: Unsent)
 
-    /** [token] null: not known yet (a setup code) — only says something about another server. */
-    suspend fun check(serverUrl: String, token: String?): Check
+    /**
+     * [token] null: not known yet (a setup code) — only says something about another server. Null: Android does not give
+     * the stored sign-in away at the moment, so nobody knows what would be lost — stop and try again.
+     */
+    suspend fun check(serverUrl: String, token: String?): Check?
 
     companion object {
         /** Nothing to ask (tests). */
@@ -86,32 +93,52 @@ class SignInSwitcher(
         ),
     )
 
-    override suspend fun check(serverUrl: String, token: String?): SignInSwitch.Check {
-        val old = setup.signIn()
+    override suspend fun check(serverUrl: String, token: String?): SignInSwitch.Check? {
+        val old = setup.readSignIn() ?: return null
         if (!old.complete) return SignInSwitch.Check(false, Unsent())
         if (token != null && ServerAddress.same(old.serverUrl, serverUrl)) {
             if (token == old.header()) return SignInSwitch.Check(true, Unsent())
             val now = personOf(serverUrl, token)
-            if (now != null && now == formerPerson(old)) return SignInSwitch.Check(true, Unsent())
+            val before = formerPerson(old)
+            if (now is Person.Known && now == before) return SignInSwitch.Check(true, Unsent())
+            return SignInSwitch.Check(false, unsent().copy(personUnknown = now == Person.NoAnswer || before == Person.NoAnswer))
         }
         return SignInSwitch.Check(false, unsent())
     }
 
+    private sealed interface Person {
+        data class Known(val id: Int) : Person
+
+        /** The server has no answer to that (an older one, a token without a user). */
+        data object Nobody : Person
+
+        /** No answer right now (network, server trouble). */
+        data object NoAnswer : Person
+    }
+
     /** The user number the server gives for [token]. */
-    private suspend fun personOf(serverUrl: String, token: String): Int? = try {
-        withTimeoutOrNull(TIMEOUT_MS) { apiClientProvider.getClient(serverUrl).getMyProfileWithToken(token) }
-            ?.takeIf { it.isSuccessful }?.body()?.let(ProfileJson::parse)?.id
+    private suspend fun personOf(serverUrl: String, token: String): Person = try {
+        val r = withTimeoutOrNull(TIMEOUT_MS) { apiClientProvider.getClient(serverUrl).getMyProfileWithToken(token) }
+        when {
+            r == null || r.code() >= 500 || r.code() == 429 -> Person.NoAnswer
+            else -> r.takeIf { it.isSuccessful }?.body()?.let(ProfileJson::parse)?.let { Person.Known(it.id) } ?: Person.Nobody
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Timber.i("Sign-in: person not confirmed (%s)", e.javaClass.simpleName)
-        null
+        Person.NoAnswer
     }
 
     /** The user number of the sign-in so far: as last kept here, else asked while its token still counts. */
-    private suspend fun formerPerson(old: SignIn): Int? =
-        ProfileJson.decode(runCatching { settings.getProfileCache().first() }.getOrNull(), old.owner)?.id
-            ?: if (setup.isConfigured()) personOf(old.serverUrl, old.header()) else null
+    private suspend fun formerPerson(old: SignIn): Person {
+        val kept = setup.formerPerson() ?: ProfileJson.decode(runCatching { settings.getProfileCache().first() }.getOrNull(), old.owner)?.id
+        return when {
+            kept != null -> Person.Known(kept)
+            setup.isConfigured() -> personOf(old.serverUrl, old.header())
+            else -> Person.Nobody
+        }
+    }
 
     private suspend fun unsent(): Unsent {
         val counts = HashMap<UnsentKind, Int>()

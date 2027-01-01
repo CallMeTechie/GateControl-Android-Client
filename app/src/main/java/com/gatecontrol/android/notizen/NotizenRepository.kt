@@ -9,6 +9,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.gatecontrol.android.data.HoldsUnsent
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keepSuspending
 import com.gatecontrol.android.data.launchSignedIn
@@ -59,7 +60,7 @@ class NotizenRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     val api: NotizenApi,
     private val cache: NotizenCache,
-) : HoldsUnsent {
+) : KeepsSignInData, HoldsUnsent {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
     private val outboxLock = Mutex()
     private val flushLock = Mutex()
@@ -135,8 +136,10 @@ class NotizenRepository @Inject constructor(
                 flushSoon()
                 return NCached(r.value.first, false)
             }
-            is NResult.Failed -> if (r.http == 404 || r.http == 401) {
-                // the plugin is gone or the token: nothing of it stays on the phone
+            is NResult.Failed -> if (r.http == 401) {
+                cache.wipeCopies()
+            } else if (r.http == 404) {
+                // the plugin is gone: nothing of it stays on the phone
                 cache.wipe()
                 outboxLock.withLock {
                     _state.value = NotizenOutbox.State()
@@ -421,6 +424,17 @@ class NotizenRepository @Inject constructor(
     }
 
     override suspend fun unsent(): Int = waiting().size
+
+    override suspend fun dropFormer(owner: String) {
+        ensureLoaded()
+    }
+
+    override suspend fun signedOut() {
+        ensureLoaded()
+        cache.wipeCopies()
+        _me.value = null
+        _area.value = null
+    }
 
     /** What waits in the outbox, read from the phone first (a process an alarm just started). */
     suspend fun waiting(): List<NotizenOutbox.Op> {
@@ -726,7 +740,8 @@ class NotizenRepository @Inject constructor(
                 continue
             }
             val r = send(op, id, body)
-            if (r is NResult.Offline || r is NResult.NotConfigured) {
+            // 401: signed out by the server — like no network, it waits for the next sign-in of the same person
+            if (r is NResult.Offline || r is NResult.NotConfigured || (r is NResult.Failed && r.http == 401)) {
                 outboxLock.withLock { sending = null }
                 if (changed) _changed.tryEmit(emptySet())
                 return false

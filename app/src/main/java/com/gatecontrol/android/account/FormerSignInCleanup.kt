@@ -41,11 +41,13 @@ import com.gatecontrol.android.gatedrop.GateDropSendWorker
 import com.gatecontrol.android.gatedrop.GateDropStore
 import com.gatecontrol.android.location.LocationShareRepository
 import com.gatecontrol.android.logbook.LogbookRepository
+import com.gatecontrol.android.notizen.NotizenRepository
 import com.gatecontrol.android.notizen.NotizenShopping
 import com.gatecontrol.android.profile.ProfileRepository
 import com.gatecontrol.android.quickactions.QuickActionRepository
 import com.gatecontrol.android.remote.ScreenShareRepository
 import com.gatecontrol.android.support.CrashReports
+import com.gatecontrol.android.vault.VaultRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -62,8 +64,8 @@ import javax.inject.Singleton
 /**
  * After a change of the sign-in nothing of the former one stays on the phone: every [KeepsSignInData] drops what is not
  * the present sign-in's, and reports still waiting for a network are not sent under the new one. Checked on every start
- * too (the app may have been ended in between). The repositories that listen to `revision` themselves (chats, profile,
- * places, plugin list, Mail, Notizen, Vault, Drive) clean up on their own; the first two are made here, so they are there.
+ * too (the app may have been ended in between). Places, plugin list, Ortsnachrichten, Mail and the
+ * offline files of Drive listen to `revision` themselves.
  */
 @Singleton
 class FormerSignInCleanup(
@@ -73,7 +75,7 @@ class FormerSignInCleanup(
     private val clearDriveCache: suspend () -> Unit = {},
 ) {
     @Inject
-    @Suppress("UNUSED_PARAMETER", "LongParameterList")
+    @Suppress("LongParameterList")
     constructor(
         @ApplicationContext context: Context,
         setup: SetupRepository,
@@ -91,6 +93,7 @@ class FormerSignInCleanup(
         dns: DnsRepository,
         location: LocationShareRepository,
         quickActions: QuickActionRepository,
+        notizen: NotizenRepository,
         hubShopping: NotizenShopping,
         gateDrop: GateDropStore,
         driveTransfers: DriveTransfers,
@@ -108,7 +111,8 @@ class FormerSignInCleanup(
         driveCache: DriveCache,
         chats: ChatRepository,
         profile: ProfileRepository,
-    ) : this(context, setup, listOf(emergency, familie, presence, geofences, shopping, school, internet, rules, logbook, chatExtras, door, dns, location, quickActions, hubShopping, gateDrop, driveTransfers, driveBackup, driveFolders, drivePlaces, driveLabels, driveWork, screenShare, driveLive, driveLocal, driveNodes, driveOffline, driveFiling),
+        vault: VaultRepository,
+    ) : this(context, setup, listOf(emergency, familie, presence, geofences, shopping, school, internet, rules, logbook, chatExtras, door, dns, location, quickActions, hubShopping, gateDrop, driveTransfers, driveBackup, driveFolders, drivePlaces, driveLabels, driveWork, screenShare, driveLive, driveLocal, driveNodes, driveOffline, driveFiling, chats, notizen, profile, vault),
         driveCache::clear,
     )
 
@@ -130,6 +134,7 @@ class FormerSignInCleanup(
             if (prefs.getString(KEY_EXPIRED, null) == owner) return
             each { it.signedOut() }
             cancelNotifications()
+            runCatching { clearDriveCache() }
             prefs.edit { putString(KEY_EXPIRED, owner) }
             return
         }

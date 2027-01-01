@@ -294,7 +294,8 @@ class MailStartup @Inject constructor(
             var before = setupRepository.readSignIn()?.owner
             setupRepository.revision.drop(1).collect {
                 val now = setupRepository.readSignIn()?.owner ?: return@collect
-                if (now != before && cache.hasData()) repository.get().forget()
+                // also when the server signed the app out: there is nothing unsent in this copy
+                if ((now != before || setupRepository.isExpired()) && cache.hasData()) repository.get().forget()
                 before = now
             }
         }

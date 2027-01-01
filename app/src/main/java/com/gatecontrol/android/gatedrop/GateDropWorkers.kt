@@ -12,6 +12,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -81,6 +82,8 @@ class GateDropSendWorker(appContext: Context, params: WorkerParameters) : Corout
             }
         } catch (e: CancellationException) {
             repo.setJobState(jobId, GdJobState.Failed("cancelled"))
+            // „Abbrechen“ (not Android pausing the job): nothing of it waits any more
+            if (stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) repo.store.dropJob(jobId)
             // an earlier run's "will try again" notice must not stay behind
             notifier.cancel(GateDropNotifier.resultId(jobId))
             throw e
@@ -94,7 +97,13 @@ class GateDropSendWorker(appContext: Context, params: WorkerParameters) : Corout
                 if (outcome.link != null) notifier.linkReady(jobId, outcome.link) else notifier.sent(jobId, inputData.getString(KEY_NAMES))
                 Result.success()
             }
-            is GdJobOutcome.Retry -> if (runAttemptCount >= MAX_RUNS) {
+            is GdJobOutcome.Retry -> if (outcome.code == GdJobOutcome.SIGNED_OUT && (repo.store.signedOutNow() || runAttemptCount >= MAX_RUNS)) {
+                // kept on the phone; [GateDropStartup] queues it again after the next sign-in or start
+                repo.store.park(jobId)
+                repo.setJobState(jobId, GdJobState.Retrying)
+                notifier.sendWaiting(jobId, inputData.getString(KEY_NAMES))
+                Result.success()
+            } else if (runAttemptCount >= MAX_RUNS) {
                 giveUp(repo, notifier, outcome.code, null)
             } else {
                 Timber.i("GateDrop: send not through yet (%s), tried again later", outcome.code)

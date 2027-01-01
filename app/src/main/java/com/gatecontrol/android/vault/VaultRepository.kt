@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import com.gatecontrol.android.R
 import com.gatecontrol.android.data.HoldsUnsent
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.readSignIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.support.CrashReports
@@ -33,7 +34,7 @@ class VaultRepository @Inject constructor(
     private val api: VaultApi,
     private val store: VaultStore,
     private val session: VaultSession,
-) : HoldsUnsent {
+) : KeepsSignInData, HoldsUnsent {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
     /** One change of the state (and one network write sequence) at a time. */
     private val mutex = Mutex()
@@ -106,6 +107,11 @@ class VaultRepository @Inject constructor(
         _state.value = store.load()
         rebuild()
     }
+
+    override suspend fun dropFormer(owner: String) = ensureLoaded()
+
+    /** Signed out by the server: locked. Its copy is encrypted and holds what is unsent, so it stays. */
+    override suspend fun signedOut() = session.lock()
 
     override suspend fun unsent(): Int {
         ensureLoaded()

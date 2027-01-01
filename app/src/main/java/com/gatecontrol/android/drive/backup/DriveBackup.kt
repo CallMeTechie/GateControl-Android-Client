@@ -777,7 +777,8 @@ class DriveBackup @Inject constructor(
     }
 
     private fun code(r: DResult<*>): String = when (r) {
-        is DResult.Failed -> r.code
+        // signed out by the server: the pass stops, no photo counts as tried
+        is DResult.Failed -> if (r.http == 401) "login_required" else r.code
         DResult.Offline -> "offline"
         DResult.NotConfigured -> "not_configured"
         is DResult.Ok -> "invalid"

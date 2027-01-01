@@ -453,7 +453,7 @@ class DriveFolderBackup @Inject constructor(
     /** A failed call: stop or retry the run, or leave the file out (as the photo backup does). */
     private fun fail(r: DResult<*>): Nothing {
         val code = when (r) {
-            is DResult.Failed -> r.code
+            is DResult.Failed -> if (r.http == 401) "login_required" else r.code
             DResult.Offline -> "offline"
             DResult.NotConfigured -> "not_configured"
             is DResult.Ok -> "invalid"

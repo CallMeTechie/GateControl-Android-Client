@@ -22,8 +22,8 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
         private const val KEY_KEPT = "data_owner"
         /** The server no longer takes the token (401): signed out, but what is unsent waits for the next sign-in. */
         private const val KEY_EXPIRED = "signed_out_by_server"
-        /** Profile and places (ProfileRepository, PlacesRepository) stay with what is unsent ([expire]). */
-        private val KEPT_ON_EXPIRE = setOf("profile_details_v1", "profile_places_v1")
+        /** User number of the sign-in the server refused ([expire]): decides whether the next one is the same person. */
+        private const val KEY_PERSON = "former_person"
     }
 
     private val _revision = MutableStateFlow(0L)
@@ -70,12 +70,18 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
                 *kept,
             )
             if (storage.contains(KEY_EXPIRED)) storage.remove(KEY_EXPIRED)
+            if (storage.contains(KEY_PERSON)) storage.remove(KEY_PERSON)
             _revision.value += 1
         }
     }
 
     /** The server no longer takes the token ([expire]): not signed in, the data of that sign-in is still here. */
     fun isExpired(): Boolean = storage.contains(KEY_EXPIRED)
+
+    /** Whose sign-in the server refused; their profile itself does not stay on the phone. */
+    fun formerPerson(): Int? = storage.getInt(KEY_PERSON, 0).takeIf { it > 0 }
+
+    fun rememberFormerPerson(userId: Int) = synchronized(SignIn.lock) { if (isExpired()) storage.putInt(KEY_PERSON, userId) }
 
     /**
      * The server refused the token for good (401). The app is signed out and its tunnel goes, but what the person has not
@@ -84,7 +90,7 @@ class SetupRepository @Inject constructor(private val storage: EncryptedStorage)
     fun expire() {
         synchronized(SignIn.lock) {
             storage.putString(KEY_EXPIRED, "1")
-            storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY, KEY_SERVER_URL, KEY_API_TOKEN, KEY_KEPT, KEY_EXPIRED) + KEPT_ON_EXPIRE)
+            storage.clear(keep = setOf(MachineFingerprint.FALLBACK_KEY, KEY_SERVER_URL, KEY_API_TOKEN, KEY_KEPT, KEY_EXPIRED))
             _revision.value += 1
         }
     }

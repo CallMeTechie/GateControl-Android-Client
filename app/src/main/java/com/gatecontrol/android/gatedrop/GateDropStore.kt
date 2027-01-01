@@ -129,6 +129,36 @@ class GateDropStore @Inject constructor(
         File(jobsDir, "${job.id}.json").writeText(GateDropStoreJson.jobJson(if (job.owner == null) job.copy(owner = owner()) else job).toString())
     }
 
+    /** The server refused the token and nobody signed in again yet. */
+    fun signedOutNow(): Boolean = !setupRepository.isConfigured()
+
+    private fun parked(): Set<String> = prefs.getStringSet(KEY_PARKED, null).orEmpty().toSet()
+
+    /** [id] stopped because nobody is signed in: it waits for the next sign-in ([takeParked]) and is no left-over ([prune]). */
+    fun park(id: String) = synchronized(lock) {
+        if (!JOB_ID_RE.matches(id)) return@synchronized
+        File(jobsDir, "$id.json").setLastModified(System.currentTimeMillis())
+        prefs.edit { putStringSet(KEY_PARKED, parked() + id) }
+    }
+
+    /** The parked jobs of the present sign-in, to be queued again (none while signed out). */
+    fun takeParked(): List<GdJob> = synchronized(lock) {
+        val mine = ownerNow()
+        if (mine == null || signedOutNow() || parked().isEmpty()) return emptyList()
+        val jobs = parked().mapNotNull(::loadJob).filter { it.owner == mine }
+        jobs.forEach { File(jobsDir, "${it.id}.json").setLastModified(System.currentTimeMillis()) }
+        prefs.edit { remove(KEY_PARKED) }
+        jobs
+    }
+
+    /** Signed out by the server: what was received goes from the list, the jobs stay. */
+    override suspend fun signedOut() {
+        synchronized(lock) {
+            prefs.edit { remove(KEY_RECEIVED) }
+            _received.value = emptyList()
+        }
+    }
+
     private fun jobs(): List<GdJob> = jobsDir.listFiles().orEmpty().mapNotNull { loadJob(it.nameWithoutExtension) }
 
     override suspend fun unsent(): Int = owner().let { mine -> jobs().count { it.owner == null || it.owner == mine } }
@@ -157,6 +187,8 @@ class GateDropStore @Inject constructor(
 
     /** Left-overs older than two days (a job that never ran). */
     fun prune() {
+        // what waits for a sign-in is no left-over
+        if (signedOutNow()) return
         val cutoff = System.currentTimeMillis() - 2 * 24 * 3600_000L
         jobsDir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { f ->
             dropJob(f.nameWithoutExtension)
@@ -171,6 +203,7 @@ class GateDropStore @Inject constructor(
         private const val KEY_HANDLED = "handled"
         private const val KEY_HANDLED_OWNER = "handled_owner"
         private const val KEY_JOBS_OWNED = "jobs_owned"
+        private const val KEY_PARKED = "parked"
         const val OUT_DIR = "gatedrop-out"
         const val MAX_RECEIVED = 100
         val JOB_ID_RE = Regex("^[A-Za-z0-9_-]{8,64}$")

@@ -322,6 +322,10 @@ class SettingsViewModel @Inject constructor(
                     client.pingWithToken(token)
                 }
                 val check = signInSwitch.check(url, token)
+                if (check == null) {
+                    _uiState.update { it.copy(isLoading = false, error = UiText.Res(R.string.account_unreadable), connectionTestStatus = ConnectionTestStatus.Failure) }
+                    return@launch
+                }
                 if (!confirmed(check.unsent)) {
                     _uiState.update { it.copy(isLoading = false) }
                     return@launch

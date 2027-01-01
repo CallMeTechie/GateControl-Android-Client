@@ -60,6 +60,17 @@ class UnsentDialogTest {
     }
 
     @Test
+    fun `while the server does not say whose it is, later is offered`() {
+        show(Unsent(mapOf(UnsentKind.MESSAGES to 3), personUnknown = true), dark = false)
+        rule.onNodeWithText("Der Server sagt gerade nicht, ob das noch dein Konto ist.", substring = true).assertIsDisplayed()
+        shoot("unsent-spaeter-hell")
+        rule.onNodeWithText("Später noch einmal").performClick()
+        assertEquals(listOf(false), answers)
+        rule.onNodeWithText("Trotzdem wechseln").performClick()
+        assertEquals(listOf(false, true), answers)
+    }
+
+    @Test
     fun `several kinds are listed`() {
         show(Unsent(mapOf(UnsentKind.MESSAGES to 1, UnsentKind.SHOPPING to 2, UnsentKind.NOTES to 1, UnsentKind.TRANSFERS to 1)), dark = true)
         rule.onNodeWithText("• 1 Nachricht").assertIsDisplayed()

@@ -150,7 +150,8 @@ class ChatPlaceMessagesRepository @Inject constructor(
     /** The list, the sides of the places and the log of another sign-in go, its questions too. */
     private fun dropFormer() {
         val kept = prefs.getString(KEY_OWNER, null) ?: return
-        if (kept == (setupRepository.readSignIn() ?: return).owner) return
+        // also when the server signed the app out: the list is the server's, it comes again
+        if (kept == (setupRepository.readSignIn() ?: return).owner && !(setupRepository.isExpired() && _list.value != null)) return
         val ids = cachedItems().map { it.id } + registered()
         clear()
         val nm = NotificationManagerCompat.from(context)

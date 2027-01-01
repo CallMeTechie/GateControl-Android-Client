@@ -25,17 +25,18 @@ fun UnsentDialog(unsent: Unsent, onSwitch: () -> Unit, onCancel: () -> Unit) {
         text = {
             val waiting = unsent.waiting
             val messages = waiting.singleOrNull()?.takeIf { it.first == UnsentKind.MESSAGES }?.second
-            if (messages != null) {
-                Text(pluralStringResource(R.plurals.account_unsent_messages_only, messages, messages))
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (unsent.personUnknown) Text(stringResource(R.string.account_person_unknown))
+                if (messages != null) {
+                    Text(pluralStringResource(R.plurals.account_unsent_messages_only, messages, messages))
+                } else {
                     Column { waiting.forEach { (kind, n) -> Text("• " + pluralStringResource(labelOf(kind), n, n)) } }
                     Text(stringResource(R.string.account_unsent_question))
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onSwitch) { Text(stringResource(R.string.account_unsent_switch)) } },
-        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = { TextButton(onClick = onSwitch) { Text(stringResource(if (unsent.personUnknown) R.string.account_switch_anyway else R.string.account_unsent_switch)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(if (unsent.personUnknown) R.string.account_later else R.string.cancel)) } },
     )
 }
 

@@ -8,6 +8,7 @@ import com.gatecontrol.android.chat.db.KvEntity
 import com.gatecontrol.android.chat.db.MessageEntity
 import com.gatecontrol.android.chat.db.OutboxEntity
 import com.gatecontrol.android.data.HoldsUnsent
+import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
@@ -96,7 +97,7 @@ class ChatRepository @Inject constructor(
     private val pushClient: PushClient,
     private val notifier: dagger.Lazy<ChatNotifier>,
     private val shortcuts: ChatShortcuts,
-) : HoldsUnsent {
+) : KeepsSignInData, HoldsUnsent {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
     private val db: ChatDatabase by lazy { ChatDatabase.build(context) }
     private val dao: ChatDao get() = db.dao()
@@ -195,18 +196,7 @@ class ChatRepository @Inject constructor(
         if (former != owner) {
             dao.clearAll()
             dao.putKv(KvEntity(KV_OWNER, owner))
-            api.channels = false
-            api.people = false
-            _profile.value = null
-            lastListSyncMs = 0L
-            lastProfileMs = 0L
-            activeJob?.cancel()
-            _active.value = null
-            _activeWays.value = emptySet()
-            _typing.value = emptyMap()
-            _contactTyping.value = emptyMap()
-            _dropped.value = emptySet()
-            _gaps.value = emptyMap()
+            forgetState()
             // The old login's conversations are no shortcuts any more, its pictures, unsent files and notifications go.
             // (A new, empty cache has no former one: a picture just prepared stays.)
             if (former != null) {
@@ -215,6 +205,34 @@ class ChatRepository @Inject constructor(
                 notifier.get().allGone()
             }
         }
+    }
+
+    private fun forgetState() {
+        api.channels = false
+        api.people = false
+        _profile.value = null
+        lastListSyncMs = 0L
+        lastProfileMs = 0L
+        activeJob?.cancel()
+        _active.value = null
+        _activeWays.value = emptySet()
+        _typing.value = emptyMap()
+        _contactTyping.value = emptyMap()
+        _dropped.value = emptySet()
+        _gaps.value = emptyMap()
+    }
+
+    override suspend fun dropFormer(owner: String) = ensureOwner()
+
+    /** The server no longer takes the token: chats, pictures, shortcuts and notifications go; the outbox and its files stay. */
+    override suspend fun signedOut() = ownerMutex.withLock {
+        val owner = (setupRepository.readSignIn() ?: return@withLock).owner
+        ensureOwnerLocked()
+        dao.clearCopies(KvEntity(KV_OWNER, owner))
+        forgetState()
+        shortcuts.removeAll()
+        media.clearCache()
+        notifier.get().allGone()
     }
 
     /**

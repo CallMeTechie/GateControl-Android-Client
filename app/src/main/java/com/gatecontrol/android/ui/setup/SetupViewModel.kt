@@ -520,7 +520,7 @@ class SetupViewModel @Inject constructor(
             try {
                 val client = apiClientProvider.getClient(url)
                 client.pingWithToken(token)
-                val check = signInSwitch.check(url, token)
+                val check = signInSwitch.check(url, token) ?: throw SignInUnreadable()
                 if (!confirmed(check.unsent)) return@launch
                 val response = register(url, token)
 
@@ -553,8 +553,8 @@ class SetupViewModel @Inject constructor(
             } catch (e: Exception) {
                 Timber.w(e, "saveAndRegister failed")
                 if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
-                val message = MachineBindingError.from(e)?.toUiText()
-                    ?: UiText.Res(R.string.setup_error, e.localizedMessage ?: "")
+                val message = if (e is SignInUnreadable) UiText.Res(R.string.account_unreadable)
+                else MachineBindingError.from(e)?.toUiText() ?: UiText.Res(R.string.setup_error, e.localizedMessage ?: "")
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -606,7 +606,7 @@ class SetupViewModel @Inject constructor(
             try {
                 // Another server: asked before the one-time code is used up.
                 val other = !ServerAddress.same(previousUrl, serverUrl)
-                if (other && !confirmed(signInSwitch.check(serverUrl, null).unsent)) return@launch
+                if (other && !confirmed((signInSwitch.check(serverUrl, null) ?: throw SignInUnreadable()).unsent)) return@launch
                 apiClientProvider.invalidate()
                 val response = apiClientProvider.getClient(serverUrl).enroll(
                     EnrollRequest(
@@ -622,7 +622,7 @@ class SetupViewModel @Inject constructor(
                     throw IllegalStateException(response.error ?: "enroll_failed")
                 }
                 // The same server: only the new token says whether it is the same person.
-                val check = if (other) null else signInSwitch.check(serverUrl, token)
+                val check = if (other) null else signInSwitch.check(serverUrl, token) ?: throw SignInUnreadable()
                 if (check != null && !confirmed(check.unsent)) return@launch
                 // the old token still counts: this device is signed out of Jellyfin first (never blocks the setup)
                 leaving = MediaServerSwitch.changes(previousUrl, setupRepository.getApiToken(), serverUrl, token)
@@ -666,7 +666,7 @@ class SetupViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        statusMessage = enrollErrorMessage(e),
+                        statusMessage = if (e is SignInUnreadable) UiText.Res(R.string.account_unreadable) else enrollErrorMessage(e),
                         statusType = StatusType.ERROR,
                     )
                 }
@@ -687,6 +687,9 @@ class SetupViewModel @Inject constructor(
         if (!registered.ok || registered.peerId <= 0) throw IllegalStateException("Registration rejected by server")
         return registered
     }
+
+    /** Android does not give the stored sign-in away right now: nobody knows what would be lost, so the setup stops. */
+    private class SignInUnreadable : Exception("sign-in unreadable")
 
     private var unsentAnswer: CompletableDeferred<Boolean>? = null
 

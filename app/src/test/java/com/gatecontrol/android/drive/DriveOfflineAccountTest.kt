@@ -36,10 +36,12 @@ class DriveOfflineAccountTest {
     }
 
     @Test
-    fun `another server wipes, another token on the same server forgets the vaults`() {
+    fun `another server or another person wipes, a new token of the same person keeps everything`() {
         val b = a.copy(serverUrl = "https://b.example.com")
         assertEquals(AccountAction.WIPE, DriveOfflineStoreLogic.accountChange(a, b, a.serverUrl))
-        assertEquals(AccountAction.FORGET_VAULTS, DriveOfflineStoreLogic.accountChange(a, a.copy(token = "tok2"), a.serverUrl))
+        // somebody else on the same server gets nothing of it, the same person with a new token keeps all of it
+        assertEquals(AccountAction.WIPE, DriveOfflineStoreLogic.accountChange(a, a.copy(token = "tok2", owner = "other"), a.serverUrl))
+        assertEquals(AccountAction.KEEP, DriveOfflineStoreLogic.accountChange(a, a.copy(token = "tok2"), a.serverUrl))
         assertEquals(AccountAction.KEEP, DriveOfflineStoreLogic.accountChange(a, a, a.serverUrl))
     }
 

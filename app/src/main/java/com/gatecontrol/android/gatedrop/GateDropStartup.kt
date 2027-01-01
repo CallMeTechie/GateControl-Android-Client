@@ -92,7 +92,13 @@ class GateDropStartup @Inject constructor(
             }
         }
         scope.launch {
-            setupRepository.revision.drop(1).collect { repository.store.reload() }
+            setupRepository.revision.collect { n ->
+                if (n > 0) repository.store.reload()
+                // Sends that stopped when the server signed the app out go on (the first value: also on a start of the app).
+                runCatching {
+                    repository.store.takeParked().forEach { job -> GateDropSendWorker.enqueue(context, job.id, null) }
+                }
+            }
         }
         scope.launch {
             repository.available.collect { on ->
