@@ -50,17 +50,34 @@ class GateDropStore @Inject constructor(
     suspend fun <T> signedIn(changed: () -> T, block: suspend () -> T): T = setupRepository.withSignIn(changed) { block() }
 
     init {
-        // Jobs of an older version name no sign-in: they belong to the one of the first start of this version.
-        if (!prefs.getBoolean(KEY_JOBS_OWNED, false)) {
-            ownerNow()?.let { now ->
-                jobs().filter { it.owner == null }.forEach { saveJob(it.copy(owner = now)) }
-                prefs.edit { putBoolean(KEY_JOBS_OWNED, true) }
-            }
-        }
+        jobsOwned()
     }
 
-    /** The jobs of older versions have got their sign-in (not while it cannot be read). */
-    fun jobsOwned(): Boolean = prefs.getBoolean(KEY_JOBS_OWNED, false)
+    /**
+     * Jobs of an older version name no sign-in: they belong to the one of the first start of this version, or as soon as it
+     * can be read after that. False while it cannot.
+     */
+    fun jobsOwned(): Boolean = synchronized(lock) {
+        if (prefs.getBoolean(KEY_JOBS_OWNED, false)) return true
+        val now = ownerNow() ?: return false
+        adopt(now)
+        true
+    }
+
+    /** The jobs without an owner are [owner]'s from now on: the person said so, or they are an older version's ([jobsOwned]). */
+    fun adopt(owner: String): Unit = synchronized(lock) {
+        jobs().filter { it.owner == null }.forEach { saveJob(it.copy(owner = owner)) }
+        prefs.edit(commit = true) { putBoolean(KEY_JOBS_OWNED, true) }
+    }
+
+    /** The person let go of what waits: the jobs without an owner were counted too ([unsent]) and go with the others. */
+    fun letOwnerlessGo(): Unit = synchronized(lock) {
+        jobs().filter { it.owner == null }.forEach { dropJob(it.id) }
+        prefs.edit(commit = true) { putBoolean(KEY_JOBS_OWNED, true) }
+    }
+
+    /** Somebody else is signed in: an older version's jobs never become theirs just because nobody could say it before. */
+    override suspend fun changed() = prefs.edit(commit = true) { putBoolean(KEY_JOBS_OWNED, true) }
 
     private fun read(): List<GdReceived> {
         if (prefs.getString(KEY_OWNER, null) != owner()) return emptyList()
