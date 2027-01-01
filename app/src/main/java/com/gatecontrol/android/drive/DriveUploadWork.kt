@@ -1,0 +1,63 @@
+package com.gatecontrol.android.drive
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.withTimeoutOrNull
+import timber.log.Timber
+import java.util.concurrent.TimeUnit
+
+/**
+ * Brings the app back for the uploads it keeps ([DriveWritten]) after Android ended it. It sends nothing itself: there is one
+ * queue, [DriveTransfers], with its order, pauses and questions. This only starts it (by making it) and stays as long as it
+ * works, so there is never a second run beside it.
+ */
+class DriveUploadWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface Deps {
+        fun driveTransfers(): DriveTransfers
+    }
+
+    override suspend fun doWork(): Result {
+        val transfers = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java).driveTransfers()
+        // whatever still waits then has planned its next time itself; not settled: Android would stop this soon anyway
+        return if (withTimeoutOrNull(LONGEST_MS) { transfers.settle() } != null) Result.success() else Result.retry()
+    }
+
+    private companion object {
+        const val LONGEST_MS = 9 * 60_000L
+    }
+}
+
+object DriveUploadWork {
+    private const val NEXT = "drive-upload-next"
+    private const val DAY = "drive-upload-day"
+
+    /** In [delayMs], once there is a network the uploads may use; takes the place of the time planned before. */
+    fun plan(context: Context, delayMs: Long) = enqueue(context, NEXT, delayMs, ExistingWorkPolicy.REPLACE)
+
+    /** What Drive refused, once a day (one planned already stays). */
+    fun daily(context: Context) = enqueue(context, DAY, TimeUnit.DAYS.toMillis(1), ExistingWorkPolicy.KEEP)
+
+    private fun enqueue(context: Context, name: String, delayMs: Long, policy: ExistingWorkPolicy) {
+        runCatching {
+            val request = OneTimeWorkRequestBuilder<DriveUploadWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(if (DriveSettings.wifiOnly(context)) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
+                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(name, policy, request)
+        }.onFailure { Timber.w("Drive: upload not planned (%s)", it.javaClass.simpleName) }
+    }
+}

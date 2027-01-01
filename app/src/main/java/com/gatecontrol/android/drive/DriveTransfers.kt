@@ -18,6 +18,7 @@ import com.gatecontrol.android.scan.MediaScanJson
 import com.gatecontrol.android.support.CrashReports
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -189,6 +190,10 @@ class DriveTransfers @Inject constructor(
     private var goOn: kotlinx.coroutines.Job? = null
     /** Uploads the server stumbled over, until their next try; inside [mutex]. */
     private val resting = mutableListOf<Job>()
+    private val restored = CompletableDeferred<Unit>()
+    /** When the app should be back for the uploads, should Android end it meanwhile ([DriveUploadWork]); changed in a test. */
+    @Volatile internal var plan: (Long) -> Unit = { DriveUploadWork.plan(context, it) }
+    @Volatile internal var daily: () -> Unit = { DriveUploadWork.daily(context) }
     /** The one timer for all of [resting], and how often in a row the server stumbled; inside [mutex]. */
     private var restTimer: kotlinx.coroutines.Job? = null
     private var restTries = 0
@@ -234,7 +239,13 @@ class DriveTransfers @Inject constructor(
         }
         scope.launch { network.better.drop(1).collect { nudge() } }
         // What an earlier run of the app could not send.
-        scope.launch { restore() }
+        scope.launch {
+            try {
+                restore()
+            } finally {
+                restored.complete(Unit)
+            }
+        }
         // Signed in again: what waited goes on (another person's was dropped first, [dropFormer]).
         scope.launch {
             setup.revision.drop(1).collect {
@@ -264,6 +275,7 @@ class DriveTransfers @Inject constructor(
         /** So many failures in a row are bad luck, more are trouble. */
         private const val FEW = 3
         private const val REST_MAX_MS = 6 * 3600_000L
+        private const val SETTLE_MS = 500L
         private const val NUDGE_MS = 5 * 60_000L
         private const val AGAIN_MS = 3600_000L
         private const val DAY_MS = 24 * 3600_000L
@@ -314,12 +326,14 @@ class DriveTransfers @Inject constructor(
     ) {
         tryNow()
         val (revision, signIn, owner) = setup.atOneMoment { Triple(this.revision.value, signIn(), dataOwner().orEmpty()) }
+        val now = System.currentTimeMillis()
+        val entry = DriveWritten.Entry(written.newId(), name, mime, folderId, now, onExists, text, dropEmpty, scan, owner, changeOf?.id, changeOf?.rev, token = if (owner.isEmpty()) DriveWritten.tokenKey(signIn) else "")
+        mine += entry.id
+        // before the caller goes on (a rename and a small note): from here on the end of the app loses nothing
+        val taken = written.take(file, entry)
+        val kept = taken ?: file
+        if (taken != null) plan(0)
         scope.launch {
-            val now = System.currentTimeMillis()
-            val entry = DriveWritten.Entry(written.newId(), name, mime, folderId, now, onExists, text, dropEmpty, scan, owner, changeOf?.id, changeOf?.rev, token = if (owner.isEmpty()) DriveWritten.tokenKey(signIn) else "")
-            mine += entry.id
-            val taken = written.take(file, entry)
-            val kept = taken ?: file
             val sha = runCatching { sha256(kept) }.getOrNull()
             mutex.withLock {
                 val id = ids.incrementAndGet()
@@ -334,6 +348,12 @@ class DriveTransfers @Inject constructor(
             }
             pump(rested = few())
         }
+    }
+
+    /** For [DriveUploadWorker]: returns once the queue has nothing to do right now (what waits has planned its next time). */
+    suspend fun settle() {
+        restored.await()
+        while (mutex.withLock { running }) delay(SETTLE_MS)
     }
 
     /** False: too much waits already, another app should not save here now ([DriveWritten.room]). */
@@ -377,6 +397,7 @@ class DriveTransfers @Inject constructor(
                 if (network.waitsForWifi()) {
                     // every waiting upload says why it waits; the network's change starts the queue again
                     _uploads.update { list -> list.map { if (it.state == State.QUEUED) it.copy(code = WAIT_WIFI) else it } }
+                    if (mutex.withLock { queue.any { it.kept != null } }) plan(0)
                     break
                 }
                 // empty and ended in one step: what is added right after starts the queue again
@@ -613,6 +634,7 @@ class DriveTransfers @Inject constructor(
         if (setup.isExpired()) return
         val wait = (retryMs shl offlineTries.coerceAtMost(5)).coerceAtMost(RETRY_MAX_MS)
         offlineTries++
+        if (job.kept != null) plan(wait)
         goOn?.cancel()
         goOn = scope.launch {
             delay(wait)
@@ -666,6 +688,7 @@ class DriveTransfers @Inject constructor(
         mutex.withLock { queue.addFirst(job) }
         val wait = (retryMs shl offlineTries.coerceAtMost(5)).coerceAtMost(RETRY_MAX_MS)
         offlineTries++
+        plan(wait)
         offlineWait = scope.launch {
             delay(wait)
             offlineWait = null
@@ -683,6 +706,7 @@ class DriveTransfers @Inject constructor(
     /** Inside [mutex]: after [ms] the longest waiting of [resting] is tried, alone. */
     private fun rest(ms: Long) {
         written.rest = restTries to System.currentTimeMillis() + ms
+        if (resting.any { it.kept != null }) plan(ms)
         restTimer = scope.launch {
             delay(ms)
             mutex.withLock {
@@ -792,6 +816,7 @@ class DriveTransfers @Inject constructor(
             if (resting.isNotEmpty() && restTimer == null) rest((until - clock).coerceIn(0, REST_MAX_MS))
         }
         Timber.i("Drive: %d written file(s) of an earlier run", entries.size)
+        if (mutex.withLock { queue.isNotEmpty() }) plan(0)
         pump()
     }
 
@@ -832,7 +857,9 @@ class DriveTransfers @Inject constructor(
         // whoever looks may be somebody else: its name is not theirs to read
         val hide = code == WHOSE
         set(job.id) { it.copy(name = if (hide) "" else job.name, state = State.FAILED, code = code, kept = true, writtenMs = job.mtime.takeIf { hide }) }
-        if (code == WHOSE || dayTimer?.isActive == true) return
+        if (code == WHOSE) return
+        daily()
+        if (dayTimer?.isActive == true) return
         dayTimer = scope.launch {
             delay(DAY_MS)
             dayTimer = null

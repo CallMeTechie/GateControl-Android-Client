@@ -604,7 +604,7 @@ internal fun UploadsSheet(
                 Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                     GcListRow(
                         title = if (u.name.isEmpty()) stringResource(R.string.drive_upload_unknown) else u.name,
-                        description = u.writtenMs?.let { com.gatecontrol.android.drive.DriveUploadNotice.unknown(context, it, u.total) + "\n" + line } ?: line,
+                        description = u.writtenMs?.let { com.gatecontrol.android.drive.DriveUploadNotice.unknown(context, it, u.total) + "\n" + line } ?: if (u.kept) DriveLogic.size(u.total) + " · " + line else line,
                         onClick = if (u.state == DriveTransfers.State.CONFLICT) ({ onConflict(u) }) else if (u.kept) ({ onRetry(u) }) else null,
                         titleColor = MaterialTheme.colorScheme.onSurface,
                     )

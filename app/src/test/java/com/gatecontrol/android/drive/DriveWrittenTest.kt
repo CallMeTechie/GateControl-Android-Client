@@ -12,6 +12,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -329,6 +330,61 @@ class DriveWrittenTest {
             t.clearFinished()
         }
     }
+
+    @Test
+    fun `taken over before the caller goes on`() {
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Offline
+        val t = transfers()
+        t.scan()
+        // no waiting here: the app may end now
+        assertEquals(listOf("bin", "json"), files())
+    }
+
+    @Test
+    fun `should Android end the app - planned at once, then with the pauses of the queue`() = runBlocking {
+        val plans = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val days = java.util.concurrent.atomic.AtomicInteger()
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Failed("http_500", 500)
+        val t = transfers()
+        t.plan = { plans += it }
+        t.daily = { days.incrementAndGet() }
+        t.retryMs = 100
+        t.scan()
+        withTimeout(5_000) { while (plans.size < 4) delay(10) }
+        assertEquals(listOf(0L, 100L, 200L, 400L), plans.take(4))
+        assertEquals(0, days.get())
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } returns DResult.Failed("forbidden", 403)
+        t.until { it.kept }
+        assertEquals(1, days.get())
+
+        // nothing left: nothing planned
+        there()
+        plans.clear()
+        t.retry(t.uploads.value.single().id)
+        t.until { it.state == DriveTransfers.State.SAME }
+        delay(200)
+        assertEquals(emptyList<Long>(), plans.toList())
+    }
+
+    @Test
+    fun `the worker stays as long as the queue works and goes when it waits`() = runBlocking {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        DriveWritten(dir).take(cached("s"), DriveWritten.Entry("e", "f.txt", null, 5, 1, "rename", null, false, true, owner = setup.signIn().owner))
+        coEvery { api.uploadCheck(any(), any(), any(), any()) } coAnswers { calls.incrementAndGet(); gate.await(); DResult.Offline }
+        // what the worker does in a new process: make the queue and wait for it; the app opened meanwhile has the same one
+        val t = transfers()
+        val worker = scopeLaunch { t.settle() }
+        withTimeout(5_000) { while (calls.get() == 0) delay(10) }
+        delay(700)
+        assertTrue(worker.isActive)
+        gate.complete(Unit)
+        withTimeout(5_000) { worker.join() }
+        assertEquals("one run", 1, calls.get())
+        assertEquals("network_wait", t.uploads.value.single().code)
+    }
+
+    private fun scopeLaunch(block: suspend () -> Unit) = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { block() }
 
     @Test
     fun `right after a start nothing is called refused that is up`() = runBlocking {
