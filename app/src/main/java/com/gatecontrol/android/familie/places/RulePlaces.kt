@@ -154,6 +154,24 @@ class RulePlaceWatcher @Inject constructor(
     /** `GET presence/watch` and register what it lists (nothing without my consent or with the module off). */
     suspend fun sync(): FamilieResult<RuleWatch>? = syncLock.withLock { setup.withSignIn(changed = { null }) { load(it) } }
 
+    /** Milliseconds since boot (tests). */
+    internal var clock: () -> Long = android.os.SystemClock::elapsedRealtime
+    private var goneAt: Long? = null
+
+    /**
+     * The server does not know a place the phone watches (`404` to its event): the list is out of date and is fetched now,
+     * not with the next hourly run. Registering places again may report one at once; should the server list what it does not
+     * know, that must not turn in circles, so at most once in [GONE_EVERY_MS].
+     */
+    suspend fun placeGone() {
+        val now = clock()
+        synchronized(this) {
+            if (goneAt?.let { now - it < GONE_EVERY_MS } == true) return
+            goneAt = now
+        }
+        sync()
+    }
+
     private suspend fun load(signIn: SignIn): FamilieResult<RuleWatch>? {
         val profile = repository.profile.value ?: repository.cachedProfile()
         if (!store.places.value || profile?.modules?.presence != true) {
@@ -194,6 +212,7 @@ class RulePlaceWatcher @Inject constructor(
     private companion object {
         const val SYNC_WORK = "familie_rule_places_sync"
         const val SYNC_HOURS = 1L
+        const val GONE_EVERY_MS = 10 * 60_000L
     }
 }
 
@@ -227,6 +246,7 @@ class RulePlaceEventWorker(appContext: Context, params: WorkerParameters) : Coro
         fun familieApi(): FamilieApi
         fun presenceStore(): PresenceStore
         fun setupRepository(): SetupRepository
+        fun rulePlaceWatcher(): RulePlaceWatcher
     }
 
     override suspend fun doWork(): Result {
@@ -249,6 +269,17 @@ class RulePlaceEventWorker(appContext: Context, params: WorkerParameters) : Coro
                     Result.success()
                 }
                 r.http == 429 || r.http >= 500 -> if (runAttemptCount < 6) Result.retry() else Result.success()
+                // this report is done either way: it is not sent again
+                r.http == 404 -> {
+                    try {
+                        deps.rulePlaceWatcher().placeGone()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.w("Familie: rule places not fetched after a 404 (%s)", e.javaClass.simpleName)
+                    }
+                    Result.success()
+                }
                 else -> Result.success()
             }
             // The server marks an event older than 10 minutes as late (no rule runs), so retrying long is pointless.
