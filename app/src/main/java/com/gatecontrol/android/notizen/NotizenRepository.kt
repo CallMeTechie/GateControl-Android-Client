@@ -831,6 +831,13 @@ class NotizenRepository @Inject constructor(
         scope.launchSignedIn(setup, signIn) { runCatching { block() } }
     }
 
+    /** A note closed after the app was signed in as somebody else: what was typed last is not kept, and the person hears of it. */
+    fun sayFormer() {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(context, context.getString(com.gatecontrol.android.R.string.account_input_former), android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     /** A screen changed something itself: the others load again. */
     fun touched(vararg what: String) {
         _changed.tryEmit(what.toSet())

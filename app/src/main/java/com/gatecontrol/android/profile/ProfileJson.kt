@@ -1,5 +1,6 @@
 package com.gatecontrol.android.profile
 
+import com.gatecontrol.android.account.PersonMark
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -17,6 +18,8 @@ data class MyProfile(
     /** `/avatars/<id>.<ext>` (or an absolute URL of the server), null = no picture. */
     val avatarUrl: String?,
     val palette: List<PaletteColor>,
+    /** The server's installation, beside `user` or from `ping` ([PersonMark]); null on an older server. */
+    val installation: String? = null,
 )
 
 /**
@@ -73,7 +76,7 @@ object ProfileJson {
     fun parse(o: JsonObject): MyProfile? {
         if (o.get("ok")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == false) return null
         val u = o.get("user")?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
-        return user(u, palette(o.get("palette")?.takeIf { it.isJsonArray }?.asJsonArray))
+        return user(u, palette(o.get("palette")?.takeIf { it.isJsonArray }?.asJsonArray))?.copy(installation = PersonMark.installation(o.str("installation")))
     }
 
     private fun user(u: JsonObject, serverPalette: List<PaletteColor>): MyProfile? {
@@ -106,6 +109,7 @@ object ProfileJson {
             profile.colorHex?.let { addProperty("colorHex", it) }
             profile.avatarUrl?.let { addProperty("avatarUrl", it) }
         })
+        profile.installation?.let { addProperty("installation", it) }
         add("palette", JsonArray().apply {
             profile.palette.forEach { c -> add(JsonObject().apply { addProperty("key", c.key); addProperty("hex", c.hex) }) }
         })

@@ -21,8 +21,8 @@ android {
         applicationId = "com.gatecontrol.client"
         minSdk = 31
         targetSdk = 36
-        versionCode = 28303
-        versionName = "1.183.3"
+        versionCode = 28500
+        versionName = "1.185.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -134,6 +134,8 @@ android {
         unitTests.isReturnDefaultValues = true
         // Robolectric (Compose UI tests) needs the merged resources and manifest
         unitTests.isIncludeAndroidResources = true
+        // over 3000 tests in one process (Robolectric keeps its resources between them): Gradle's 512 MB are no longer enough
+        unitTests.all { it.maxHeapSize = "1g" }
     }
 }
 

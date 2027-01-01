@@ -67,9 +67,9 @@ class MediaOfflineOwnerTest {
     private fun start() = MediaOffline(context, hub, mockk(relaxed = true), app.setup, settings, { mockk(relaxed = true) }, { Plain() })
 
     /** The server's answer who is signed in. */
-    private fun says(id: Int) {
-        val p = ProfileJson.parse(JsonParser.parseString("""{"ok":true,"user":{"id":$id,"name":"Anna Probe","initials":"AP","color":"green","colorHex":"#22C55E","avatarUrl":null},"palette":[]}""").asJsonObject)!!
-        profile.value = ProfileJson.encode(p, app.setup.signIn().owner)
+    private fun says(id: Int, name: String = "Anna Probe", installation: String? = null) {
+        val p = ProfileJson.parse(JsonParser.parseString("""{"ok":true,"user":{"id":$id,"name":"$name","initials":"AP","color":"green","colorHex":"#22C55E","avatarUrl":null},"palette":[]}""").asJsonObject)!!
+        profile.value = ProfileJson.encode(p.copy(installation = installation), app.setup.signIn().owner)
     }
 
     /** A ready download, watched without a connection. */
@@ -104,7 +104,7 @@ class MediaOfflineOwnerTest {
         assertNotNull("not certain yet", o.items.value.singleOrNull())
         assertTrue(o.sync())
         assertEquals(0, o.unsent())
-        says(8)
+        says(8, "Ben Muster")
         until { o.items.value.isEmpty() }
         // its files too, right after the list
         until { !o.store.folder(id).exists() }
@@ -156,7 +156,7 @@ class MediaOfflineOwnerTest {
         val o = start()
         delay(200)
         assertNotNull(o.store.get(id))
-        says(8)
+        says(8, "Ben Muster")
         until { o.items.value.isEmpty() }
     }
 
@@ -167,7 +167,7 @@ class MediaOfflineOwnerTest {
         watched(o)
         app.other()
         o.dropFormer(app.setup.signIn().owner)
-        says(8)
+        says(8, "Ben Muster")
         delay(300)
         assertEquals(1, o.items.value.size)
         o.sync()
@@ -182,7 +182,7 @@ class MediaOfflineOwnerTest {
         delay(200)
         assertEquals("nothing would go", 0, o.unsent())
         app.other()
-        says(8)
+        says(8, "Ben Muster")
         until { o.items.value.single().owner == app.setup.signIn().owner }
     }
 
@@ -217,5 +217,69 @@ class MediaOfflineOwnerTest {
         val before = waiting()
         listed.value = listOf(source!!)
         until { waiting() != before }
+    }
+
+    @Test
+    fun `a server set up anew gave the number to somebody else - nothing is told, and nothing deleted either`() = runBlocking {
+        val o = start()
+        val id = watched(o)
+        app.other()
+        says(7, "Ben Muster")
+        delay(300)
+        assertNotNull(o.store.get(id))
+        assertEquals("not theirs", 0, o.unsent())
+        o.sync()
+        told(0)
+        // the same name after all, only written otherwise
+        says(7, "anna probe ")
+        until { o.unsent() == 1 }
+    }
+
+    @Test
+    fun `the new person loads the same title before it is certain - theirs stays, without where the other one was`() = runBlocking {
+        val o = start()
+        val id = watched(o)
+        app.other()
+        o.dropFormer(app.setup.signIn().owner)
+        o.enqueue(listOf(title), OfflineQuality.ORIGINAL)
+        says(8, "Ben Muster")
+        delay(300)
+        val item = o.store.get(id)
+        assertNotNull(item)
+        assertEquals(0L, item!!.positionMs)
+        assertEquals(false, item.dirty)
+        assertEquals(1, o.unsent())
+        o.sync()
+        told(0)
+    }
+
+    @Test
+    fun `another number with the same name is not certain - nothing deleted, nothing told`() = runBlocking {
+        val x = "a".repeat(64)
+        says(7, installation = x)
+        val o = start()
+        val id = watched(o)
+        app.other()
+        says(8, installation = x)
+        delay(300)
+        assertNotNull(o.store.get(id))
+        o.sync()
+        told(0)
+        says(8, "Ben Muster", x)
+        until { o.items.value.isEmpty() }
+    }
+
+    @Test
+    fun `not certain, but the person let go of them - the downloads of that sign-in go, no others`() = runBlocking {
+        val o = start()
+        val id = watched(o)
+        val former = app.setup.signIn().owner
+        o.letGo(former)
+        assertNotNull("still signed in there", o.store.get(id))
+        app.other()
+        o.letGo("somebody")
+        assertNotNull(o.store.get(id))
+        o.letGo(former)
+        assertEquals(0, o.items.value.size)
     }
 }

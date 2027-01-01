@@ -10,7 +10,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
  * Something the person types on a screen belongs to the sign-in the screen was opened under. Tabs keep their screens while
@@ -27,8 +28,8 @@ class BoundInput(private val setup: SetupRepository, private val scope: Coroutin
     internal val waiting: Boolean get() = unsaved() && !changed
 
     init {
-        OpenInputs.open += this
-        scope.coroutineContext[Job]?.invokeOnCompletion { OpenInputs.open -= this }
+        OpenInputs.add(this)
+        scope.coroutineContext[Job]?.invokeOnCompletion { OpenInputs.remove(this) }
     }
 
     /** The screen's scope under its sign-in (for a part of the screen that starts something itself). */
@@ -44,7 +45,11 @@ class BoundInput(private val setup: SetupRepository, private val scope: Coroutin
 
 /** The screens with something typed in that is not on the server yet: asked about before another sign-in. */
 object OpenInputs : HoldsUnsent {
-    internal val open: MutableSet<BoundInput> = ConcurrentHashMap.newKeySet()
+    /** Weak: a screen that is gone without its scope having ended is not kept for the count. */
+    private val open = Collections.newSetFromMap(WeakHashMap<BoundInput, Boolean>())
 
-    override suspend fun unsent(): Int = open.count { it.waiting }
+    internal fun add(i: BoundInput) = synchronized(open) { open.add(i) }
+    internal fun remove(i: BoundInput) = synchronized(open) { open.remove(i) }
+
+    override suspend fun unsent(): Int = synchronized(open) { open.toList() }.count { it.waiting }
 }

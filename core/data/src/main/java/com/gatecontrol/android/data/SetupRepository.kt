@@ -25,6 +25,7 @@ class SetupRepository(
         private const val KEY_EXPIRED = "signed_out_by_server"
         /** User number of the sign-in the server refused ([expire]): decides whether the next one is the same person. */
         private const val KEY_PERSON = "former_person"
+        private const val KEY_PERSON_MARK = "former_person_mark"
     }
 
     private val _revision = MutableStateFlow(0L)
@@ -80,6 +81,7 @@ class SetupRepository(
                 )
                 if (storage.contains(KEY_EXPIRED)) storage.remove(KEY_EXPIRED)
                 if (storage.contains(KEY_PERSON)) storage.remove(KEY_PERSON)
+                if (storage.contains(KEY_PERSON_MARK)) storage.remove(KEY_PERSON_MARK)
                 last.owner = LoginOwner.key(url, apiToken)
                 _revision.value += 1
             }
@@ -92,7 +94,16 @@ class SetupRepository(
     /** Whose sign-in the server refused; their profile itself does not stay on the phone. */
     fun formerPerson(): Int? = storage.getInt(KEY_PERSON, 0).takeIf { it > 0 }
 
-    fun rememberFormerPerson(userId: Int) = synchronized(SignIn.lock) { if (isExpired()) storage.putInt(KEY_PERSON, userId) }
+    /** What tells them from somebody else with the same number, at a server set up anew (hashes only); empty: an older version did not keep it. */
+    fun formerPersonMark(): String = storage.getString(KEY_PERSON_MARK, "")
+
+    fun rememberFormerPerson(userId: Int, mark: String) = synchronized(SignIn.lock) {
+        if (isExpired()) {
+            // the number last: with it alone only the number would be compared
+            storage.putString(KEY_PERSON_MARK, mark)
+            storage.putInt(KEY_PERSON, userId)
+        }
+    }
 
     /**
      * The server refused the token for good (401). The app is signed out and its tunnel goes, but what the person has not

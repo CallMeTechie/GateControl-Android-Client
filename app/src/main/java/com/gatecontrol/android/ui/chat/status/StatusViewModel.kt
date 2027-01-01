@@ -103,6 +103,15 @@ class StatusViewModel @Inject constructor(
      */
     fun openedFor(): String = repository.signInNow().owner
 
+    private var page: BoundInput? = null
+    @Volatile private var written = false
+
+    /** Something is written on the page [openedFor] that was not sent: asked about before another sign-in. */
+    fun writing(openedFor: String, something: Boolean) {
+        written = something
+        if (something && page?.signIn?.owner != openedFor && openedFor() == openedFor) page = BoundInput(repository.setup, viewModelScope) { written }
+    }
+
     private fun run(openedFor: String, done: Int? = null, onOk: () -> Unit = {}, block: suspend () -> ChatResult<*>) {
         if (busy.value) return
         val signIn = repository.signInNow()

@@ -125,7 +125,7 @@ class MediaOffline internal constructor(
             // also once Jellyfin takes the device again: what waited for that is told
             val access = hub.store.sources.map { l -> l.filter { it.token != null }.map { it.id }.toSet() }.distinctUntilChanged()
             combine(appSettings.getProfileCache().distinctUntilChanged(), setup.revision, access) { raw, _, _ -> raw }.collect { raw ->
-                runCatching { owners.known { owner -> ProfileJson.decode(raw, owner)?.id } }
+                runCatching { owners.known { owner -> ProfileJson.decode(raw, owner) } }
                     .onFailure { Timber.w("Medien offline: owner not looked at (%s)", it.javaClass.simpleName) }
                 ensure()
             }
@@ -183,7 +183,7 @@ class MediaOffline internal constructor(
     /** "Nochmal" of a failed one. */
     fun retry(id: String) {
         val item = store.get(id) ?: return
-        store.add(item.title, item.quality)
+        store.add(item.title, item.quality, setup.dataOwner())
         MediaOfflineWork.download(context)
     }
 
@@ -268,6 +268,9 @@ class MediaOffline internal constructor(
     override suspend fun unsent(): Int = withContext(Dispatchers.IO) { store.items.value.count { owners.mine(it) && hub.store.source(it.sourceId)?.managed != false } }
 
     override suspend fun dropFormer(owner: String) = withContext(Dispatchers.IO) { owners.settle() }
+
+    /** What was loaded under [former] goes: the person was asked. */
+    suspend fun letGo(former: String) = withContext(Dispatchers.IO) { owners.letGo(former) }
 
     /** Another sign-in: its profile says whether it is another person too ([MediaOfflineOwner]). */
     override suspend fun changed() {

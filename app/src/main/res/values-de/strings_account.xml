@@ -4,6 +4,22 @@
     <string name="account_unsent_question">Beim Wechsel geht das verloren. Trotzdem wechseln?</string>
     <string name="account_unsent_switch">Wechseln</string>
     <string name="account_person_unknown">Der Server sagt gerade nicht, ob das noch dein Konto ist. Versuchst du es später noch einmal und es ist deins, bleibt alles erhalten.</string>
+    <string name="account_unclear_title">Gehört das zu dir?</string>
+    <string name="account_unclear_waiting">Das liegt noch auf diesem Handy und ist nicht gesendet:</string>
+    <!-- As above, with downloads among it: they are kept or deleted, never sent. -->
+    <string name="account_unclear_here">Das liegt noch auf diesem Handy:</string>
+    <string name="setup_code_kept">Nichts geändert. Der Code gilt noch, solange diese Seite offen ist. Danach brauchst du einen neuen.</string>
+    <string name="account_unclear_server">Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt.</string>
+    <string name="account_unclear_number">Auf dem Server gibt es zwei Konten mit diesem Namen, oder deins hat eine neue Nummer bekommen.</string>
+    <string name="account_unclear_name">Gespeichert wurde es unter einem anderen Namen. Angemeldet wird jetzt %1$s.</string>
+    <string name="account_unclear_name_unknown">Gespeichert wurde es unter einem anderen Namen.</string>
+    <string name="account_unclear_discard">„Nicht senden“ löscht es von diesem Handy.</string>
+    <string name="account_unclear_delete">„Löschen“ nimmt es von diesem Handy.</string>
+    <string name="account_go_on_sending">Weiter senden</string>
+    <string name="account_do_not_send">Nicht senden</string>
+    <string name="account_not_now">Später</string>
+    <string name="account_keep">Behalten</string>
+    <string name="account_delete">Löschen</string>
     <string name="account_later">Später noch einmal</string>
     <string name="account_switch_anyway">Trotzdem wechseln</string>
     <string name="account_unreadable">Android gibt die gespeicherte Anmeldung gerade nicht heraus. Es wurde nichts geändert. Versuche es gleich noch einmal.</string>

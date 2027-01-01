@@ -1,5 +1,8 @@
 package com.gatecontrol.android.ui.settings
 
+import com.gatecontrol.android.account.decide
+import com.gatecontrol.android.account.store
+import com.gatecontrol.android.account.UnsentAnswer
 import com.gatecontrol.android.account.SignInSwitch
 import com.gatecontrol.android.account.Unsent
 import com.gatecontrol.android.common.SplitTunnelMode
@@ -100,16 +103,16 @@ class SettingsViewModel @Inject constructor(
     private val _unsent = MutableStateFlow<Unsent?>(null)
     /** Asks before the switch: this has not been sent yet ([answerUnsent]). */
     val unsent: StateFlow<Unsent?> = _unsent.asStateFlow()
-    private var unsentAnswer: CompletableDeferred<Boolean>? = null
+    private var unsentAnswer: CompletableDeferred<UnsentAnswer>? = null
 
-    fun answerUnsent(switch: Boolean) {
-        unsentAnswer?.complete(switch)
+    fun answerUnsent(answer: UnsentAnswer) {
+        unsentAnswer?.complete(answer)
     }
 
     /** Nothing waits to be sent, or the person switches all the same. */
-    private suspend fun confirmed(unsent: Unsent): Boolean {
-        if (unsent.isEmpty) return true
-        val answer = CompletableDeferred<Boolean>()
+    private suspend fun confirmed(unsent: Unsent): UnsentAnswer {
+        if (unsent.isEmpty) return UnsentAnswer.SWITCH
+        val answer = CompletableDeferred<UnsentAnswer>()
         unsentAnswer = answer
         _unsent.value = unsent
         return try {
@@ -329,7 +332,8 @@ class SettingsViewModel @Inject constructor(
                     _uiState.update { it.copy(isLoading = false, error = UiText.Res(R.string.account_unreadable), connectionTestStatus = ConnectionTestStatus.Failure) }
                     return@launch
                 }
-                if (!confirmed(check.unsent)) {
+                val decided = check.decide(::confirmed)
+                if (decided == null) {
                     _uiState.update { it.copy(isLoading = false) }
                     return@launch
                 }
@@ -337,7 +341,14 @@ class SettingsViewModel @Inject constructor(
                 val oldUrl = setupRepository.getServerUrl()
                 leaving = MediaServerSwitch.changes(oldUrl, setupRepository.getApiToken(), url, token)
                 signedOut = leaving && runCatching { mediaSwitch.leaving() }.getOrDefault(false)
-                setupRepository.save(url, token, peerId.coerceAtLeast(0), check.samePerson)
+                val stored = signInSwitch.store(
+                    setupRepository, decided, again = { signInSwitch.check(url, token) ?: throw IllegalStateException("sign-in unreadable") }, ask = ::confirmed,
+                ) { samePerson -> setupRepository.save(url, token, peerId.coerceAtLeast(0), samePerson) }
+                if (stored == null) {
+                    if (leaving) mediaSwitch.switched(ok = false, sameServer = true, signedOut = signedOut)
+                    _uiState.update { it.copy(isLoading = false) }
+                    return@launch
+                }
                 val left = leaving
                 leaving = false
                 // only now: had storing the access data failed, this phone's only copies would be gone for nothing
