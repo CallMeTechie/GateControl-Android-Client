@@ -612,9 +612,10 @@ class SignInSwitchTest {
         assertFalse(other.samePerson)
         assertEquals("perhaps only an older backup on a fresh server", Unclear(null), other.unsent.unclear)
         assertFalse(other.unsent.isEmpty)
+        coEvery { client.getMyProfileWithToken("gc_new") } returns person(8, "Ben Muster")
+        assertNull("another number and name is somebody else", app.switch.check(one, "gc_new")!!.unsent.unclear)
+        // the same name may have got another number when a backup was put back
         coEvery { client.getMyProfileWithToken("gc_new") } returns person(8)
-        assertNull("another number is somebody else", app.switch.check(one, "gc_new")!!.unsent.unclear)
-        // at the same installation the same name may have got another number when a backup was put back
         installed("a".repeat(64))
         assertEquals(Unclear(null), app.switch.check(one, "gc_new")!!.unsent.unclear)
         installed("b".repeat(64))

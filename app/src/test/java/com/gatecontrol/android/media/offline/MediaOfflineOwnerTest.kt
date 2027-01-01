@@ -104,7 +104,7 @@ class MediaOfflineOwnerTest {
         assertNotNull("not certain yet", o.items.value.singleOrNull())
         assertTrue(o.sync())
         assertEquals(0, o.unsent())
-        says(8)
+        says(8, "Ben Muster")
         until { o.items.value.isEmpty() }
         // its files too, right after the list
         until { !o.store.folder(id).exists() }
@@ -156,7 +156,7 @@ class MediaOfflineOwnerTest {
         val o = start()
         delay(200)
         assertNotNull(o.store.get(id))
-        says(8)
+        says(8, "Ben Muster")
         until { o.items.value.isEmpty() }
     }
 
@@ -167,7 +167,7 @@ class MediaOfflineOwnerTest {
         watched(o)
         app.other()
         o.dropFormer(app.setup.signIn().owner)
-        says(8)
+        says(8, "Ben Muster")
         delay(300)
         assertEquals(1, o.items.value.size)
         o.sync()
@@ -182,7 +182,7 @@ class MediaOfflineOwnerTest {
         delay(200)
         assertEquals("nothing would go", 0, o.unsent())
         app.other()
-        says(8)
+        says(8, "Ben Muster")
         until { o.items.value.single().owner == app.setup.signIn().owner }
     }
 
@@ -242,7 +242,7 @@ class MediaOfflineOwnerTest {
         app.other()
         o.dropFormer(app.setup.signIn().owner)
         o.enqueue(listOf(title), OfflineQuality.ORIGINAL)
-        says(8)
+        says(8, "Ben Muster")
         delay(300)
         val item = o.store.get(id)
         assertNotNull(item)
@@ -254,7 +254,7 @@ class MediaOfflineOwnerTest {
     }
 
     @Test
-    fun `another number with the same name at the same installation is not certain - nothing deleted, nothing told`() = runBlocking {
+    fun `another number with the same name is not certain - nothing deleted, nothing told`() = runBlocking {
         val x = "a".repeat(64)
         says(7, installation = x)
         val o = start()
