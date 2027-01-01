@@ -70,6 +70,7 @@ class DriveApi @Inject constructor(
         private const val RESUME_TRIES = 5
         private const val DEFAULT_MIME = "application/octet-stream"
         private val random = SecureRandom()
+        private val HEX_SHA = Regex("^[0-9a-fA-F]{64}$")
     }
 
     private suspend fun lang(): Map<String, String> =
@@ -1009,27 +1010,43 @@ class DriveApi @Inject constructor(
     suspend fun upload(file: File, mime: String?, onProgress: (Long) -> Unit = {}): DResult<String> =
         upload(DriveSource.of(file), mime, onProgress)
 
+    /**
+     * As [upload], for a file that is tried again later, also after the app ended: under the same [uploadId] (8 to 64 of
+     * `A-Za-z0-9_-`, its own for each file) a large one goes on where the server has it. The server forgets a part after 24 h.
+     * [sha256] (hex, of the whole file): the server compares it at the end, so parts of different contents never become a file.
+     */
+    suspend fun uploadKept(file: File, mime: String?, uploadId: String, sha256: String?, onProgress: (Long) -> Unit = {}): DResult<String> =
+        send(DriveSource.of(file), mime, uploadId, sha256, onProgress)
+
     /** Uploads [source] (a file, or a photo straight from the media store) as [mime] → its media id. */
-    suspend fun upload(source: DriveSource, mime: String?, onProgress: (Long) -> Unit = {}): DResult<String> {
+    suspend fun upload(source: DriveSource, mime: String?, onProgress: (Long) -> Unit = {}): DResult<String> = send(source, mime, null, null, onProgress)
+
+    /** [known]: an upload id used before, perhaps; null: a new one. */
+    private suspend fun send(source: DriveSource, mime: String?, known: String?, sha256: String?, onProgress: (Long) -> Unit): DResult<String> {
+        val digest = sha256?.takeIf { HEX_SHA.matches(it) }?.let { h -> "sha-256=:" + Base64.getEncoder().encodeToString(ByteArray(32) { h.substring(it * 2, it * 2 + 2).toInt(16).toByte() }) + ":" }
+        // one that is tried again later: what the server says about parts is its trouble, never a refusal of the file
+        fun trouble(code: String?, http: Int) = DResult.Failed(code ?: "http_$http", if (known != null) 503 else http)
         val type = mime?.toMediaTypeOrNull() ?: DEFAULT_MIME.toMediaTypeOrNull()!!
         val length = source.length
         if (length <= RESUMABLE_FROM) {
-            return call(PLAIN_TIMEOUT_MS, media = true, request = { pluginMediaUpload(DRIVE_PLUGIN, body(source, type, 0, length, onProgress)) }, parse = DriveJson::uploadedMediaId)
+            return call(PLAIN_TIMEOUT_MS, media = true, request = { pluginMediaUpload(DRIVE_PLUGIN, body(source, type, 0, length, onProgress), digest) }, parse = DriveJson::uploadedMediaId)
         }
         val url = setupRepository.getServerUrl()
         if (url.isBlank() || !setupRepository.isConfigured()) return DResult.NotConfigured
         val client = apiClientProvider.mediaClient(url)
-        val uploadId = newUploadId()
-        var offset = 0L
+        val uploadId = known ?: newUploadId()
+        var offset = known?.let { uploadOffset(it) }?.takeIf { it in 0..length } ?: 0L
+        if (offset > 0) onProgress(offset)
         var failures = 0
         while (true) {
             val part = minOf(PART_BYTES, length - offset)
-            if (part <= 0) return DResult.Failed("incomplete", 0)
+            // all of it is there and no id came: the server is still at it, or ended in the middle and forgets it after a day
+            if (part <= 0) return trouble("incomplete", 0)
             val end = offset + part - 1
             val query = mapOf("uploadId" to uploadId, "offset" to offset.toString())
             val response = try {
                 withTimeoutOrNull(PART_TIMEOUT_MS) {
-                    client.pluginMediaUploadPart(DRIVE_PLUGIN, query, "bytes $offset-$end/$length", body(source, type, offset, part, onProgress))
+                    client.pluginMediaUploadPart(DRIVE_PLUGIN, query, "bytes $offset-$end/$length", body(source, type, offset, part, onProgress), digest)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1052,7 +1069,7 @@ class DriveApi @Inject constructor(
                 }
                 response.isSuccessful -> return DResult.Failed(CODE_INVALID, response.code())
                 response.code() == 409 -> {
-                    if (++failures > RESUME_TRIES) return DResult.Failed(answer.code ?: "http_409", 409)
+                    if (++failures > RESUME_TRIES) return trouble(answer.code, 409)
                     if (answer.code == "busy") delay(2_000)
                     offset = answer.offset?.takeIf { it in 0..length } ?: uploadOffset(uploadId) ?: offset
                 }
@@ -1061,6 +1078,8 @@ class DriveApi @Inject constructor(
                     delay(minOf(30_000L, 1_000L shl failures))
                     offset = uploadOffset(uploadId)?.takeIf { it in 0..length } ?: offset
                 }
+                // the server threw the parts away: from the beginning the next time
+                answer.code == "digest_mismatch" -> return trouble(answer.code, response.code())
                 else -> return DResult.Failed(answer.code ?: DriveJson.failureCode(response.code(), null), response.code()).also(::seen)
             }
         }
@@ -1071,16 +1090,14 @@ class DriveApi @Inject constructor(
         return Base64.getUrlEncoder().withoutPadding().encodeToString(b)
     }
 
-    /** How far a resumable upload got (`GET …/media?uploadId`, else `HEAD` with `Upload-Offset`); null when unknown. */
+    /** How far a resumable upload got (`HEAD …/media/uploads/<uploadId>`: `Upload-Offset`); null when unknown or forgotten. */
     private suspend fun uploadOffset(uploadId: String): Long? {
         val url = setupRepository.getServerUrl()
         if (url.isBlank()) return null
         return try {
             val client = apiClientProvider.getClient(url)
-            withTimeoutOrNull(TIMEOUT_MS) { client.pluginMediaStatus(DRIVE_PLUGIN, uploadId) }
-                ?.takeIf { it.isSuccessful }?.body()?.let { DriveJson.uploadOffset(it) }
-                ?: withTimeoutOrNull(TIMEOUT_MS) { client.pluginMediaHead(DRIVE_PLUGIN, uploadId) }
-                    ?.takeIf { it.isSuccessful }?.headers()?.get("Upload-Offset")?.trim()?.toLongOrNull()
+            withTimeoutOrNull(TIMEOUT_MS) { client.pluginMediaUploadHead(DRIVE_PLUGIN, uploadId) }
+                ?.takeIf { it.isSuccessful }?.headers()?.get("Upload-Offset")?.trim()?.toLongOrNull()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

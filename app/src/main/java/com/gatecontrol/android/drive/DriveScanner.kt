@@ -79,23 +79,30 @@ class DriveScanner @Inject constructor(
 
     /**
      * Queues the scan for [folderId] as [base].pdf (all text) or one picture per page (each with its text). A taken
-     * name gets a free one. False when the scanner's files could not be read.
+     * name gets a free one. Null: all of it is taken over ([DriveTransfers.uploadWritten]); else why not (`scan_read`,
+     * `phone_full`) — then [scan] can be saved once more, and what is taken over already is not taken twice.
      */
-    suspend fun save(scan: Pages, texts: List<String?>, base: String, pdf: Boolean, folderId: Long): Boolean = withContext(Dispatchers.IO) {
+    suspend fun save(scan: Pages, texts: List<String?>, base: String, pdf: Boolean, folderId: Long): String? = withContext(Dispatchers.IO) {
         val asPdf = pdf && scan.pdf != null
         val names = DriveLogic.scanFiles(base, asPdf, scan.pages.size)
         val parts = if (asPdf) listOf(Triple(scan.pdf!!, names[0], DriveLogic.scanText(texts))) else scan.pages.mapIndexed { i, uri -> Triple(uri, names[i], texts.getOrNull(i)) }
-        val copies = parts.map { (uri, name, text) -> Triple(copy(uri), name, text) }
-        if (copies.any { it.first == null }) {
-            copies.forEach { it.first?.delete() }
-            return@withContext false
+        val done = synchronized(taken) { taken.getOrPut(scan) { mutableSetOf() } }
+        for ((uri, name, text) in parts) {
+            if (uri in done) continue
+            val file = copy(uri) ?: return@withContext if (full()) PHONE_FULL else "scan_read"
+            if (!transfers.uploadWritten(file, name, if (asPdf) "application/pdf" else "image/jpeg", folderId, DriveLogic.ON_CONFLICT_RENAME, text, scan = true, onlyKept = true)) {
+                file.delete()
+                return@withContext PHONE_FULL
+            }
+            done += uri
         }
-        for ((file, name, text) in copies) {
-            file ?: continue
-            transfers.uploadWritten(file, name, if (asPdf) "application/pdf" else "image/jpeg", folderId, DriveLogic.ON_CONFLICT_RENAME, text, scan = true)
-        }
-        true
+        null
     }
+
+    /** The pages of a scan that are taken over already, should the phone be full in the middle of it. */
+    private val taken = java.util.WeakHashMap<Pages, MutableSet<Uri>>()
+
+    private fun full() = context.cacheDir.usableSpace < 20L * 1024 * 1024
 
     /**
      * The searchable PDF of the scan (Drive 1.14, D5): the scanner's JPEG pages with the lines read on them as
@@ -149,14 +156,17 @@ class DriveScanner @Inject constructor(
     }
 
     /** The scan as the pictures of its pages, each with its text (as before Drive 1.14), named after [base]. */
-    suspend fun savePictures(scan: Pages, texts: List<String?>, base: String, folderId: Long): Boolean = save(scan, texts, base, pdf = false, folderId = folderId)
+    suspend fun savePictures(scan: Pages, texts: List<String?>, base: String, folderId: Long): String? = save(scan, texts, base, pdf = false, folderId = folderId)
 
     /**
      * A file made here (the searchable PDF) goes up into [folderId] as [name], with its [text]; [propose]: it may get the
-     * filing suggestion (D4) — not the original kept next to a converted document.
+     * filing suggestion (D4) — not the original kept next to a converted document. Null, or why not, as [save].
      */
-    fun uploadMade(file: File, name: String, mime: String, folderId: Long, text: String?, propose: Boolean = true) =
-        transfers.uploadWritten(file, name, mime, folderId, DriveLogic.ON_CONFLICT_RENAME, text, scan = propose)
+    fun uploadMade(file: File, name: String, mime: String, folderId: Long, text: String?, propose: Boolean = true): String? {
+        if (transfers.uploadWritten(file, name, mime, folderId, DriveLogic.ON_CONFLICT_RENAME, text, scan = propose, onlyKept = true)) return null
+        file.delete()
+        return PHONE_FULL
+    }
 
     /** [data] (a document Drive made, `scans/convert`) as media of Drive → its media id. */
     suspend fun uploadBytes(data: ByteArray, mime: String, api: DriveApi): DResult<String> = withContext(Dispatchers.IO) {
@@ -238,6 +248,7 @@ class DriveScanner @Inject constructor(
     }
 
     companion object {
+        const val PHONE_FULL = "phone_full"
         const val PAGE_LIMIT = 30
     }
 }

@@ -257,6 +257,23 @@ class TermSessionsTest {
     }
 
     @Test
+    fun `a server that takes the connection and never answers it ends the attempt as well`() {
+        val silent = MockWebServer().apply { dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE)
+        } }
+        silent.start()
+        every { api.relayClient() } returns (silent.url("/").toString() to OkHttpClient())
+        val sessions = sessions()
+        sessions.start(TermTicket(ref, 0L, false, null, 2, "pi-werkstatt"), "pi-werkstatt", access)
+        sessions.terminal(client)!!.updateSize(80, 24, 10, 20)
+        waitFor("token") { tokens == 1 }
+        pass(45)
+        waitFor("the next attempt") { sessions.ui.value?.phase.let { it is TermPhase.Reconnecting || (it is TermPhase.Connecting && it.attempt > 0) } }
+        sessions.disconnect()
+        silent.shutdown()
+    }
+
+    @Test
     fun `a device that never answers - a few attempts, then not reachable and no more by itself`() {
         repeat(6) { server.enqueue(upgrade()) }
         onHello = { }

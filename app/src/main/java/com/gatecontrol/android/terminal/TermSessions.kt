@@ -213,6 +213,8 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
             .build()
             .newWebSocket(Request.Builder().url(url).header("Sec-WebSocket-Protocol", TermProtocol.protocolHeader(token.token)).build(), Listener())
         socket = ws
+        // a server that takes the connection and never answers would leave „Verbinde …“ for good as well
+        awaitReady(ws)
         return true
     }
 

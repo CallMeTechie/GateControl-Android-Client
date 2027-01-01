@@ -293,6 +293,8 @@ class DriveDocumentsProvider : DocumentsProvider() {
                 if (node.isDir) throw FileNotFoundException("folder")
                 if (node.encrypted) throw FileNotFoundException("vault")
                 if (!write) return ParcelFileDescriptor.open(blocking(signal) { transfers.fetch(node) }, ParcelFileDescriptor.MODE_READ_ONLY)
+                // no room for a change: whoever may read as well can still look at it (and hears of it only when writing)
+                if (!transfers.roomToSave() && mode == "rw") return ParcelFileDescriptor.open(blocking(signal) { transfers.fetch(node) }, ParcelFileDescriptor.MODE_READ_ONLY)
                 val parent = node.parentId ?: throw FileNotFoundException("no folder")
                 room()
                 val temp = tempFile()

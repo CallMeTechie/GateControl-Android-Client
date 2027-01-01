@@ -279,6 +279,7 @@ dependencies {
     testImplementation(libs.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.robolectric)
+    testImplementation(libs.work.testing)
     // Compose UI tests on the JVM (Robolectric): the Drive grid must not move when ticking starts
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)

@@ -160,6 +160,7 @@ fun DriveHomeScreen(nav: DriveNav, viewModel: DriveHomeViewModel = hiltViewModel
     var guardAsk by remember { mutableStateOf<Pair<DIncident, Boolean>?>(null) }
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
+        viewModel.transfers.opened()
         onPauseOrDispose { }
     }
     LaunchedEffect(message) {

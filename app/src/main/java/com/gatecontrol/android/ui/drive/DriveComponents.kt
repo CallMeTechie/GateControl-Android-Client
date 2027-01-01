@@ -390,6 +390,8 @@ internal fun driveText(context: Context, code: String): String = driveScanText(c
     "links_disabled" -> context.getString(R.string.drive_code_links_disabled)
     "no_unlimited" -> context.getString(R.string.drive_code_no_unlimited)
     "no_public_url" -> context.getString(R.string.drive_code_no_public_url)
+    com.gatecontrol.android.drive.DriveScanner.PHONE_FULL -> context.getString(R.string.drive_code_phone_full)
+    "done_scan_original_lost" -> context.getString(R.string.drive_done_scan_original_lost)
     "scan_read" -> context.getString(R.string.drive_scan_read_failed)
     "read" -> context.getString(R.string.drive_share_read_failed)
     "device_locked" -> context.getString(R.string.drive_code_device_locked)
@@ -604,7 +606,7 @@ internal fun UploadsSheet(
                 Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                     GcListRow(
                         title = if (u.name.isEmpty()) stringResource(R.string.drive_upload_unknown) else u.name,
-                        description = u.writtenMs?.let { com.gatecontrol.android.drive.DriveUploadNotice.unknown(context, it, u.total) + "\n" + line } ?: line,
+                        description = u.writtenMs?.let { com.gatecontrol.android.drive.DriveUploadNotice.unknown(context, it, u.total) + "\n" + line } ?: if (u.kept) DriveLogic.size(u.total) + " · " + line else line,
                         onClick = if (u.state == DriveTransfers.State.CONFLICT) ({ onConflict(u) }) else if (u.kept) ({ onRetry(u) }) else null,
                         titleColor = MaterialTheme.colorScheme.onSurface,
                     )

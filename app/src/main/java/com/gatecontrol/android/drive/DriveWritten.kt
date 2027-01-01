@@ -36,6 +36,10 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
         val stumbled: Boolean = false,
         /** Without an [owner]: a hash of the token then, if that could be read; tells later whose it is. */
         val token: String = "",
+        /** The how manieth upload id it goes up under, and how often and since when the server is stuck with the present one. */
+        val round: Int = 0,
+        val stuckTries: Int = 0,
+        val stuckSince: Long = 0,
     ) {
         /** Is it the sign-in [now]'s? Without an [owner] only the token proves it; otherwise the person is asked. */
         fun whose(now: SignIn): Whose = whose(owner, token, now)
@@ -105,6 +109,9 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
         addProperty("sent", e.sent)
         addProperty("stumbled", e.stumbled)
         addProperty("token", e.token)
+        addProperty("round", e.round)
+        addProperty("stuckTries", e.stuckTries)
+        addProperty("stuckSince", e.stuckSince)
     }.toString()
 
     /** Drive does not take it ([code]): from the first time its days are counted. True: that is new. */
@@ -130,11 +137,22 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
     }
 
     /** The pause while the server stumbles, also over a new start of the app: how often it did, until when (0, 0: none). */
-    var rest: Pair<Int, Long>
-        get() = runCatching { File(dir, REST).readText().split(' ').let { it[0].toInt() to it[1].toLong() } }.getOrNull() ?: (0 to 0L)
-        set(value) {
-            runCatching { if (value.first == 0) File(dir, REST).delete() else { dir.mkdirs(); File(dir, REST).writeText("${value.first} ${value.second}") } }
+    var rest: Pair<Int, Long> by Counter(REST)
+
+    /** As [rest], while Drive does not answer at all. */
+    var offline: Pair<Int, Long> by Counter(OFFLINE)
+
+    /** Jobs in a row that achieved nothing ([DriveTransfers.work]). */
+    var idle: Pair<Int, Long> by Counter(IDLE)
+
+    private inner class Counter(private val name: String) {
+        operator fun getValue(w: Any?, p: kotlin.reflect.KProperty<*>): Pair<Int, Long> =
+            runCatching { File(dir, name).readText().split(' ').let { it[0].toInt() to it[1].toLong() } }.getOrNull() ?: (0 to 0L)
+
+        operator fun setValue(w: Any?, p: kotlin.reflect.KProperty<*>, value: Pair<Int, Long>) {
+            runCatching { if (value.first == 0) File(dir, name).delete() else { dir.mkdirs(); File(dir, name).writeText("${value.first} ${value.second}") } }
         }
+    }
 
     /** Before the first use of a run: what was refused long ago and the remains of an interrupted [take] go. */
     fun tidy(nowMs: Long = System.currentTimeMillis()) {
@@ -143,7 +161,7 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
             .forEach { it.renameTo(json(it.nameWithoutExtension)) }
         val files = dir.listFiles().orEmpty()
         files.filter { f -> f.extension == "refused" && refusal(f.nameWithoutExtension).let { it != null && nowMs - it.sinceMs > REFUSED_DAYS * DAY_MS } }.forEach { drop(it.nameWithoutExtension) }
-        files.filter { it.extension != "json" && it.name != REST && it.exists() && (!json(it.nameWithoutExtension).isFile || it.extension in PASSING) && nowMs - it.lastModified() > DAY_MS }.forEach { it.delete() }
+        files.filter { it.extension != "json" && it.name !in COUNTERS && it.exists() && (!json(it.nameWithoutExtension).isFile || it.extension in PASSING) && nowMs - it.lastModified() > DAY_MS }.forEach { it.delete() }
     }
 
     fun drop(id: String) {
@@ -166,6 +184,7 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
             e("text")?.asString, o.get("dropEmpty").asBoolean, o.get("scan").asBoolean, e("owner")!!.asString,
             nodeId = e("node")?.asLong, baseRev = e("baseRev")?.asInt, sent = e("sent")?.asBoolean == true,
             stumbled = e("stumbled")?.asBoolean == true, token = e("token")?.asString.orEmpty(),
+            round = e("round")?.asInt ?: 0, stuckTries = e("stuckTries")?.asInt ?: 0, stuckSince = e("stuckSince")?.asLong ?: 0,
         )
     }.getOrNull()
 
@@ -179,6 +198,9 @@ class DriveWritten(private val dir: File, private val maxBytes: Long = MAX_BYTES
         const val REFUSED_DAYS = 30L
         const val MAX_BYTES = 500L * 1024 * 1024
         private const val REST = "rest"
+        private const val OFFLINE = "offline"
+        private const val IDLE = "idle"
+        private val COUNTERS = setOf(REST, OFFLINE, IDLE)
         /** On the way to their final name; old ones were left behind. */
         private val PASSING = setOf("tmp", "rtmp", "part")
 
