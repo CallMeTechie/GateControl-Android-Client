@@ -136,7 +136,7 @@ class NotizenReminderCenter @Inject constructor(
             }
             // the plugin is older again, gone, or the login: no alarms of it stay
             is NResult.Failed -> {
-                if (r.http == 404 || r.http == 401 || r.http == 403) clear()
+                if (r.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(r.http, r.code)) clear()
                 true
             }
             NResult.Offline -> false

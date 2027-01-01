@@ -1,5 +1,6 @@
 package com.gatecontrol.android.notify
 
+import com.gatecontrol.android.network.ServerAnswers
 import kotlin.random.Random
 
 /** How one connection attempt of the push stream ended. */
@@ -48,11 +49,17 @@ enum class WaitReason {
 
     /** 403 direct_not_allowed: the admin allows push only through the tunnel. VPN up or hourly. */
     DIRECT_NOT_ALLOWED,
+
+    /** The address this device comes from is blocked for a while. 1 to 15 minutes. */
+    ADDRESS_BLOCKED,
+
+    /** 401 / 403 without a reason GateControl gives (a page of the web server, a firewall). 1 to 15 minutes. */
+    REFUSED,
 }
 
-/** Why the client gave up until the setup changes (or the user retries). */
+/** Why the server does not accept this device. Tried again hourly, and when something changes. */
 enum class BlockReason {
-    /** 401, 403 token_required / scope_required or another 403: token not accepted. */
+    /** GateControl itself does not accept the token ([ServerAnswers.signInRefused]). */
     AUTH,
 
     /** 403 machine binding: the token is bound to another device. */
@@ -61,14 +68,14 @@ enum class BlockReason {
 
 sealed interface RetryDecision {
     data class After(val delayMs: Long, val reason: WaitReason) : RetryDecision
-    data class Blocked(val reason: BlockReason) : RetryDecision
+    data class Blocked(val reason: BlockReason, val delayMs: Long) : RetryDecision
 }
 
 /**
  * Reconnect rules of the contract: exponential backoff with jitter from 1 s
  * to 5 min for transient trouble; hourly while the server has no push or has
- * it switched off; at least 15 min after 429; nothing after 401/403 until the
- * setup changes.
+ * it switched off, or when it refuses this device; at least 15 min after 429;
+ * 1 to 15 min when something on the way refuses, so a block is not prolonged.
  */
 class PushRetryPolicy(private val random: Random = Random.Default) {
 
@@ -77,6 +84,9 @@ class PushRetryPolicy(private val random: Random = Random.Default) {
         const val MAX_BACKOFF_MS = 5 * 60_000L
         const val HOURLY_MS = 60 * 60_000L
         const val RATE_LIMIT_MS = 15 * 60_000L
+
+        const val REFUSED_MIN_MS = 60_000L
+        const val REFUSED_MAX_MS = 15 * 60_000L
 
         /** A stream open at least this long counts as healthy: the next failure starts the backoff anew. */
         const val STABLE_MS = 60_000L
@@ -109,11 +119,15 @@ class PushRetryPolicy(private val random: Random = Random.Default) {
     }
 
     private fun http(e: StreamOutcome.HttpError, attempt: Int): RetryDecision = when {
-        e.code == 401 -> RetryDecision.Blocked(BlockReason.AUTH)
         e.code == 403 && e.error == "direct_not_allowed" ->
             RetryDecision.After(jittered(HOURLY_MS), WaitReason.DIRECT_NOT_ALLOWED)
-        e.bindingRejected -> RetryDecision.Blocked(BlockReason.MACHINE_BINDING)
-        e.code == 403 -> RetryDecision.Blocked(BlockReason.AUTH)
+        e.bindingRejected -> RetryDecision.Blocked(BlockReason.MACHINE_BINDING, jittered(HOURLY_MS))
+        (e.code == 401 || e.code == 403) && ServerAnswers.signInRefused(e.error) -> RetryDecision.Blocked(BlockReason.AUTH, jittered(HOURLY_MS))
+        e.code == 401 || e.code == 403 || e.error == ServerAnswers.ADDRESS_BLOCKED -> {
+            val growing = (REFUSED_MIN_MS shl attempt.coerceIn(0, 10)).coerceAtMost(REFUSED_MAX_MS)
+            val serverHint = (e.retryAfterS ?: 0L).coerceIn(0L, HOURLY_MS / 1000L) * 1000L
+            RetryDecision.After(jittered(maxOf(growing, serverHint)), if (e.error == ServerAnswers.ADDRESS_BLOCKED) WaitReason.ADDRESS_BLOCKED else WaitReason.REFUSED)
+        }
         e.code == 404 -> RetryDecision.After(jittered(HOURLY_MS), WaitReason.SERVER_UNSUPPORTED)
         e.code == 429 -> {
             val serverHint = (e.retryAfterS ?: 0L) * 1000L

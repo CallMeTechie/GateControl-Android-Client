@@ -456,6 +456,12 @@
     <string name="push_ongoing_ready">Mitteilungen empfangsbereit</string>
     <string name="push_ongoing_connecting">Mitteilungen verbinden…</string>
     <string name="push_ongoing_waiting">Mitteilungen pausiert, neuer Versuch folgt</string>
+    <string name="push_ongoing_address">Mitteilungen: Adresse gesperrt, schalte das VPN ein</string>
+    <string name="push_ongoing_address_vpn">Mitteilungen: Adresse gesperrt, neuer Versuch folgt</string>
+    <string name="push_ongoing_refused">Mitteilungen: Server weist gerade ab, neuer Versuch folgt</string>
+    <string name="push_wait_address">Die Adresse, über die dieses Handy gerade verbunden ist, ist für eine Weile gesperrt. Schalte das VPN ein, dann geht es weiter.</string>
+    <string name="push_wait_refused">Der Server weist dieses Handy gerade ab. Vielleicht ist die Adresse für eine Weile gesperrt, dann hilft es, das VPN einzuschalten.</string>
+    <string name="push_blocked_again">Die App versucht es von selbst wieder.</string>
     <string name="push_ongoing_blocked">Mitteilungen: Anmeldung abgelehnt</string>
     <string name="push_status_ready">Empfangsbereit</string>
     <string name="push_status_connecting">Verbinde…</string>

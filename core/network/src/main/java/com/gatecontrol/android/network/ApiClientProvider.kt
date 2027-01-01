@@ -281,6 +281,7 @@ class ApiClientProvider @Inject constructor(
         return OkHttpClient.Builder()
             .dns(vpnSafeDns)
             .addInterceptor(authInterceptor)
+            .addInterceptor(ServerDisturbedInterceptor(baseUrl.toHttpUrl()))
             .addInterceptor(machineBindingMonitor)
             .addInterceptor(logging)
             // Network interceptor: runs per hop, so a redirect to another

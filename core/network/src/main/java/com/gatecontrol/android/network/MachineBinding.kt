@@ -25,7 +25,7 @@ enum class MachineBindingError {
         // The server answers with a translated message (en/de) on the client
         // API and with an error code on enroll — match both.
         private val MISMATCH_RE = Regex(
-            "binding_mismatch|bound to a different machine|an eine andere Maschine gebunden",
+            "binding_mismatch|machine_mismatch|\"code\"\\s*:\\s*\"binding\"|bound to a different machine|an eine andere Maschine gebunden",
             RegexOption.IGNORE_CASE,
         )
         private val REQUIRED_RE = Regex(

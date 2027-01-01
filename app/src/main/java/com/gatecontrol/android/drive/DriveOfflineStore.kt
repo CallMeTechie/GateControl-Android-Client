@@ -641,7 +641,7 @@ class DriveOfflineStore @Inject constructor(
             is DResult.Ok -> r.value
             is DResult.Failed -> {
                 // Drive says no (no access, no seat, the plugin gone): nothing of it stays on this phone
-                if (r.http == 401 || r.http == 403 || r.http == 404) wipeLocked()
+                if (r.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(r.http, r.code)) wipeLocked()
                 return if (r.http in 500..599) Outcome.RETRY else Outcome.DONE
             }
             DResult.Offline -> return Outcome.RETRY
@@ -707,7 +707,7 @@ class DriveOfflineStore @Inject constructor(
         val did = runCatching { deviceKey.storedDeviceId() }.getOrNull() ?: return VaultCheck.GONE
         val vault = when (val r = api.vault(vaultId)) {
             is DResult.Ok -> r.value
-            is DResult.Failed -> return if (r.http == 403 || r.http == 404) VaultCheck.GONE else VaultCheck.UNKNOWN
+            is DResult.Failed -> return if (r.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(r.http, r.code)) VaultCheck.GONE else VaultCheck.UNKNOWN
             else -> return VaultCheck.UNKNOWN
         }
         return when (val r = api.vaultKeys(vaultId, did)) {
@@ -717,7 +717,7 @@ class DriveOfflineStore @Inject constructor(
                 withContext(Dispatchers.IO) { vaultCache.putVault(server, did, vault, r.value.keys) }
                 VaultCheck.APPROVED
             }
-            is DResult.Failed -> if (r.http == 403 || r.http == 404) VaultCheck.GONE else VaultCheck.UNKNOWN
+            is DResult.Failed -> if (r.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(r.http, r.code)) VaultCheck.GONE else VaultCheck.UNKNOWN
             else -> VaultCheck.UNKNOWN
         }
     }
@@ -750,7 +750,7 @@ class DriveOfflineStore @Inject constructor(
                     val page = when (val r = api.folder(dir, offset = offset, limit = PAGE)) {
                         is DResult.Ok -> r.value
                         // a folder that went or is no longer mine (404 / 403) is simply not there
-                        is DResult.Failed -> if (r.http == 403 || r.http == 404) break else return null
+                        is DResult.Failed -> if (r.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(r.http, r.code)) break else return null
                         else -> return null
                     }
                     listing = listing?.let { it.copy(items = it.items + page.items) } ?: page

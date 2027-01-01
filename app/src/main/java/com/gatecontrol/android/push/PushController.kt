@@ -137,11 +137,8 @@ class PushController @Inject constructor(
         }
         scope.launch { repository.syncPrefs() }
         val status = client.status.value
-        if (status is PushStatus.Waiting && status.reason != WaitReason.RATE_LIMITED &&
-            status.retryAt - System.currentTimeMillis() > EARLY_RETRY_MS
-        ) {
-            client.kick("foreground")
-        }
+        val early = status is PushStatus.Waiting && status.reason != WaitReason.RATE_LIMITED && status.retryAt - System.currentTimeMillis() > EARLY_RETRY_MS
+        if (early || status is PushStatus.Blocked) client.kick(PushClient.FOREGROUND)
     }
 
     /** "Erneut versuchen" in the settings. */

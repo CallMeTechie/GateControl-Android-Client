@@ -1602,6 +1602,7 @@ private fun openPushTarget(
                 openOnTab(Screen.Mail.route, Screen.MailCompose.create(draft = t.draftId, reply = target.text))
             }
         }
+        PushNavTarget.Settings -> navController.navigate(Screen.SettingsNotifications.route) { launchSingleTop = true }
         PushNavTarget.Inbox -> navController.navigate(Screen.Inbox.create()) { launchSingleTop = true }
         // GateDrop "Geteilt": one at a time, the tab the notification asks for.
         is PushNavTarget.Shared -> navController.navigate(Screen.Shared.create(target.tab)) {

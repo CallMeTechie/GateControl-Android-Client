@@ -1,7 +1,8 @@
 package com.gatecontrol.android.notify
 
 import com.gatecontrol.android.network.MachineBindingError
-import com.google.gson.JsonParser
+import com.gatecontrol.android.network.ServerAnswers
+import com.gatecontrol.android.network.ServerDisturbedException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -165,19 +166,16 @@ class PushStreamClient(
             } catch (_: Exception) {
                 null
             }
-            val error = try {
-                body?.let { JsonParser.parseString(it).asJsonObject.get("error")?.asString?.takeIf { e -> e.isNotEmpty() } }
-            } catch (_: Exception) {
-                null
-            }
+            val error = ServerAnswers.reason(body)
             return StreamOutcome.HttpError(
                 code = response.code,
-                error = error,
+                error = if (ServerAnswers.addressBlocked(response, body)) ServerAnswers.ADDRESS_BLOCKED else error,
                 retryAfterS = response.header("Retry-After")?.trim()?.toLongOrNull(),
                 bindingRejected = MachineBindingError.fromResponse(response.code, body) != null,
             )
         }
         if (response != null) return StreamOutcome.NotAStream
+        if (t is ServerDisturbedException) return StreamOutcome.HttpError(t.http, if (t.addressBlocked) ServerAnswers.ADDRESS_BLOCKED else null, t.retryAfterS)
         return StreamOutcome.NetworkError(t?.javaClass?.simpleName ?: "unknown")
     }
 
