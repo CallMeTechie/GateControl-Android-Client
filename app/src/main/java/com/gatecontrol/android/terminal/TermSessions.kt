@@ -2,6 +2,7 @@ package com.gatecontrol.android.terminal
 
 import android.os.Handler
 import android.os.Looper
+import com.gatecontrol.android.remote.RemoteAccess
 import com.gatecontrol.android.remote.RemoteApi
 import com.gatecontrol.android.remote.RemoteResult
 import com.termux.terminal.TerminalSession
@@ -53,6 +54,8 @@ data class TermUi(
     val phase: TermPhase,
     val cols: Int = 0,
     val rows: Int = 0,
+    /** The ticket is good for the device's files too: the folder in the title row. */
+    val files: Boolean = false,
 )
 
 /**
@@ -72,6 +75,8 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
     val ui: StateFlow<TermUi?> = _ui.asStateFlow()
 
     private var ticket: TermTicket? = null
+    /** The sign-in the ticket was made for; under any other one its ref goes nowhere. */
+    private var access: RemoteAccess? = null
     private var session: TerminalSession? = null
     private var viewClient: TerminalSessionClient? = null
     private var socket: WebSocket? = null
@@ -85,6 +90,19 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
     private var stopped = true
     /** „Fenster öffnen“: the window to show once the tmux session is attached (only on the first `ready`). */
     private var selectWindow: Int? = null
+
+    init {
+        // signed out, another server or another account: the session of the one before ends
+        scope.launch { api.accessRevision.collect { mine() } }
+    }
+
+    /** Is the session still of this sign-in? If not it ends here. */
+    private fun mine(): Boolean {
+        val a = access ?: return ticket == null
+        if (api.still(a)) return true
+        disconnect()
+        return false
+    }
 
     /** The emulator of the running session; created on first use, bound to the view's client. */
     fun terminal(client: TerminalSessionClient): TerminalSession? {
@@ -102,19 +120,26 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
 
     /**
      * A new session with [t] — the one running before ends (its tmux keeps running on the device). [window]: the
-     * window of the attached tmux session to show first („Fenster öffnen“), null for the one tmux shows.
+     * window of the attached tmux session to show first („Fenster öffnen“), null for the one tmux shows. [a]: the sign-in
+     * [t] was asked for with; if the app is signed in otherwise by now, the ticket goes nowhere. → it started.
      */
-    fun start(t: TermTicket, deviceName: String, window: Int? = null) {
+    fun start(t: TermTicket, deviceName: String, a: RemoteAccess, window: Int? = null): Boolean {
+        if (!api.still(a)) {
+            mine()
+            return false
+        }
         endSocket(sendBye = true)
         session?.finish()
         session = null
         ticket = t
+        access = a
         stopped = false
         selectWindow = window?.takeIf { t.tmux != null }
         cols = 0
         rows = 0
-        _ui.value = TermUi(t.deviceId, t.deviceName.ifBlank { deviceName }, t.tmux, TermPhase.Connecting())
+        _ui.value = TermUi(t.deviceId, t.deviceName.ifBlank { deviceName }, t.tmux, TermPhase.Connecting(), files = t.files != null)
         // the socket opens once the view knows its size (the first `hello` carries it)
+        return true
     }
 
     private val remote = object : TerminalSession.Remote {
@@ -147,6 +172,7 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
 
     /** Ticket → token → socket. [attempt] 0: the first connection or „Neu verbinden“; 1…5: the backoff. */
     private fun connect(attempt: Int) {
+        if (!mine()) return
         val t = ticket ?: return
         connectJob?.cancel()
         attemptNow = attempt
@@ -156,9 +182,10 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
                 setPhase(TermPhase.Reconnecting(attempt, System.currentTimeMillis() + wait))
                 delay(wait)
             }
+            if (!mine()) return@launch
             setPhase(TermPhase.Connecting(attempt))
             when (val r = api.termToken(t.ref)) {
-                is RemoteResult.Ok -> if (!openSocket(r.value)) fail("invalid_answer")
+                is RemoteResult.Ok -> if (!mine()) return@launch else if (!openSocket(r.value)) fail("invalid_answer")
                 is RemoteResult.Failed -> {
                     connectJob = null
                     onError(r.code, attempt)
@@ -261,6 +288,7 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
         session?.finish()
         session = null
         ticket = null
+        access = null
         _ui.value = null
     }
 
@@ -268,6 +296,22 @@ class TermSessions @Inject constructor(private val api: RemoteApi) {
     fun paste(text: String) {
         val s = session ?: return
         s.emulator?.paste(TermProtocol.pasteText(text)) ?: s.write(TermProtocol.pasteText(text))
+    }
+
+    /** The ref for the files beside this terminal; null: there are none, or the session is over. Never logged. */
+    fun filesRef(): String? = if (!mine()) null else ticket?.takeIf { it.files != null && !stopped }?.ref
+
+    /**
+     * Text into the line that is being typed (the path of a file). Never anything that could send the line off or steer the
+     * terminal, wherever it comes from. false: nobody can type there now.
+     */
+    fun insert(deviceId: Long, text: String): Boolean {
+        val u = _ui.value ?: return false
+        val p = u.phase
+        if (u.deviceId != deviceId || !open || p !is TermPhase.Ready || p.view || session == null) return false
+        if (text.isEmpty() || text.any { Character.isISOControl(it) || it == '\u2028' || it == '\u2029' }) return false
+        paste(text)
+        return true
     }
 
     private fun startPing(ws: WebSocket) {

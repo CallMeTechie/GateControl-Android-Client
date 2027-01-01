@@ -97,7 +97,18 @@ fun SshConnectSheet(
     onDismiss: () -> Unit,
     onOpenWindow: (String, Int, Boolean) -> Unit = { _, _, _ -> },
     onKill: (TmuxKill) -> Unit = {},
+    onConfirm: (Boolean) -> Unit = {},
 ) {
+    if (sheet.confirm != null) {
+        // „Vor jeder Sitzung bestätigen“
+        AlertDialog(
+            onDismissRequest = { onConfirm(false) },
+            title = { Text(stringResource(R.string.files_confirm_title)) },
+            text = { Text(stringResource(R.string.files_confirm_text, sheet.device.name)) },
+            confirmButton = { TextButton(onClick = { onConfirm(true) }, modifier = Modifier.testTag("ssh_confirm")) { Text(stringResource(R.string.files_open)) } },
+            dismissButton = { TextButton(onClick = { onConfirm(false) }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

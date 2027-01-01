@@ -400,6 +400,8 @@ tasks.withType<Test> {
     dependsOn(robolectricDeps)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricDir.absolutePath)
+    // pictures of the file area (FilesUiTest): only with -Pgc.filesShots=<folder>
+    providers.gradleProperty("gc.filesShots").orNull?.let { systemProperty("gc.filesShots", it) }
     finalizedBy(tasks.named("jacocoTestReport"))
 }
 

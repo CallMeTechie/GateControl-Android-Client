@@ -137,6 +137,8 @@ class ApiClientProvider @Inject constructor(
             "X-Machine-Fingerprint",
             // the personal sign-in on a household device (DeviceSession)
             DeviceSession.HEADER,
+            // the ticket of an SSH device's files (remotefiles.FilesLink)
+            "X-GC-Remote-Ref",
             // the single-use tokens of the relays and the SSH terminal (`gc-term.v1, token.<token>`)
             "Sec-WebSocket-Protocol",
             // the device's LAN addresses for the home cache's site check

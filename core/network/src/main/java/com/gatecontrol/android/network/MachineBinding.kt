@@ -65,6 +65,12 @@ enum class MachineBindingError {
 }
 
 /**
+ * Tag of a request made with a sign-in the app no longer has (the goodbye to the server of before). What becomes of it says
+ * nothing about the sign-in of now.
+ */
+object FormerSignIn
+
+/**
  * Watches client API responses for machine-binding rejections so the UI can
  * explain them, whichever request hit them first (most run in the
  * background). Cleared again by the next successful request to an endpoint
@@ -79,7 +85,7 @@ class MachineBindingMonitor @Inject constructor() : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val response = chain.proceed(chain.request())
         val path = response.request.url.encodedPath
-        if (!path.contains(CLIENT_API)) return response
+        if (!path.contains(CLIENT_API) || chain.request().tag(FormerSignIn::class.java) != null) return response
         val code = response.code
         if (code == 400 || code == 403) {
             val body = try {

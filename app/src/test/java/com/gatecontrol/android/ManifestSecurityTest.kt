@@ -453,4 +453,26 @@ class ManifestSecurityTest {
         assertTrue(xml.contains("path=\"notizen-open/\""), "opened attachments only")
         assertFalse(xml.contains("notizen-cache") || xml.contains("notizen-vault"), "the offline copy and the device key stay private")
     }
+
+    @Test
+    fun `files of SSH devices - page and service are private, the share target is off until a device takes files`() {
+        val page = components("activity").first { it.androidAttr("name").endsWith(".FilesActivity") }
+        assertEquals("false", page.androidAttr("exported"))
+        assertEquals(0, page.getElementsByTagName("intent-filter").length)
+        val service = components("service").first { it.androidAttr("name").endsWith(".FilesService") }
+        assertEquals("false", service.androidAttr("exported"))
+        assertEquals("dataSync", service.androidAttr("foregroundServiceType"))
+        val share = components("activity").first { it.androidAttr("name").endsWith(".FilesShareActivity") }
+        assertEquals("false", share.androidAttr("enabled"))
+        val source = moduleFile("src/main/java/com/gatecontrol/android/ui/remotefiles/FilesShareActivity.kt").readText()
+        assertTrue(source.contains("ChatShareRules.acceptable("), "never file:// or a file of this app")
+        // nothing of the area goes into a saved state, a preference or a log
+        listOf("src/main/java/com/gatecontrol/android/remotefiles", "src/main/java/com/gatecontrol/android/ui/remotefiles").forEach { dir ->
+            moduleFile(dir).walkTopDown().filter { it.extension == "kt" }.forEach { f ->
+                val text = f.readText()
+                listOf("rememberSaveable", "rememberTextFieldState(", "SharedPreferences", "SavedStateHandle", "ACTION_VIEW)", "ACTION_VIEW,").forEach { assertFalse(text.contains(it), "${f.name}: $it") }
+                Regex("Timber\\.\\w\\([^\n]*").findAll(text).forEach { assertTrue(it.value.contains("simpleName"), "${f.name}: ${it.value}") }
+            }
+        }
+    }
 }

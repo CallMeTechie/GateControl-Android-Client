@@ -489,6 +489,42 @@ Dienst noch Konfiguration noch Klasse, meldet `screen.control: false` und blende
   `no_field`, gesperrtes Gerät → `locked`. Eigene Grenze 30/s, Text 5/s und 4000 Zeichen je 10 s. Keine Eingaben,
   Texte oder Koordinaten im Log.
 
+## Dateien auf SSH-Geräten (Plugin `gatecontrol-remote` 1.16, GateControl mit `gc.remote` 16)
+
+Die Dateien eines SSH-Geräts von „Fernzugriff“ als eigene Seite, aufgebaut wie Drive. **Einziges Merkmal ist das Feld
+`files` am Gerät** (`GET devices`): Fehlt es, gibt es keinen Knopf und keinen Hinweis. Knöpfe: „Dateien“ auf der Karte
+unter Netzwerk › Remote und das Ordner-Zeichen im Terminal (nur wenn dessen Ticket `files` trägt). Die TV-App hat
+weder Terminal noch Dateien. Was die Dateien dürfen, legt der Server fest (`docs/feature-ssh-files.md` im Server-Repo).
+
+- **Ticket:** `POST devices/<id>/files` oder `…/connect` mit `files: true`. Der `ref` steht nur im Kopffeld
+  `X-GC-Remote-Ref` und nur im Arbeitsspeicher. „Vor jeder Sitzung bestätigen“ fragt die App vorher, auch beim Terminal.
+- **Ein Bereich zugleich** (`RemoteFiles`). Läuft bei einem anderen Gerät noch eine Übertragung, fragt die App.
+- **Hochladen** in Stücken ab 1 MiB (`FilesTransfers`): nach einem Abriss dasselbe Stück noch einmal, bis etwa
+  5 Minuten lang. Quellen sind nur die Dialoge von Android und „Zu Server hochladen“ im Teilen-Menü. Dieses Ziel nimmt nur
+  `content://` anderer Apps, ist erst eingeschaltet, wenn ein Gerät Dateien annimmt, und sendet nichts, bevor Gerät und
+  Ordner gewählt sind.
+- **Herunterladen** nach Downloads/GateControl, bis zum Ende als „pending“. Fertig ist ein Download nur, wenn die Antwort
+  sauber endet und jedes angekündigte Byte da ist, sonst wird er gelöscht und beginnt neu. Nichts wird von selbst geöffnet.
+  Vorher prüft die App den Platz, 500 MB bleiben immer frei.
+- **Im Hintergrund** hält `FilesService` (Typ *dataSync*) die App wach und zeigt den Fortschritt. Mit der letzten
+  Übertragung endet der Bereich, wenn die Seite zu ist. Wischt man die App weg, bricht alles ab.
+- **„Als Administrator“:** Passwort nur im Fenster (FLAG_SECURE, kein Autofill, kein gespeicherter Zustand), einmal
+  gesendet, nie wiederholt. Beim Verlassen der Seite endet die Rolle samt ihren Übertragungen.
+  Ebenso nach etwa 2 Minuten hinter einer anderen App oder bei gesperrtem Handy (`RemoteFiles.front`, dazu die Uhr von
+  Android in `FilesRoleReceiver`). Die Seite sagt danach, warum. Ein unveränderter Text schließt
+  sich mit, einer mit Änderungen bleibt offen. Übertragungen des Kontos laufen weiter.
+- **Papierkorb eines Kontos** (GateControl mit #761): Als Administrator im Ordner eines Kontos gibt es dessen Papierkorb und den
+  von root. Die App nennt ihn je Eintrag (`whose`) und vor dem Löschen und sagt, wenn einer nicht lesbar ist (`unread`).
+- **Nur für diese Anmeldung:** Abmelden, ungültiger Zugang, anderer Server oder anderes Konto beenden Bereich, Text und
+  Übertragungen sofort, ebenso die Sitzung im Terminal (`RemoteApi.still`). Der `ref` geht nie an einen anderen Server.
+- **Ende:** `ended`, `device_disabled`, `account_disabled` und 401 schließen den Bereich. Nur „Neu öffnen“ holt ein
+  neues Ticket. Ungespeicherter Text bleibt dabei erhalten.
+
+Code: `remotefiles/` (`FilesLink` Übertragung, `FilesSession` Ablauf, `FilesKit` Regeln der Webseite), `ui/remotefiles/`.
+Texte wie auf der Webseite (`remote.files.*`). `files-kit-vectors.json` vergleicht die Regeln mit denen der Webseite.
+
+---
+
 ## Tür & Kamera (1.34, Plugin `gatecontrol-door`, GateControl 1.169+)
 
 Wenn der Server das Plugin „Tür & Kamera“ anbietet und der Person ein Recht

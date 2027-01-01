@@ -1,5 +1,7 @@
 package com.gatecontrol.android.terminal
 
+import com.gatecontrol.android.remotefiles.FilesJson
+import com.gatecontrol.android.remotefiles.FilesOffer
 import com.google.gson.JsonArray
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
@@ -22,6 +24,10 @@ data class SshDevice(
     val maintenance: Boolean = false,
     val credentialUnreadable: Boolean = false,
     val tags: List<String> = emptyList(),
+    /** „Vor jeder Sitzung bestätigen“: the person is asked before every ticket. */
+    val confirm: Boolean = false,
+    /** Its files may be opened; null: not offered (old server or plugin, no right, switched off) — nothing shows then. */
+    val files: FilesOffer? = null,
 ) {
     val native: Boolean get() = engine == TermJson.ENGINE_TERM
 }
@@ -67,7 +73,7 @@ sealed interface TmuxChoice {
 }
 
 /** A ticket of engine term (`POST …/devices/<id>/connect` with `via: 'app'`). Never logged. */
-data class TermTicket(val ref: String, val expiresAt: Long, val recording: Boolean, val tmux: String?, val deviceId: Long, val deviceName: String)
+data class TermTicket(val ref: String, val expiresAt: Long, val recording: Boolean, val tmux: String?, val deviceId: Long, val deviceName: String, val files: FilesOffer? = null)
 
 /** A single-use token of the core (`POST /api/v1/client/remote/term-token`). Never logged. */
 data class TermToken(val token: String, val wsPath: String)
@@ -118,6 +124,7 @@ object TermJson {
             id = id, name = name, description = clean(o.str("description"), 200), online = o.bool("online") == true,
             engine = engine, tmux = tmux, recording = rec, maintenance = o.bool("maintenance") == true,
             credentialUnreadable = o.bool("credentialUnreadable") == true, tags = tags,
+            confirm = o.bool("confirmSession") == true, files = FilesJson.offer(o.obj("files")),
         )
     }
 
@@ -200,6 +207,7 @@ object TermJson {
         return TermTicket(
             ref = ref, expiresAt = time(s.str("expiresAt")) ?: (now + 120_000L), recording = s.bool("recording") == true,
             tmux = tmux, deviceId = d?.let { id(it, "id") } ?: 0L, deviceName = clean(d?.str("name")) ?: "",
+            files = FilesJson.offer(s.obj("files")),
         )
     }
 
@@ -210,8 +218,11 @@ object TermJson {
         return TermToken(token, path)
     }
 
-    /** The body of `POST devices/<id>/connect` (contract §2.4); `record` only when the policy is not `off`. */
-    fun connectBody(tmux: TmuxChoice?, recordingPolicy: String, record: Boolean): JsonObject = JsonObject().apply {
+    /**
+     * The body of `POST devices/<id>/connect` (contract §2.4); `record` only when the policy is not `off`. [files]: the
+     * ticket is good for the device's files as well; [confirm]: the person said yes to „Vor jeder Sitzung bestätigen“.
+     */
+    fun connectBody(tmux: TmuxChoice?, recordingPolicy: String, record: Boolean, files: Boolean = false, confirm: Boolean = false): JsonObject = JsonObject().apply {
         addProperty("via", "app")
         addProperty("protocol", "ssh")
         when (tmux) {
@@ -223,5 +234,7 @@ object TermJson {
             "always" -> addProperty("record", true)
             "optional" -> addProperty("record", record)
         }
+        if (files) addProperty("files", true)
+        if (confirm) addProperty("confirm", true)
     }
 }
