@@ -438,6 +438,7 @@
     <string name="vault_missing_sure">Ich brauche diese Einträge nicht mehr</string>
     <string name="vault_gone_none">Dein Vault fehlt auf dem Server, deine Kopie ist noch da. Du kannst sie lesen, aber gerade nichts ändern. Behalte sie: Ist er wieder da, geht alles von selbst weiter.</string>
     <string name="vault_missing">„%1$s“ fehlt auf dem Server, deine Kopie ist noch da. Du kannst sie lesen, aber nicht ändern. Behalte sie: Ist der Tresor wieder da, geht alles von selbst weiter.</string>
+    <string name="vault_missing_close">Schließen</string>
     <string name="vault_missing_more">Mehr</string>
     <string name="vault_missing_unsent_show">Nie gesendete ansehen</string>
     <string name="vault_missing_unsent_title">Nie gesendet</string>

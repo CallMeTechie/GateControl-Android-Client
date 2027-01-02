@@ -301,7 +301,7 @@ internal fun VaultMissingNotices(gone: String?, vaults: List<VaultView>, unsent:
                     }
                 }
             },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { shown = null }) { Text(stringResource(R.string.vault_cancel)) } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { shown = null }) { Text(stringResource(R.string.vault_missing_close)) } },
         )
     }
     asked?.let { (id, count, text) ->

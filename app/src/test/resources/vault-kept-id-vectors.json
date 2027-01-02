@@ -1,0 +1,138 @@
+{
+  "$comment": "Ids of the copies of refused Vault changes: base64url of the first 16 bytes of HMAC-SHA256(userKey, 'gcv1:' + JSON.stringify(parts)). json: the entry as client-core normalizeEntry() gives it, as JSON.stringify writes it. Every app gives the same ids.",
+  "userKey": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+  "kept": [
+    {
+      "id": "Aa1111111111111111111a",
+      "baseRev": 3,
+      "entry": {
+        "v": 1,
+        "type": "note",
+        "title": "Bank",
+        "notes": "Zeile 1\nZeile 2\t\"zitiert\" \\ <b>&'= äöü 😀"
+      },
+      "json": "{\"v\":1,\"type\":\"note\",\"title\":\"Bank\",\"notes\":\"Zeile 1\\nZeile 2\\t\\\"zitiert\\\" \\\\ <b>&'= äöü 😀\",\"urls\":[],\"apps\":[],\"fields\":{},\"custom\":[]}",
+      "keptId": "-lNB6kAwQ8UW4ZhSk_zhaw"
+    },
+    {
+      "id": "Aa1111111111111111111a",
+      "baseRev": 3,
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Beispiel",
+        "fav": true,
+        "match": "exact",
+        "urls": [
+          "https://beispiel.example/a?b=1&c=2",
+          ""
+        ],
+        "apps": [
+          "com.example.app"
+        ],
+        "fields": {
+          "username": "anna",
+          "password": "p<>&  x",
+          "email": ""
+        },
+        "custom": [
+          {
+            "name": "PIN",
+            "value": "0000",
+            "secret": true
+          },
+          {
+            "name": " ",
+            "value": ""
+          }
+        ],
+        "tags": [
+          "Zuhause",
+          "Arbeit"
+        ]
+      },
+      "json": "{\"v\":1,\"type\":\"login\",\"title\":\"Beispiel\",\"fav\":true,\"urls\":[\"https://beispiel.example/a?b=1&c=2\"],\"apps\":[\"com.example.app\"],\"fields\":{\"password\":\"p<>&  x\",\"username\":\"anna\"},\"custom\":[{\"name\":\"PIN\",\"value\":\"0000\",\"secret\":true}],\"match\":\"exact\",\"tags\":[\"Arbeit\",\"Zuhause\"]}",
+      "keptId": "76NfZ-OkAFzfzx6qfFy2kg"
+    },
+    {
+      "id": "Aa1111111111111111111a",
+      "baseRev": 3,
+      "entry": {
+        "future": {
+          "b": 1,
+          "a": [
+            true,
+            null,
+            1.5
+          ]
+        },
+        "v": 1,
+        "type": "spaceship",
+        "title": "Später (Konflikt)",
+        "fields": {
+          "Z": "1",
+          "a": "2",
+          "ä": "3"
+        },
+        "later": "x"
+      },
+      "json": "{\"future\":{\"b\":1,\"a\":[true,null,1.5]},\"later\":\"x\",\"v\":1,\"type\":\"spaceship\",\"title\":\"Später (Konflikt)\",\"urls\":[],\"apps\":[],\"fields\":{\"Z\":\"1\",\"a\":\"2\",\"ä\":\"3\"},\"custom\":[]}",
+      "keptId": "Kmzw3aBrTwqEbtYNsZEZAA"
+    },
+    {
+      "id": "Aa1111111111111111111a",
+      "baseRev": 3,
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "",
+        "match": {
+          "later": 1
+        },
+        "tags": {
+          "later": 2
+        },
+        "backup": {
+          "later": 3
+        },
+        "urls": [],
+        "apps": [],
+        "fields": {},
+        "custom": []
+      },
+      "json": "{\"v\":1,\"type\":\"login\",\"title\":\"\",\"urls\":[],\"apps\":[],\"fields\":{},\"custom\":[],\"match\":{\"later\":1},\"tags\":{\"later\":2},\"backup\":{\"later\":3}}",
+      "keptId": "ANPQWCNzLRDiWVe2ZqkuDw"
+    },
+    {
+      "id": "Aa1111111111111111111a",
+      "baseRev": 3,
+      "entry": {
+        "v": 1,
+        "type": "login",
+        "title": "Codes",
+        "fields": {
+          "username": "anna"
+        },
+        "backup": {
+          "codes": [
+            {
+              "c": "abcd-1234"
+            },
+            {
+              "c": "efgh-5678",
+              "used": "2027-01-01"
+            }
+          ]
+        }
+      },
+      "json": "{\"v\":1,\"type\":\"login\",\"title\":\"Codes\",\"urls\":[],\"apps\":[],\"fields\":{\"username\":\"anna\"},\"custom\":[],\"backup\":{\"codes\":[{\"c\":\"abcd-1234\"},{\"c\":\"efgh-5678\",\"used\":\"2027-01-01\"}]}}",
+      "keptId": "t37DKF5px4iXYGwMD9DliA"
+    }
+  ],
+  "next": [
+    {
+      "id": "Aa1111111111111111111a",
+      "nextId": "JpbNal-U4_xwreHEBVbQoA"
+    }
+  ]
+}

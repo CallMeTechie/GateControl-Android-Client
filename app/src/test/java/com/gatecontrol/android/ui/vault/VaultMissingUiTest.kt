@@ -86,6 +86,7 @@ class VaultMissingUiTest {
         rule.onAllNodesWithText("Nie gesendete ansehen")[1].performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Alarmcode").assertDoesNotExist()
+        rule.onNodeWithText("Schließen").assertIsDisplayed()
         shoot("vault-nie-gesendet-hell", dialog = true)
         rule.onNodeWithText("Kasse").performClick()
         assertEquals(listOf("2"), opened)

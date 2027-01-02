@@ -633,8 +633,8 @@ class VaultRepository @Inject constructor(
         val mine = plainOf(v, save) ?: return null
         val theirs = current.blob?.let { decryptBlob(v, current.id, current.rev, current.keyRev, it) } ?: return null
         val base = before?.takeIf { it.rev == save.baseRev && it.blob != null }?.let { decryptBlob(v, it.id, it.rev, it.keyRev, it.blob!!) }
-        // the same on both sides (an earlier try got through, only its answer was lost)
-        if (mine.toJson() == theirs.toJson()) return BackupMerge.Same
+        // the same on both sides: an earlier try got through and only its answer was lost, or another device made this copy
+        if (VaultKeptId.same(mine, theirs, copies = save.baseRev == 0)) return BackupMerge.Same
         val merged = VaultBackupCodes.merge(mine, theirs, base) ?: return null
         if (merged.toJson() == theirs.toJson()) return BackupMerge.Same
         val again = runCatching { encryptSave(v, save.id, current.rev, merged) }.getOrNull() ?: return null
@@ -664,30 +664,23 @@ class VaultRepository @Inject constructor(
     private fun refusedCopy(s: VaultState, save: VaultJson.SaveItem, code: String?): VaultJson.SaveItem? {
         val v = s.vault(save.vaultId) ?: return null
         val data = plainOf(v, save) ?: return null
+        val key = session.keys()?.userKey ?: return null
         // never on the server as far as this phone knows, and its id was deleted for good there (a copy another device made):
         // under the next id, with the title it has
-        if (code == "not_found" && save.baseRev == 0) return keyedId("next", save.id)?.let { id -> runCatching { encryptSave(v, id, 0, data) }.getOrNull() }
-        // the same change gives the same id, also after an interrupted sync: one copy
-        val id = keyedId("kept", save.id, save.baseRev, data.toJson()) ?: return null
+        if (code == "not_found" && save.baseRev == 0) return runCatching { encryptSave(v, VaultKeptId.next(key, save.id), 0, data) }.getOrNull()
+        // the same change gives the same id on all devices of this person, also after an interrupted sync: one copy
+        val id = VaultKeptId.kept(key, save.id, save.baseRev, data)
         if (code == "not_found") return conflictCopy(v, save, id = id)
         // (into the personal vault on top of a revision: moved there out of a vault this person may only read now)
         if (code != "forbidden" || (v.personal && save.baseRev == 0)) return null
         return conflictCopy(v, save, s.vaults.firstOrNull { it.personal && !it.missing }, id)
     }
 
-    /** An entry id made from [parts], only with the user key (it goes to the server): the same each time. */
-    private fun keyedId(vararg parts: Any): String? {
-        val key = session.keys()?.userKey ?: return null
-        val json = com.google.gson.JsonArray().apply { parts.forEach { if (it is Number) add(it) else add(it.toString()) } }.toString()
-        val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256")) }
-        return VaultCrypto.b64(mac.doFinal("gcv1:$json".toByteArray()).copyOf(16))
-    }
-
     /** What [save] holds as an entry "… (Konflikt)" of [into]; null when it cannot be made. */
     private fun conflictCopy(vault: VVault?, save: VaultJson.SaveItem, into: VVault? = vault, id: String = VaultCrypto.newId()): VaultJson.SaveItem? {
         val data = plainOf(vault, save) ?: return null
         val suffix = context.getString(R.string.vault_conflict_suffix)
-        val copy = if (data.title.endsWith(suffix)) data else data.copy(title = (data.title + " " + suffix).trim())
+        val copy = if (VaultKeptId.withoutSuffix(data.title) != data.title) data else data.copy(title = (data.title + " " + suffix).trim())
         return into?.let { runCatching { encryptSave(it, id, 0, copy) }.getOrNull() }
     }
 

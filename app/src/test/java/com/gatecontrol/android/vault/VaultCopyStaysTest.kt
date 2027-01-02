@@ -274,6 +274,43 @@ class VaultCopyStaysTest {
     }
 
     @Test
+    fun `another device made the same copy in another language - there is one`() = runBlocking {
+        fill()
+        val sent = java.util.concurrent.CopyOnWriteArrayList<VaultJson.SaveItem>()
+        coEvery { api.save(any(), any()) } coAnswers {
+            val batch = firstArg<List<VaultJson.SaveItem>>()
+            sent += batch
+            VResult.Ok(batch.map { s ->
+                if (s.vaultId == family.id) VSaveResult(s.id, false, null, null, "forbidden", null)
+                else VSaveResult(s.id, false, null, null, "conflict", item(own, mine.personalKey, "x", 56).copy(id = s.id, blob = VaultCrypto.encryptItemJson(mine.personalKey, own.id, s.id, 1, EntryData("note", "Alarmcode (conflict)").toJson())))
+            })
+        }
+        val repo = opened()
+        repeat(3) { repo.synced() }
+        assertEquals(0, repo.unsent())
+        assertEquals(1, repo.titles().count { it.startsWith("Alarmcode (") })
+        assertEquals(1, sent.filter { it.vaultId == own.id }.map { it.id }.distinct().size)
+    }
+
+    @Test
+    fun `the copy itself was deleted for good elsewhere - what was written stays, under the next id`() = runBlocking {
+        fill()
+        val gone = java.util.concurrent.CopyOnWriteArrayList<String>()
+        coEvery { api.save(any(), any()) } coAnswers {
+            VResult.Ok(firstArg<List<VaultJson.SaveItem>>().map { s ->
+                if (s.vaultId == family.id) VSaveResult(s.id, false, null, null, "forbidden", null)
+                else if (gone.isEmpty() || s.id in gone) { gone += s.id; VSaveResult(s.id, false, null, null, "not_found", null) }
+                else VSaveResult(s.id, true, 1, 60, null, null)
+            })
+        }
+        val repo = opened()
+        repeat(4) { repo.synced() }
+        assertEquals(0, repo.unsent())
+        val copy = repo.entries.value.single { it.data.title == "Alarmcode (Konflikt)" }
+        assertEquals(VaultKeptId.next(mine.keys.userKey, gone.first()), copy.id)
+    }
+
+    @Test
     fun `changed on two devices, and both stay`() = runBlocking {
         fill()
         val long = EntryData("note", "x", notes = "y".repeat(10))

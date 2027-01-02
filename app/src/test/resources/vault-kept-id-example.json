@@ -1,0 +1,54 @@
+{
+  "entryAsDecrypted": {
+    "title": "Müller „Tür“ 🔑",
+    "type": "login",
+    "v": 1,
+    "zukunft": {
+      "b": 1,
+      "a": [
+        true,
+        null
+      ]
+    },
+    "notes": "Zeile 1\nZeile \"2\"\\ /  ",
+    "fields": {
+      "username": "anna",
+      "password": "p<>&ß",
+      "leer": ""
+    },
+    "fav": true,
+    "custom": [
+      {
+        "secret": true,
+        "value": "1",
+        "name": "PIN"
+      }
+    ],
+    "urls": [
+      "https://example.com/a"
+    ],
+    "tags": [
+      "Büro"
+    ]
+  },
+  "entryJson": "{\"zukunft\":{\"b\":1,\"a\":[true,null]},\"v\":1,\"type\":\"login\",\"title\":\"Müller „Tür“ 🔑\",\"fav\":true,\"notes\":\"Zeile 1\\nZeile \\\"2\\\"\\\\ /  \",\"urls\":[\"https://example.com/a\"],\"apps\":[],\"fields\":{\"password\":\"p<>&ß\",\"username\":\"anna\"},\"custom\":[{\"name\":\"PIN\",\"value\":\"1\",\"secret\":true}],\"tags\":[\"Büro\"]}",
+  "entryJsonSha256": "c5e78c4a48b0cb56d21dbbbe619282e364fd2618ec6629d8424512c4d9adac1a",
+  "kept": {
+    "name": "kept",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "message": "gcv1:[\"kept\",\"AAECAwQFBgcICQoLDA0ODw\",3,\"{\\\"zukunft\\\":{\\\"b\\\":1,\\\"a\\\":[true,null]},\\\"v\\\":1,\\\"type\\\":\\\"login\\\",\\\"title\\\":\\\"Müller „Tür“ 🔑\\\",\\\"fav\\\":true,\\\"notes\\\":\\\"Zeile 1\\\\nZeile \\\\\\\"2\\\\\\\"\\\\\\\\ /  \\\",\\\"urls\\\":[\\\"https://example.com/a\\\"],\\\"apps\\\":[],\\\"fields\\\":{\\\"password\\\":\\\"p<>&ß\\\",\\\"username\\\":\\\"anna\\\"},\\\"custom\\\":[{\\\"name\\\":\\\"PIN\\\",\\\"value\\\":\\\"1\\\",\\\"secret\\\":true}],\\\"tags\\\":[\\\"Büro\\\"]}\"]",
+    "id": "oLmJ2I-WzZa6U6e_yTdDSQ"
+  },
+  "next": {
+    "name": "next",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "message": "gcv1:[\"next\",\"oLmJ2I-WzZa6U6e_yTdDSQ\"]",
+    "id": "sPN9i0XxT-8kc4fE5a3ZYA"
+  },
+  "copy": {
+    "name": "copy",
+    "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "message": "gcv1:[\"copy\",\"AAECAwQFBgcICQoLDA0ODw\",7,\"{\\\"zukunft\\\":{\\\"b\\\":1,\\\"a\\\":[true,null]},\\\"v\\\":1,\\\"type\\\":\\\"login\\\",\\\"title\\\":\\\"Müller „Tür“ 🔑\\\",\\\"fav\\\":true,\\\"notes\\\":\\\"Zeile 1\\\\nZeile \\\\\\\"2\\\\\\\"\\\\\\\\ /  \\\",\\\"urls\\\":[\\\"https://example.com/a\\\"],\\\"apps\\\":[],\\\"fields\\\":{\\\"password\\\":\\\"p<>&ß\\\",\\\"username\\\":\\\"anna\\\"},\\\"custom\\\":[{\\\"name\\\":\\\"PIN\\\",\\\"value\\\":\\\"1\\\",\\\"secret\\\":true}],\\\"tags\\\":[\\\"Büro\\\"]}\"]",
+    "id": "Xm4SSZN3p4ZO7RArY-6ZgQ"
+  }
+}

@@ -438,6 +438,7 @@
     <string name="vault_missing_sure">I no longer need these entries</string>
     <string name="vault_gone_none">Your Vault is missing on the server, your copy is still here. You can read it, but not change anything right now. Keep it: once it is there again, all goes on by itself.</string>
     <string name="vault_missing">“%1$s” is missing on the server, your copy is still here. You can read it, but not change it. Keep it: once the vault is there again, all goes on by itself.</string>
+    <string name="vault_missing_close">Close</string>
     <string name="vault_missing_more">More</string>
     <string name="vault_missing_unsent_show">View what was never sent</string>
     <string name="vault_missing_unsent_title">Never sent</string>
