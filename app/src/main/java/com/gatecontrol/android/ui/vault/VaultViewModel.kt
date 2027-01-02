@@ -103,6 +103,7 @@ class VaultViewModel @Inject constructor(
         is VResult.Failed -> when (r.code) {
             "last_manager" -> context.getString(R.string.vault_last_manager)
             "rekeying" -> context.getString(R.string.vault_rekey_needed)
+            VaultRepository.NO_ACCOUNT, "exists" -> context.getString(R.string.vault_gone_refused)
             else -> context.getString(R.string.vault_error_generic, r.code)
         }
     }
@@ -170,6 +171,18 @@ class VaultViewModel @Inject constructor(
             activity, owner(), keys.userKey,
             context.getString(R.string.vault_bio_title), context.getString(R.string.vault_cancel),
         ) { ok -> done(ok) }
+    }
+
+    /** "Kopie entfernen", confirmed: of the whole account ([vaultId] null) or of one vault the server does not list. */
+    fun dropCopy(vaultId: String? = null) {
+        viewModelScope.launch {
+            if (vaultId != null) {
+                repository.dropMissing(vaultId)
+            } else if (repository.dropCopy()) {
+                biometric.disable()
+                check()
+            }
+        }
     }
 
     fun deleteAccount(done: (VResult<Unit>) -> Unit) {

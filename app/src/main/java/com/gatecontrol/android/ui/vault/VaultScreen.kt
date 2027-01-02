@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -228,6 +229,7 @@ internal fun VaultUnlock(viewModel: VaultViewModel, onForgot: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium, color = x.muted, textAlign = TextAlign.Center,
                 )
             }
+            if (state.gone != null) Text(stringResource(vaultGoneText(state.gone)), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             if (bio && !showPassword) {
                 Box(
                     Modifier.size(96.dp).clip(CircleShape).background(x.accentBg).border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
@@ -258,6 +260,100 @@ internal fun VaultUnlock(viewModel: VaultViewModel, onForgot: () -> Unit) {
                 GcOutlineButton(stringResource(R.string.vault_bio_button), onClick = { finger() }, icon = GcIcons.Fingerprint, minHeight = 52.dp)
             }
             GcSecondaryButton(stringResource(R.string.vault_forgot), onClick = onForgot)
+        }
+    }
+}
+
+internal fun vaultGoneText(gone: String?): Int =
+    if (gone == com.gatecontrol.android.vault.VaultState.GONE_OTHER) R.string.vault_gone_other else R.string.vault_gone_none
+
+/**
+ * The server does not know the account ([gone]) or some of the [vaults]: the copy here is still there, to be read. What was
+ * never sent ([unsent]) can be looked at ([onOpen]). The copy goes only when the person confirms that ([onDrop]: a vault, or
+ * null for the whole copy).
+ */
+@Composable
+internal fun VaultMissingNotices(gone: String?, vaults: List<VaultView>, unsent: List<Entry>, onOpen: (String) -> Unit, onDrop: (String?) -> Unit) {
+    // (vault or null, its entries never sent, the question's text)
+    var asked by remember { mutableStateOf<Triple<String?, Int, String>?>(null) }
+    var shown by remember { mutableStateOf<List<Entry>?>(null) }
+    val whole = stringResource(R.string.vault_gone_drop_all)
+    if (gone != null) {
+        MissingNotice(stringResource(vaultGoneText(gone)), unsent, { shown = unsent }) { asked = Triple(null, unsent.size, whole) }
+    }
+    vaults.filter { it.vault.missing }.forEach { v ->
+        val mine = unsent.filter { it.vaultId == v.id }
+        val ask = stringResource(R.string.vault_missing_drop, v.name)
+        MissingNotice(stringResource(if (v.vault.ended) R.string.vault_missing_ended else R.string.vault_missing, v.name), mine, { shown = mine }) { asked = Triple(v.id, mine.size, ask) }
+    }
+    shown?.let { list ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { shown = null },
+            title = { Text(stringResource(R.string.vault_missing_unsent_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.vault_missing_unsent_text))
+                    list.forEach { e ->
+                        Text(
+                            e.data.title.ifBlank { "–" }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { shown = null; onOpen(e.id) }.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { shown = null }) { Text(stringResource(R.string.vault_missing_close)) } },
+        )
+    }
+    asked?.let { (id, count, text) ->
+        var sure by remember(id) { mutableStateOf(false) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { asked = null },
+            title = { Text(stringResource(R.string.vault_missing_remove)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(text)
+                    if (count > 0) Text(pluralStringResource(R.plurals.vault_missing_drop_unsent, count, count), color = MaterialTheme.colorScheme.error)
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(sure, role = Role.Checkbox) { sure = it },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        androidx.compose.material3.Checkbox(checked = sure, onCheckedChange = null)
+                        Text(stringResource(R.string.vault_missing_sure), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(enabled = sure, onClick = { asked = null; onDrop(id) }) {
+                    Text(stringResource(R.string.vault_missing_remove), color = MaterialTheme.colorScheme.error.copy(alpha = if (sure) 1f else 0.5f))
+                }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { asked = null }) { Text(stringResource(R.string.vault_cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun MissingNotice(text: String, unsent: List<Entry>, onShow: () -> Unit, onRemove: () -> Unit) {
+    val x = GateControlTheme.extraColors
+    var more by remember { mutableStateOf(false) }
+    GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text + if (unsent.isNotEmpty()) " " + pluralStringResource(R.plurals.vault_missing_unsent, unsent.size, unsent.size) else "",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (unsent.isNotEmpty()) {
+                    androidx.compose.material3.TextButton(onClick = onShow, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text(stringResource(R.string.vault_missing_unsent_show)) }
+                }
+                Spacer(Modifier.weight(1f))
+                Box {
+                    androidx.compose.material3.TextButton(onClick = { more = true }) { Text(stringResource(R.string.vault_missing_more), color = x.muted) }
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.vault_missing_remove)) }, onClick = { more = false; onRemove() })
+                    }
+                }
+            }
         }
     }
 }
@@ -346,6 +442,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
     val vaults by viewModel.vaults.collectAsStateWithLifecycle()
     val sync by viewModel.sync.collectAsStateWithLifecycle()
     val notices by viewModel.notices.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val unreadable by viewModel.unreadable.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -508,6 +605,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                             )
                         }
                     }
+                    VaultMissingNotices(state.gone, if (state.gone == null) vaults else emptyList(), entries.filter { it.pending }, onOpen = nav.entry, onDrop = viewModel::dropCopy)
                     notices.lastOrNull()?.let { n ->
                         GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) {
                             Text(n, modifier = Modifier.weight(1f).clickable { viewModel.clearNotices() }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)

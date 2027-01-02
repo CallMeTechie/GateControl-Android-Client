@@ -28,21 +28,49 @@ data class VaultState(
     /** Saves not yet confirmed by the server, oldest first; one per entry (the latest wins). */
     val outbox: List<VaultJson.SaveItem> = emptyList(),
     val lastSyncMs: Long = 0,
+    /** The server does not know the account of this copy: [GONE_NONE] or [GONE_OTHER]. Nothing here goes for that. */
+    val gone: String? = null,
 ) {
     fun vault(id: String) = vaults.firstOrNull { it.id == id }
 
-    /** Applies one page of GET sync. The vault list is always complete: a vault missing now is gone (with its entries). */
+    /**
+     * The server's answer about the account. "None" (a backup from before it was made was brought back), or one with another
+     * key, never touches the copy: it stays readable with its own master password.
+     */
+    fun withAccount(now: VaultCrypto.Account?): VaultState = when {
+        account == null -> copy(account = now, known = true, gone = null)
+        now == null -> copy(gone = GONE_NONE)
+        now.publicKey != account.publicKey -> copy(gone = GONE_OTHER)
+        else -> copy(account = now, known = true, gone = null)
+    }
+
+    /** What may be sent now: nothing while the account is [gone], nor of a vault the server does not list. */
+    fun sendable(): List<VaultJson.SaveItem> = if (gone != null) emptyList() else outbox.filter { o -> vault(o.vaultId)?.missing != true }
+
+    /** The vault [id] with everything of it, here only. */
+    fun without(id: String): VaultState =
+        copy(vaults = vaults.filter { it.id != id }, items = items.filterValues { it.vaultId != id }, outbox = outbox.filter { it.vaultId != id })
+
+    /**
+     * Applies one page of GET sync. Its vault list is always complete. A vault not in it that the server says ended goes, with
+     * its entries; only what was never sent stays until the person has seen it. Missing without that (a backup from before
+     * it was made was brought back, an older plugin), everything of it stays, to be read ([VVault.missing]).
+     */
     fun merge(page: VSync, nowMs: Long): VaultState {
-        val vaultIds = page.vaults.map { it.id }.toSet()
-        val items = this.items.filterValues { it.vaultId in vaultIds }.toMutableMap()
-        val purged = mutableSetOf<String>()
+        val listed = page.vaults.map { it.id }.toSet()
+        val missing = vaults.filter { it.id !in listed }.mapNotNull { v ->
+            val ended = v.ended || v.id in page.ended
+            if (!ended || outbox.any { it.vaultId == v.id }) v.copy(missing = true, ended = ended) else null
+        }
+        val kept = missing.map { it.id }.toSet()
+        val whole = listed + missing.filter { !it.ended }.map { it.id }
+        val items = this.items.filterValues { it.vaultId in whole }.toMutableMap()
         for (i in page.items) {
             val cur = items[i.id]
             if (cur != null && i.seq < cur.seq) continue
-            // a tombstone: every copy goes, an unsent change of it too
+            // a tombstone: every copy goes; an unsent change of it stays, and becomes an entry of its own when it is refused
             if (i.purged) {
                 items.remove(i.id)
-                purged += i.id
             } else {
                 items[i.id] = i
             }
@@ -50,9 +78,9 @@ data class VaultState(
         return copy(
             account = page.account ?: account,
             known = true,
-            vaults = page.vaults,
+            vaults = page.vaults + missing,
             items = items,
-            outbox = outbox.filter { it.vaultId in vaultIds && it.id !in purged },
+            outbox = outbox.filter { it.vaultId in listed || it.vaultId in kept },
             lastSyncMs = nowMs,
         )
     }
@@ -71,6 +99,9 @@ data class VaultState(
         account?.let { add("account", VaultJson.accountJson(it)) }
         addProperty("seq", seq)
         addProperty("lastSyncMs", lastSyncMs)
+        gone?.let { addProperty("gone", it) }
+        add("missing", JsonArray().also { a -> vaults.filter { it.missing }.forEach { a.add(it.id) } })
+        add("ended", JsonArray().also { a -> vaults.filter { it.ended }.forEach { a.add(it.id) } })
         add("vaults", JsonArray().also { a -> vaults.forEach { a.add(VaultJson.vaultJson(it)) } })
         add("items", JsonArray().also { a -> items.values.forEach { a.add(VaultJson.itemJson(it)) } })
         add("outbox", JsonArray().also { a -> outbox.forEach { a.add(VaultJson.saveItemJson(it)) } })
@@ -79,16 +110,23 @@ data class VaultState(
     companion object {
         fun fromJson(o: JsonObject, owner: String): VaultState? {
             if (o.int("v") != 1 || o.str("owner") != owner) return null
+            fun ids(k: String) = o.arr(k)?.mapNotNull { e -> e.takeIf { it.isJsonPrimitive }?.asString }?.toSet().orEmpty()
+            val missing = ids("missing")
+            val ended = ids("ended")
             return VaultState(
                 account = o.obj("account")?.let { VaultJson.account(it) },
                 known = o.bool("known") == true,
                 seq = o.long("seq") ?: 0,
-                vaults = o.arr("vaults")?.mapNotNull { VaultJson.vault(it.objOrNull()) }.orEmpty(),
+                vaults = o.arr("vaults")?.mapNotNull { VaultJson.vault(it.objOrNull()) }?.map { if (it.id in missing) it.copy(missing = true, ended = it.id in ended) else it }.orEmpty(),
                 items = o.arr("items")?.mapNotNull { VaultJson.item(it.objOrNull()) }?.associateBy { it.id }.orEmpty(),
                 outbox = o.arr("outbox")?.mapNotNull { VaultJson.saveItem(it.objOrNull()) }.orEmpty(),
                 lastSyncMs = o.long("lastSyncMs") ?: 0,
+                gone = o.str("gone")?.takeIf { it == GONE_NONE || it == GONE_OTHER },
             )
         }
+
+        const val GONE_NONE = "none"
+        const val GONE_OTHER = "other"
     }
 }
 

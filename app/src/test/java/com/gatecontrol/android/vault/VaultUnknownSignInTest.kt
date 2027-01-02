@@ -54,6 +54,7 @@ class VaultUnknownSignInTest {
         val session = mockk<VaultSession>(relaxed = true) {
             every { unlocked } returns MutableStateFlow(true)
             every { keys() } returns mockk(relaxed = true)
+            every { open } returns true
             every { keysOf(any()) } returns mapOf(1 to ByteArray(32) { 1 })
         }
         return VaultRepository(context, api, VaultStore(context, setup), session)

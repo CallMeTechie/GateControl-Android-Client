@@ -212,7 +212,7 @@ fun NotizenHomeScreen(nav: NotizenNav, vm: NotizenHomeViewModel = hiltViewModel(
                     subtitle = sub,
                     onMenu = { scope.launch { drawer.open() } },
                 ) {
-                    if (selectedNb != null && notesPage && com.gatecontrol.android.notizen.NotizenLists.notebookActions(selectedNb, me).isNotEmpty()) {
+                    if (selectedNb != null && notesPage && (com.gatecontrol.android.notizen.NotizenLists.notebookActions(selectedNb, me).isNotEmpty() || selectedNb.vault != null && vm.notebookName(selectedNb) != null)) {
                         GcIconButton(GcIcons.MoreHorizontal, stringResource(R.string.notizen_menu_of, vm.notebookName(selectedNb) ?: stringResource(R.string.notizen_tresor)), { manageState.nbSheet = selectedNb }, tint = MaterialTheme.colorScheme.onBackground)
                     }
                     NAreaPill(ui.area, vm::setArea)
@@ -269,6 +269,7 @@ fun NotizenHomeScreen(nav: NotizenNav, vm: NotizenHomeViewModel = hiltViewModel(
 
     NotizenManageHost(
         manageState, manage, me, ui.nav, ui.area, snack, vm::notebookName,
+        safetyNumber = { runCatching { vm.vault.safetyNumber() }.getOrNull() },
         onGone = { kind, id -> if (kind == "notebook" && ui.notebook == id) vm.selectNotebook(null) },
     )
     val yAsk = ui.yAsk

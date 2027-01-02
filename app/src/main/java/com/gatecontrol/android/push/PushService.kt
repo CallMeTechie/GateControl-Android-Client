@@ -45,7 +45,7 @@ class PushService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val text = runBlocking { notifier.ongoingText(tunnelManager.state.value is TunnelState.Connected, client.status.value) }
-        val notification = runBlocking { notifier.ongoing(text) }
+        val notification = runBlocking { notifier.ongoing(text, notifier.refused(client.status.value)) }
         try {
             // No explicit type: from Android 14 the manifest's specialUse applies, before that none is needed.
             startForeground(PushNotifier.ONGOING_ID, notification)
@@ -62,9 +62,9 @@ class PushService : Service() {
                 combine(
                     client.status,
                     tunnelManager.state.map { it is TunnelState.Connected }.distinctUntilChanged(),
-                ) { status, vpn -> notifier.ongoingText(vpn, status) }
+                ) { status, vpn -> notifier.ongoingText(vpn, status) to notifier.refused(status) }
                     .distinctUntilChanged()
-                    .collect { notifier.updateOngoing(notifier.ongoing(it)) }
+                    .collect { (said, refused) -> notifier.updateOngoing(notifier.ongoing(said, refused)) }
             }
         }
         return START_STICKY

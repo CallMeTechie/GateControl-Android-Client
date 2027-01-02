@@ -20,8 +20,12 @@
     <string name="vault_error_generic">Das hat nicht geklappt (%1$s).</string>
     <string name="vault_notice_conflict">Auf zwei Geräten gleichzeitig geändert – beide Fassungen bleiben erhalten (die Kopie ist als „Konflikt“ markiert).</string>
     <string name="vault_conflict_suffix">(Konflikt)</string>
-    <string name="vault_notice_limit">Der Tresor ist voll – eine Änderung wurde nicht gespeichert.</string>
-    <string name="vault_notice_refused">Eine Änderung wurde abgelehnt (keine Berechtigung oder der Tresor ist nicht mehr da).</string>
+    <string name="vault_notice_limit">Der Tresor ist voll – eine Änderung wartet auf diesem Handy.</string>
+    <string name="vault_notice_refused">Eine Änderung wurde nicht angenommen und wartet auf diesem Handy.</string>
+    <string name="vault_notice_kept_read_only">In „%1$s“ darfst du nicht mehr schreiben. Deine Änderung liegt als Kopie „(Konflikt)“ im Tresor „%2$s“.</string>
+    <string name="vault_notice_kept_moved">Deine Änderung an einem Eintrag aus einem Tresor, in dem du nur noch lesen darfst, liegt als Kopie „(Konflikt)“ im Tresor „%1$s“.</string>
+    <string name="vault_notice_kept_deleted">Ein Eintrag wurde auf einem anderen Gerät endgültig gelöscht, während deine Änderung wartete. Sie liegt als Kopie „(Konflikt)“ im Tresor „%1$s“.</string>
+    <string name="vault_notice_other">anderer Tresor</string>
     <string name="vault_pending">Noch nicht abgeglichen</string>
 
     <!-- Einstieg, Einrichtung -->
@@ -420,4 +424,27 @@
     <string name="vault_field_hidden_hint">Der Netzname wird nicht ausgestrahlt; der QR-Code sagt es dem Handy (H:true).</string>
     <string name="vault_field_on">Ja</string>
 
+    <!-- The server does not know the account or a vault: the copy here stays -->
+    <string name="vault_gone_other">Auf dem Server ist ein anderes Vault-Konto. Deine bisherige Kopie ist noch da. Du kannst sie lesen, aber nichts ändern.</string>
+    <string name="vault_gone_refused">Das geht gerade nicht: Dein Vault fehlt auf dem Server. Deine Kopie auf diesem Handy ist noch da.</string>
+    <string name="vault_gone_drop_all">Alle Einträge dieser Kopie werden von diesem Handy gelöscht. Auf dem Server sind sie nicht.</string>
+    <string name="vault_missing_ended">„%1$s“ wurde beendet oder du bist nicht mehr dabei.</string>
+    <plurals name="vault_missing_unsent">
+        <item quantity="one">%1$d Änderung wurde nie gesendet.</item>
+        <item quantity="other">%1$d Änderungen wurden nie gesendet.</item>
+    </plurals>
+    <string name="vault_missing_remove">Kopie entfernen</string>
+    <string name="vault_missing_drop">Die Kopie von „%1$s“ wird von diesem Handy gelöscht. Auf dem Server ist sie nicht.</string>
+    <string name="vault_missing_sure">Ich brauche diese Einträge nicht mehr</string>
+    <string name="vault_gone_none">Dein Vault fehlt auf dem Server, deine Kopie ist noch da. Du kannst sie lesen, aber gerade nichts ändern. Behalte sie: Ist er wieder da, geht alles von selbst weiter.</string>
+    <string name="vault_missing">„%1$s“ fehlt auf dem Server, deine Kopie ist noch da. Du kannst sie lesen, aber nicht ändern. Behalte sie: Ist der Tresor wieder da, geht alles von selbst weiter.</string>
+    <string name="vault_missing_close">Schließen</string>
+    <string name="vault_missing_more">Mehr</string>
+    <string name="vault_missing_unsent_show">Nie gesendete ansehen</string>
+    <string name="vault_missing_unsent_title">Nie gesendet</string>
+    <string name="vault_missing_unsent_text">Diese Einträge gibt es nur auf diesem Handy. Öffne einen, um den Inhalt zu kopieren.</string>
+    <plurals name="vault_missing_drop_unsent">
+        <item quantity="one">Darunter ist %1$d Änderung, die nie gesendet wurde. Sie ist danach weg.</item>
+        <item quantity="other">Darunter sind %1$d Änderungen, die nie gesendet wurden. Sie sind danach weg.</item>
+    </plurals>
 </resources>

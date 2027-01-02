@@ -20,8 +20,12 @@
     <string name="vault_error_generic">That did not work (%1$s).</string>
     <string name="vault_notice_conflict">Changed on two devices at once – both versions are kept (the copy is marked “conflict”).</string>
     <string name="vault_conflict_suffix">(conflict)</string>
-    <string name="vault_notice_limit">The vault is full – a change was not kept.</string>
-    <string name="vault_notice_refused">A change was refused (no right, or the vault is gone).</string>
+    <string name="vault_notice_limit">The vault is full – a change is waiting on this phone.</string>
+    <string name="vault_notice_refused">A change was not accepted and is waiting on this phone.</string>
+    <string name="vault_notice_kept_read_only">You may not write in “%1$s” any more. Your change is kept as a copy “(conflict)” in the vault “%2$s”.</string>
+    <string name="vault_notice_kept_moved">Your change of an entry from a vault you may only read now is kept as a copy “(conflict)” in the vault “%1$s”.</string>
+    <string name="vault_notice_kept_deleted">An entry was deleted for good on another device while your change was waiting. It is kept as a copy “(conflict)” in the vault “%1$s”.</string>
+    <string name="vault_notice_other">another vault</string>
     <string name="vault_pending">Not yet synced</string>
 
     <!-- Intro, setup -->
@@ -420,4 +424,27 @@
     <string name="vault_field_hidden_hint">The network name is not broadcast; the QR code tells the phone (H:true).</string>
     <string name="vault_field_on">Yes</string>
 
+    <!-- The server does not know the account or a vault: the copy here stays -->
+    <string name="vault_gone_other">There is another Vault account on the server. Your previous copy is still here. You can read it, but not change anything.</string>
+    <string name="vault_gone_refused">This is not possible right now: your Vault is missing on the server. Your copy on this phone is still here.</string>
+    <string name="vault_gone_drop_all">All entries of this copy will be deleted from this phone. They are not on the server.</string>
+    <string name="vault_missing_ended">“%1$s” was ended, or you are no longer a member.</string>
+    <plurals name="vault_missing_unsent">
+        <item quantity="one">%1$d change was never sent.</item>
+        <item quantity="other">%1$d changes were never sent.</item>
+    </plurals>
+    <string name="vault_missing_remove">Remove copy</string>
+    <string name="vault_missing_drop">The copy of “%1$s” will be deleted from this phone. It is not on the server.</string>
+    <string name="vault_missing_sure">I no longer need these entries</string>
+    <string name="vault_gone_none">Your Vault is missing on the server, your copy is still here. You can read it, but not change anything right now. Keep it: once it is there again, all goes on by itself.</string>
+    <string name="vault_missing">“%1$s” is missing on the server, your copy is still here. You can read it, but not change it. Keep it: once the vault is there again, all goes on by itself.</string>
+    <string name="vault_missing_close">Close</string>
+    <string name="vault_missing_more">More</string>
+    <string name="vault_missing_unsent_show">View what was never sent</string>
+    <string name="vault_missing_unsent_title">Never sent</string>
+    <string name="vault_missing_unsent_text">These entries exist only on this phone. Open one to copy its content.</string>
+    <plurals name="vault_missing_drop_unsent">
+        <item quantity="one">%1$d change of them was never sent. It is gone afterwards.</item>
+        <item quantity="other">%1$d changes of them were never sent. They are gone afterwards.</item>
+    </plurals>
 </resources>

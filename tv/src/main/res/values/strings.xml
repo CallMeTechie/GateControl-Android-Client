@@ -124,6 +124,7 @@
     <string name="tv_ongoing_ready">messages ready</string>
     <string name="tv_ongoing_connecting">messages connecting …</string>
     <string name="tv_ongoing_waiting">messages waiting for the server</string>
+    <string name="tv_ongoing_address">messages: address blocked, turn on the VPN</string>
     <string name="tv_ongoing_blocked">messages not available</string>
 
     <!-- Stage 1b: start page, cameras, doorbell, TV PIN, split tunnel -->

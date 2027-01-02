@@ -224,8 +224,24 @@ object DriveVaultCrypto {
 
     /** TK → its wrap for [publicKey] (base64url, 81 bytes). */
     fun wrapKey(tk: ByteArray, publicKey: ByteArray, vaultId: String, keyVersion: Int, ephemeral: KeyPair? = null, prefix: String = PREFIX_DRIVE): String {
-        if (tk.size != KEY_BYTES) throw DriveVaultException("invalid", "key")
+        needUsable(tk)
         return b64u(byteArrayOf(VERSION) + hpkeSeal(publicKey, wrapInfo(vaultId, keyVersion, prefix), ByteArray(0), tk, ephemeral))
+    }
+
+    /** Nothing is ever encrypted with, or handed out as, a key that is empty. */
+    private fun needUsable(key: ByteArray) {
+        if (!VaultKeyRing.usable(key)) throw DriveVaultException("invalid", "key")
+    }
+
+    /** [wrapKey] for [recipient], opened again and compared before it is sent. */
+    fun wrapChecked(tk: ByteArray, recipient: KeyPair, vaultId: String, keyVersion: Int, prefix: String = PREFIX_DRIVE): String =
+        wrapKey(tk, recipient.publicKey, vaultId, keyVersion, prefix = prefix).also { checkWrap(it, tk, recipient, vaultId, keyVersion, prefix) }
+
+    fun checkWrap(wrap: String, tk: ByteArray, recipient: KeyPair, vaultId: String, keyVersion: Int, prefix: String = PREFIX_DRIVE) {
+        val back = unwrapKey(wrap, recipient, vaultId, keyVersion, prefix)
+        val same = back.contentEquals(tk)
+        back.fill(0)
+        if (!same) throw DriveVaultException("invalid", "wrap")
     }
 
     /** A wrap → TK, with the device's (or the recovery key's) key pair. */
@@ -283,7 +299,7 @@ object DriveVaultCrypto {
 
     /** LK → `0x01 ‖ HPKE(recipient, info)` as base64url (81 bytes, the shape of a wrap); [info] from [localKeyInfo] or [localDeviceInfo]. */
     fun sealLocalKey(lk: ByteArray, recipient: ByteArray, info: String, ephemeral: KeyPair? = null): String {
-        if (lk.size != KEY_BYTES) throw DriveVaultException("invalid", "key")
+        needUsable(lk)
         return b64u(byteArrayOf(VERSION) + hpkeSeal(recipient, utf8(info), ByteArray(0), lk, ephemeral))
     }
 
@@ -317,6 +333,7 @@ object DriveVaultCrypto {
 
     /** A name → nameCipher (base64url). [nonce] only for test vectors. */
     fun encryptName(tk: ByteArray, vaultId: String, keyVersion: Int, name: String, nonce: ByteArray? = null, prefix: String = PREFIX_DRIVE): String {
+        needUsable(tk)
         val head = byteArrayOf(VERSION) + u32(keyVersion.toLong())
         val n = nonce ?: randomBytes(12)
         val k = nameKey(tk, vaultId, prefix)
@@ -392,6 +409,7 @@ object DriveVaultCrypto {
         prefix: String = PREFIX_DRIVE,
         onProgress: (Long) -> Unit = {},
     ) {
+        needUsable(tk)
         if (size < 0) throw DriveVaultException("invalid", "size")
         val head = header(keyVersion, chunkSize, salt)
         val n = maxOf(1L, (size + chunkSize - 1) / chunkSize)

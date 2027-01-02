@@ -75,18 +75,27 @@ class PushRetryPolicyTest {
     }
 
     @Test
-    fun `401 and 403 stop until the setup changes`() {
-        for (outcome in listOf(
-            StreamOutcome.HttpError(401, null),
-            StreamOutcome.HttpError(403, "token_required"),
-            StreamOutcome.HttpError(403, "scope_required"),
-        )) {
-            assertEquals(RetryDecision.Blocked(BlockReason.AUTH), policy.decide(outcome, 0))
+    fun `only a refusal GateControl names counts as one - tried again hourly`() {
+        fun blocked(o: StreamOutcome) = policy.decide(o, 3) as RetryDecision.Blocked
+        for (outcome in listOf(StreamOutcome.HttpError(401, "Unauthorized"), StreamOutcome.HttpError(403, "token_required"), StreamOutcome.HttpError(403, "scope_required"))) {
+            assertEquals(BlockReason.AUTH, blocked(outcome).reason)
+            assertTrue(blocked(outcome).delayMs in 3_600_000L..3_960_000L)
         }
-        assertEquals(
-            RetryDecision.Blocked(BlockReason.MACHINE_BINDING),
-            policy.decide(StreamOutcome.HttpError(403, "Token is bound to a different machine", bindingRejected = true), 0),
-        )
+        assertEquals(BlockReason.MACHINE_BINDING, blocked(StreamOutcome.HttpError(403, "Token is bound to a different machine", bindingRejected = true)).reason)
+    }
+
+    @Test
+    fun `a 403 from something on the way, or a blocked address - 1 minute, growing to 15 at most`() {
+        for ((code, error, reason) in listOf(
+            Triple(401, null, WaitReason.REFUSED), Triple(403, null, WaitReason.REFUSED), Triple(403, "something_new", WaitReason.REFUSED),
+            Triple(403, "address_blocked", WaitReason.ADDRESS_BLOCKED), Triple(503, "address_blocked", WaitReason.ADDRESS_BLOCKED),
+        )) {
+            val waits = (0..8).map { policy.decide(StreamOutcome.HttpError(code, error), it) as RetryDecision.After }
+            assertTrue(waits.all { it.reason == reason })
+            listOf(1, 2, 4, 8, 15, 15, 15, 15, 15).zip(waits).forEach { (min, w) -> assertTrue(w.delayMs in min * 60_000L..min * 66_000L, "$min: ${w.delayMs}") }
+        }
+        val hinted = policy.decide(StreamOutcome.HttpError(503, "address_blocked", retryAfterS = 300), 0) as RetryDecision.After
+        assertTrue(hinted.delayMs in 300_000L..330_000L)
     }
 
     @Test

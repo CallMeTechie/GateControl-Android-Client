@@ -49,10 +49,14 @@ data class VVault(
     val needsRekey: Boolean,
     val members: List<VMember>,
     val updatedAt: String?,
+    /** Of this device only: the server does not list it any more (or not the account): the copy here stays, to be read. */
+    val missing: Boolean = false,
+    /** … and it said that the vault ended for this person: only what was never sent is left here. */
+    val ended: Boolean = false,
 ) {
     val personal get() = kind == "personal"
-    val canWrite get() = role == "write" || role == "manage"
-    val canManage get() = role == "manage"
+    val canWrite get() = !missing && (role == "write" || role == "manage")
+    val canManage get() = !missing && role == "manage"
     /** The key generation a save must use now: the new one during a key change. */
     val wantedKeyRev get() = pending?.keyRev ?: keyRev
 }
@@ -81,6 +85,8 @@ data class VSync(
     val items: List<VItem>,
     val more: Boolean,
     val next: Long,
+    /** The vaults that ended for this person: deleted, or no member any more (plugin 1.8.2). */
+    val ended: Set<String> = emptySet(),
 )
 
 data class VPerson(val id: Int, val name: String, val publicKey: String?)

@@ -481,7 +481,7 @@ private fun StatusCard(ui: NotificationSettingsUiState, onTest: () -> Unit, onRe
         status is PushStatus.WaitingForVpn -> stringResource(R.string.push_status_waiting_vpn_detail)
         status is PushStatus.Blocked -> stringResource(
             if (status.reason == BlockReason.MACHINE_BINDING) R.string.push_blocked_binding else R.string.push_blocked_auth,
-        )
+        ) + " " + stringResource(R.string.push_blocked_again)
         status is PushStatus.Waiting -> waitReason(status.reason) + " " + stringResource(
             R.string.push_status_retry_at,
             Instant.ofEpochMilli(status.retryAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")),
@@ -527,6 +527,8 @@ private fun StatusCard(ui: NotificationSettingsUiState, onTest: () -> Unit, onRe
 private fun waitReason(reason: WaitReason): String = stringResource(
     when (reason) {
         WaitReason.BACKOFF -> R.string.push_wait_backoff
+        WaitReason.ADDRESS_BLOCKED -> R.string.push_wait_address
+        WaitReason.REFUSED -> R.string.push_wait_refused
         WaitReason.SERVER_UNSUPPORTED -> R.string.push_wait_unsupported
         WaitReason.PUSH_DISABLED -> R.string.push_wait_disabled
         WaitReason.SERVER_BUSY -> R.string.push_wait_busy

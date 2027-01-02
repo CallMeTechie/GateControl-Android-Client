@@ -247,7 +247,7 @@ class VaultLogicTest {
         VaultJson.sync(JsonParser.parseString("""{"ok":true,"seq":9,"account":null,"vaults":[$vaults],"items":[$items],"more":$more,"next":$next}""").asJsonObject)!!
 
     @Test
-    fun `sync pages merge, tombstones drop entries and unsent changes, gone vaults go`() {
+    fun `sync pages merge, tombstones drop entries and unsent changes, a vault that ended goes, one that is missing stays`() {
         val a = "Aa1111111111111111111a"
         val b = "Bb2222222222222222222b"
         var s = VaultState().merge(page("${itemJson(a, 3)},${itemJson(b, 4)}"), 1)
@@ -255,9 +255,24 @@ class VaultLogicTest {
         s = s.queue(VaultJson.SaveItem(b, vid, "DDDD", 1, 2))
         s = s.merge(page(itemJson(b, 7, "purged")), 2)
         assertEquals(setOf(a), s.items.keys)
-        assertTrue(s.outbox.isEmpty())
-        s = s.merge(page("", vaults = vaultJson("Other0000000000000000x")), 3)
-        assertTrue(s.items.isEmpty(), "a vault missing from the list is gone with its entries")
+        assertEquals(1, s.outbox.size, "what was never sent is not given up for a tombstone")
+        s = s.copy(outbox = emptyList())
+        val other = vaultJson("Other0000000000000000x")
+        // missing without a word: what is here stays, to be read only
+        val missing = s.queue(VaultJson.SaveItem(b, vid, "DDDD", 1, 0)).merge(page("", vaults = other), 3)
+        assertEquals(setOf(a), missing.items.keys)
+        assertEquals(1, missing.outbox.size)
+        assertTrue(missing.vault(vid)!!.run { this.missing && !canWrite })
+        assertTrue(missing.sendable().isEmpty())
+        // kept over a start, and in its place again once the server lists it
+        val read = VaultState.fromJson(missing.toJson("o"), "o")!!
+        assertEquals(missing, read)
+        assertEquals(setOf(a) to false, read.merge(page(""), 4).let { it.items.keys to it.vault(vid)!!.missing })
+        // the server says it ended
+        val ended = VaultJson.sync(JsonParser.parseString("""{"seq":9,"account":null,"vaults":[$other],"items":[],"more":false,"next":9,"ended":[{"id":"$vid","at":"2027-01-01"}]}""").asJsonObject)!!
+        assertEquals(null to 0, s.merge(ended, 5).let { it.vault(vid) to it.items.size })
+        // … then only what was never sent waits to be seen
+        missing.merge(ended, 5).let { assertEquals(Triple(0, 1, true), Triple(it.items.size, it.outbox.size, it.vault(vid)!!.ended)) }
     }
 
     @Test

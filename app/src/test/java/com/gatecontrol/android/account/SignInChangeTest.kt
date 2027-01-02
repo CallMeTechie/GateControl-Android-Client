@@ -344,6 +344,23 @@ class SignInChangeTest {
     }
 
     @Test
+    fun `a 403 about the access of this device keeps what waits, one about the task itself does not`() = runBlocking {
+        val api = mockk<NotizenApi>(relaxed = true)
+        coEvery { api.completeTask(any(), any()) } returns NResult.Offline
+        coEvery { api.me() } returns NResult.Offline
+        val repo = NotizenRepository(context, api, NotizenCache(context, setup))
+        repo.completeTask(77, true)
+        for (why in listOf("http_403", "token_required", "scope_required")) {
+            coEvery { api.completeTask(any(), any()) } returns NResult.Failed(why, 403)
+            repo.flush()
+            assertEquals(why, 1, repo.pending.value.size)
+        }
+        coEvery { api.completeTask(any(), any()) } returns NResult.Failed("read_only", 403)
+        repo.flush()
+        assertTrue(repo.pending.value.isEmpty())
+    }
+
+    @Test
     fun `a task ticked while the sign-in changes does not wait in the outbox of the next one`() = runBlocking {
         val api = mockk<NotizenApi>(relaxed = true)
         // the network layer's refusal of the former sign-in's answer reads as „no network“

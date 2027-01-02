@@ -268,6 +268,9 @@
     <string name="notizen_tresor_locked_note">This note is in a vault. Unlock to read it.</string>
     <string name="notizen_tresor_new_key_short">new key needed</string>
     <string name="notizen_tresor_open">The vault is open on this phone. It locks after 15 minutes without use.</string>
+    <string name="notizen_tresor_safety">Safety number</string>
+    <string name="notizen_tresor_safety_text">To compare when another device approves this one.</string>
+    <string name="notizen_close">Close</string>
     <string name="notizen_tresor_pending">Access requested. On a device with access, choose “Approve” – compare the safety number first:</string>
     <string name="notizen_tresor_recover">Open with the recovery key</string>
     <string name="notizen_tresor_requests">Devices ask for the vault</string>

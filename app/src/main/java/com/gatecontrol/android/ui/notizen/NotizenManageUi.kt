@@ -747,9 +747,12 @@ internal fun DissolveDialog(group: NGroup, listNames: List<String>, onDismiss: (
 
 // ── notebooks ───────────────────────────────────────────────
 
-/** The menu of a notebook: Bearbeiten, Teilen, Notizbuch löschen (owner) or Verlassen (member). */
+/**
+ * The menu of a notebook: Bearbeiten, Teilen, Notizbuch löschen (owner) or Verlassen (member); an open Tresor's also shows
+ * the safety number of this phone ([onSafety]).
+ */
 @Composable
-internal fun NotebookSheet(nb: NNotebook, name: String, me: NMe?, onDismiss: () -> Unit, onEdit: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit, onLeave: () -> Unit) {
+internal fun NotebookSheet(nb: NNotebook, name: String, me: NMe?, onDismiss: () -> Unit, onEdit: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit, onLeave: () -> Unit, onSafety: (() -> Unit)? = null) {
     val actions = NotizenLists.notebookActions(nb, me)
     val summary = listOfNotNull(
         pluralStringResource(R.plurals.notizen_notes_n, nb.count, nb.count),
@@ -758,7 +761,8 @@ internal fun NotebookSheet(nb: NNotebook, name: String, me: NMe?, onDismiss: () 
         if (nb.shared && !nb.isOwner) stringResource(R.string.notizen_shared_by, nb.owner?.name.orEmpty()) else null,
     ).joinToString(" · ")
     NSheet(name, summary, onDismiss) {
-        if (actions.isEmpty()) Text(stringResource(R.string.notizen_nb_no_actions), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
+        if (actions.isEmpty() && onSafety == null) Text(stringResource(R.string.notizen_nb_no_actions), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
+        if (onSafety != null) NSheetRow(GcIcons.Shield, stringResource(R.string.notizen_tresor_safety), { onDismiss(); onSafety() })
         actions.forEach { a ->
             when (a) {
                 NotizenLists.NotebookAction.EDIT -> NSheetRow(GcIcons.Edit, stringResource(R.string.notizen_edit_dots), { onDismiss(); onEdit() })
@@ -773,6 +777,22 @@ internal fun NotebookSheet(nb: NNotebook, name: String, me: NMe?, onDismiss: () 
             }
         }
     }
+}
+
+/** The safety number of this phone, to compare when another device approves it. */
+@Composable
+internal fun SafetyNumberDialog(number: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.notizen_tresor_safety)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.notizen_tresor_safety_text))
+                Text(number, style = MaterialTheme.typography.titleLarge.copy(fontFamily = com.gatecontrol.android.ui.theme.MonoFontFamily))
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.notizen_close)) } },
+    )
 }
 
 /** „Notizbuch bearbeiten“: name (not a Tresor's, which only its devices can read), colour, who it is shared with. */
