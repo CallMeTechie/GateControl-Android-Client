@@ -28,6 +28,9 @@ internal class VaultKeyRing<K : Any> {
     fun has(of: K, version: Int): Boolean = keys[of]?.containsKey(version) == true
 
     @Synchronized
+    fun ids(): Set<K> = keys.filterValues { it.isNotEmpty() }.keys.toSet()
+
+    @Synchronized
     fun any(): Boolean = keys.values.any { it.isNotEmpty() }
 
     @Synchronized

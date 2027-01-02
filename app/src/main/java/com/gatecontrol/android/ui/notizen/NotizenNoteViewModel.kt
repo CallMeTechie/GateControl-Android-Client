@@ -77,7 +77,17 @@ class NotizenNoteViewModel @Inject constructor(
     private var saveJob: Job? = null
 
     init {
+        vault.touch()
         load()
+        // the Tresor locked: title, text and pictures go from the page; what could not be saved yet stays to be saved
+        input.launch {
+            vault.locks.collect {
+                _ui.update { u ->
+                    if (u.vaultId == null || u.note?.summary?.encrypted != true || u.dirty || u.saving) u
+                    else u.copy(title = "", body = "", pictures = emptyMap(), editing = false, locked = true)
+                }
+            }
+        }
         // what waited was sent or refused: the page as it is now (not while typing)
         input.launch { repo.changed.collect { if ((it.isEmpty() || "notes" in it) && !_ui.value.dirty && !_ui.value.editing) { delay(300); load() } } }
     }
@@ -149,6 +159,7 @@ class NotizenNoteViewModel @Inject constructor(
     fun viewOnly(): Boolean = _ui.value.note?.let { n -> _ui.value.notebooks.firstOrNull { it.id == n.summary.notebookId }?.canEdit == false } == true
 
     fun startEditing() {
+        vault.touch()
         if ((_ui.value.offline && !_ui.value.offlineEdits) || _ui.value.locked || _ui.value.me?.readOnly == true || viewOnly()) {
             _message.value = if (_ui.value.offline) "offline_read" else if (_ui.value.locked) "locked" else "read_only"
             return
@@ -167,6 +178,7 @@ class NotizenNoteViewModel @Inject constructor(
     }
 
     fun setBody(b: String) {
+        vault.touch()
         _ui.update { it.copy(body = b, dirty = true) }
         saveSoon()
     }
@@ -426,6 +438,7 @@ class NotizenVaultViewModel @Inject constructor(
     init {
         load()
         viewModelScope.launch { repo.vaultEvents.collect { if (it == vaultId) load() } }
+        viewModelScope.launch { session.locks.collect { _ui.update { it.copy(access = null, name = null) } } }
     }
 
     fun consumeMessage() { _message.value = null }

@@ -177,6 +177,7 @@ class DriveVaultDeleteViewModel @Inject constructor(
     }
 
     private suspend fun open(vault: DVault, summary: DVaultSummary) {
+        session.allow(vault.id)
         val r = session.open(vault)
         if (r is DResult.Ok && r.value == DriveVaultSession.Access.Open) {
             confirm(vault, summary, DVaultSummary.WAY_DEVICE)

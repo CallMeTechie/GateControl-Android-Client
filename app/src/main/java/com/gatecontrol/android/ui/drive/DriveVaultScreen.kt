@@ -283,7 +283,7 @@ class DriveVaultViewModel @Inject constructor(
                 if (e.vault != vaultId) return@collect
                 when (e.event) {
                     // approved (here or elsewhere), a new key: the keys again
-                    "approved", "rotated" -> if (session.unlocked(vaultId) || _ui.value is Ui.Locked) { session.reload(vaultId); refresh(quiet = true) }
+                    "approved", "rotated" -> if (!session.isShut(vaultId) && (session.unlocked(vaultId) || _ui.value is Ui.Locked)) { session.reload(vaultId); refresh(quiet = true) }
                     "request" -> { refresh(quiet = true); if (_requests.value != null) openRequests() }
                 }
             }
@@ -647,11 +647,15 @@ class DriveVaultViewModel @Inject constructor(
         val gate = _ui.value as? Ui.Gate ?: return
         if (gate.noScreenLock) return
         confirmed = true
+        session.allow(vaultId)
         viewModelScope.launch {
             session.protectDeviceKey(settings.current.vaultBiometric)
             refresh()
         }
     }
+
+    /** Opening asks for fingerprint, face or PIN (the setting); else a tap is enough. */
+    fun asksPerson(): Boolean = settings.current.vaultBiometric
 
     /** The vault was used: the time until it locks starts again. */
     fun touch() = lock.touch()
@@ -705,11 +709,13 @@ class DriveVaultViewModel @Inject constructor(
             // (a vault answer without this person's devices counts as approved: never opened without the confirmation)
             if (!session.unlocked(vault.id) && (vault.myDevices.isEmpty() || session.approved(vault))) {
                 val secure = deviceSecure()
-                if (!secure || (settings.current.vaultBiometric && !confirmed)) {
+                // (locked before: only after the person wants it open again, also without the confirmation)
+                if (!secure || session.isShut(vault.id) || (settings.current.vaultBiometric && !confirmed)) {
                     _ui.value = Ui.Gate(vault, session.label(vault), noScreenLock = !secure)
                     return@launch
                 }
             }
+            val wasOpen = session.unlocked(vault.id)
             val opened = session.open(vault)
             confirmed = false
             when (val a = opened) {
@@ -717,7 +723,7 @@ class DriveVaultViewModel @Inject constructor(
                     _ui.value = Ui.Locked(vault, a.value)
                     return@launch
                 }
-                is DResult.Failed -> if (a.code == DriveVaultSession.CODE_AUTH || a.code == DriveVaultSession.CODE_NO_LOCK) {
+                is DResult.Failed -> if (a.code == DriveVaultSession.CODE_AUTH || a.code == DriveVaultSession.CODE_NO_LOCK || a.code == DriveVaultSession.CODE_LOCKED) {
                     _ui.value = Ui.Gate(vault, session.label(vault), noScreenLock = a.code == DriveVaultSession.CODE_NO_LOCK || !deviceSecure())
                     return@launch
                 } else {
@@ -729,7 +735,8 @@ class DriveVaultViewModel @Inject constructor(
                     return@launch
                 }
             }
-            lock.touch()
+            // (a refresh by itself is no use of the vault: the time until it locks goes on)
+            if (!quiet || !wasOpen) lock.touch()
             // a folder kept only on this phone opens from here (also without a connection)
             localPage(vault)?.let { page ->
                 _ui.value = page
@@ -1386,7 +1393,7 @@ fun DriveVaultScreen(
                 when (val s = ui) {
                     DriveVaultViewModel.Ui.Loading -> DriveLoading()
                     is DriveVaultViewModel.Ui.Error -> DriveErrorBox(s.code, onRetry = { viewModel.refresh() })
-                    is DriveVaultViewModel.Ui.Gate -> VaultGate(s.noScreenLock, onConfirmed = viewModel::confirmed)
+                    is DriveVaultViewModel.Ui.Gate -> VaultGate(s.noScreenLock, viewModel.asksPerson(), onConfirmed = viewModel::confirmed)
                     is DriveVaultViewModel.Ui.Locked -> {
                         LockedVault(s.access, busy, safety = viewModel.session.safetyNumber(), onAsk = viewModel::ask, onCheck = { viewModel.refresh() }, onRecover = viewModel::recover)
                         // folders kept only here stay (locked): an export and deleting still work
@@ -1933,7 +1940,7 @@ private fun VaultMovePicker(p: DriveVaultViewModel.MovePicker, onBrowse: (Long) 
  * once when the page opens); without a screen lock it cannot be opened at all.
  */
 @Composable
-private fun VaultGate(noScreenLock: Boolean, onConfirmed: () -> Unit) {
+internal fun VaultGate(noScreenLock: Boolean, asksPerson: Boolean, onConfirmed: () -> Unit) {
     val x = GateControlTheme.extraColors
     val context = LocalContext.current
     val auth = rememberGcDeviceAuth()
@@ -1941,7 +1948,7 @@ private fun VaultGate(noScreenLock: Boolean, onConfirmed: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     val ask: () -> Unit = {
         failed = false
-        auth.authenticate(title, null) { r ->
+        if (!asksPerson) onConfirmed() else auth.authenticate(title, null) { r ->
             when (r) {
                 DeviceAuthResult.SUCCESS -> onConfirmed()
                 DeviceAuthResult.CANCELLED -> Unit
@@ -1952,7 +1959,7 @@ private fun VaultGate(noScreenLock: Boolean, onConfirmed: () -> Unit) {
     // asked once when the locked vault shows (not again after cancelling)
     var asked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(noScreenLock) {
-        if (!noScreenLock && !asked && auth.available()) {
+        if (!noScreenLock && asksPerson && !asked && auth.available()) {
             asked = true
             ask()
         }
@@ -1968,9 +1975,9 @@ private fun VaultGate(noScreenLock: Boolean, onConfirmed: () -> Unit) {
                 runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }, icon = GcIcons.Settings)
         } else {
-            Text(stringResource(R.string.drive_vault_gate_text), style = MaterialTheme.typography.bodyMedium, color = x.muted)
+            Text(stringResource(if (asksPerson) R.string.drive_vault_gate_text else R.string.drive_vault_gate_tap), style = MaterialTheme.typography.bodyMedium, color = x.muted)
             if (failed) Text(stringResource(R.string.drive_vault_gate_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            GcPrimaryButton(stringResource(R.string.drive_vault_gate_unlock), onClick = ask, icon = GcIcons.Fingerprint)
+            GcPrimaryButton(stringResource(R.string.drive_vault_gate_unlock), onClick = ask, icon = if (asksPerson) GcIcons.Fingerprint else GcIcons.Lock)
         }
     }
 }
