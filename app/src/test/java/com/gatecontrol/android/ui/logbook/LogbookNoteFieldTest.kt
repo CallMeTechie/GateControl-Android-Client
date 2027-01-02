@@ -64,6 +64,7 @@ class LogbookNoteFieldTest {
         rule.setContent(content)
         field.performTextReplacement("W")
         noteIs("Von Anna")
+        field.assertTextContains("W")
         field.performTextReplacement("Weber GmbH")
         field.assertTextContains("Weber GmbH")
         assertEquals(listOf("W" to "Alt", "Weber GmbH" to "Alt"), typed)

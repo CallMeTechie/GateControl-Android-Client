@@ -41,6 +41,8 @@ class LogbookTypedNoteTest {
     /** The note of trip 41 on the server. */
     @Volatile private var onServer = "Alt"
     @Volatile private var online = true
+    /** This one is not taken. */
+    @Volatile private var refused: String? = null
     @Volatile private var wait = CompletableDeferred(Unit)
     private val sent = CopyOnWriteArrayList<Pair<Long, String?>>()
     private val repo = LogbookRepository(app.setup, api)
@@ -54,7 +56,7 @@ class LogbookTypedNoteTest {
             val note = secondArg<LogbookTripChange>().note
             sent += firstArg<Long>() to note
             wait.await()
-            if (!online) LogbookResult.Offline else LogbookResult.Ok(month.trips.first { it.id == firstArg<Long>() }.copy(note = note)).also { if (firstArg<Long>() == 41L) onServer = note!! }
+            if (!online || note == refused) LogbookResult.Offline else LogbookResult.Ok(month.trips.first { it.id == firstArg<Long>() }.copy(note = note)).also { if (firstArg<Long>() == 41L) onServer = note!! }
         }
     }
 
@@ -279,10 +281,10 @@ class LogbookTypedNoteTest {
             vm.saveNote()
             vm.type("Weber GmbH")
             vm.saveNote()
-            if (!taken) coEvery { api.updateTrip(any(), match { it.note == "Weber" }) } coAnswers { sent += 41L to "Weber"; LogbookResult.Offline }
+            refused = if (taken) null else "Weber"
             wait.complete(Unit)
             sentAre("Weber", "Weber GmbH")
-            assertEquals("Weber GmbH", vm.note.value.shown)
+            assertEquals("Weber GmbH" to "Weber GmbH", vm.note.value.shown to onServer)
             assertTrue(repo.unsaved.value.isEmpty())
             store.clear()
         }
