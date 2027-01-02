@@ -542,9 +542,13 @@ class NotizenTaskViewModel @Inject constructor(
         val busy: Boolean = false,
         /** A change of this phone was refused (409, now or in the background): „Meine behalten“ / „Die andere laden“. */
         val conflict: Boolean = false,
+        /** Typed when the page closed last time, and not taken by the server. */
+        val unsaved: NotizenRepository.Unsaved? = null,
+        /** Counts up when title and note are to be shown anew. */
+        val fields: Int = 0,
     )
 
-    private val _ui = MutableStateFlow(Ui())
+    private val _ui = MutableStateFlow(Ui(unsaved = repo.unsavedOf(id)))
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private val _message = MutableStateFlow<NMessage?>(null)
     val message: StateFlow<NMessage?> = _message.asStateFlow()
@@ -597,14 +601,48 @@ class NotizenTaskViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        closed = true
         // the page closes with the cursor still in a field: what was typed goes out as well
         val seen = _ui.value.detail ?: return
         val title = typed["title"]?.takeIf { it.isNotBlank() && it != seen.task.title }
         val note = typed["note"]?.takeIf { it != seen.note.orEmpty() }
         val fields = listOfNotNull(title?.let { "title" to it }, note?.let { "note" to it })
         if (fields.isEmpty()) return
-        if (input.changed) repo.sayFormer() else repo.saveLater(input.signIn) { repo.patchTask(id, NotizenJson.patch(*fields.toTypedArray()), seen) }
+        if (input.changed) repo.sayFormer() else repo.saveLater(input.signIn) {
+            if (repo.patchTask(id, NotizenJson.patch(*fields.toTypedArray()), seen) !is NResult.Ok) keepUnsaved(fields)
+        }
     }
+
+    /** The page is gone, and the server did not take title or note: kept for the person ([NotizenRepository.keepUnsaved]). */
+    private fun keepUnsaved(fields: List<Pair<String, Any?>>) {
+        val text = fields.toMap()
+        val title = text["title"] as? String
+        val note = text["note"] as? String
+        if (title != null || note != null) repo.keepUnsaved(NotizenRepository.Unsaved(id, _ui.value.detail?.task?.title.orEmpty(), note, title))
+    }
+
+    /** „Noch einmal speichern“ of what was not taken when the page closed. */
+    fun saveUnsaved() {
+        val u = _ui.value.unsaved ?: return
+        input.launch {
+            val fields = listOfNotNull(u.newTitle?.let { "title" to it }, u.note?.let { "note" to it }).toTypedArray()
+            val r = input.told { repo.patchTask(id, NotizenJson.patch(*fields), null) }
+            if (r !is NResult.Ok) return@launch run { _message.value = r.code() }
+            repo.dropUnsaved(id)
+            // the fields show what is saved now (also while it waits in the outbox)
+            _ui.update { s ->
+                val d = r.value.value ?: s.detail?.let { d -> d.copy(note = u.note ?: d.note, task = d.task.copy(title = u.newTitle ?: d.task.title)) }
+                s.copy(detail = d, unsaved = null, fields = s.fields + 1)
+            }
+        }
+    }
+
+    fun dropUnsaved() {
+        repo.dropUnsaved(id)
+        _ui.update { it.copy(unsaved = null) }
+    }
+
+    @Volatile private var closed = false
 
     private fun patch(vararg fields: Pair<String, Any?>) {
         // (carried through: the page may close right after it)
@@ -615,6 +653,7 @@ class NotizenTaskViewModel @Inject constructor(
         _ui.update { it.copy(busy = true) }
         val body = NotizenJson.patch(*fields)
         val r = input.told { repo.patchTask(id, body, _ui.value.detail) }
+        if (closed && r !is NResult.Ok && !input.changed) keepUnsaved(fields.toList())
         when {
             r is NResult.Ok && !r.value.queued -> _ui.update { it.copy(detail = r.value.value ?: it.detail, busy = false) }
             r is NResult.Ok -> {

@@ -150,6 +150,7 @@ class MailComposeViewModel @Inject constructor(
     private var autosave: Job? = null
     private var suggestJob: Job? = null
     private var scanReload: Job? = null
+    @Volatile private var discarded = false
     /** Something changed since the last save. */
     @Volatile private var dirty = false
     /** The person changed something here (else closing leaves nothing behind). */
@@ -462,6 +463,8 @@ class MailComposeViewModel @Inject constructor(
 
     private suspend fun saveNow(): MResult<MDraft> {
         autosave?.cancel()
+        // given up: nothing (an attachment that came late, say) makes a draft of it again
+        if (discarded) return MResult.Offline
         // what is still typed in a recipient field counts
         RecipientField.entries.forEach { f -> if (MailLogic.parseRecipients(_state.value.inputs[f].orEmpty()).addresses.isNotEmpty()) commit(f) }
         val s = _state.value
@@ -592,8 +595,8 @@ class MailComposeViewModel @Inject constructor(
                 return@launch
             }
             if (!touched) {
-                autosave?.cancel()
-                if (argDraft == null) s.draftId?.let { api.deleteDraft(it) }
+                val draftId = giveUp()
+                if (argDraft == null) draftId?.let { api.deleteDraft(it) }
                 _event.value = ComposeEvent.Discarded
                 return@launch
             }
@@ -611,11 +614,17 @@ class MailComposeViewModel @Inject constructor(
         }
     }
 
+    /** Nothing is saved any more. A save under way comes to its end first: it may just be making the draft on the server → its id. */
+    private suspend fun giveUp(): Long? {
+        autosave?.cancel()
+        discarded = true
+        return saveMutex.withLock { _state.value.draftId }
+    }
+
     /** "Verwerfen": the draft goes. */
     fun discard() {
-        autosave?.cancel()
         input.launch {
-            _state.value.draftId?.let { api.deleteDraft(it) }
+            giveUp()?.let { api.deleteDraft(it) }
             _event.value = ComposeEvent.Discarded
         }
     }

@@ -34,6 +34,8 @@ class NotizenTaskTypedTest {
     private val detail = NotizenJson.taskDetail(JsonParser.parseString("""{"ok":true,"task":{"id":7,"title":"Einkaufen","note":"Milch","listId":1,"position":1,"updatedAt":1}}""").asJsonObject)!!
     private val sent = mutableListOf<JsonObject>()
     private var arrived = 0
+    private var refusal: NResult<Nothing>? = null
+    private var kept: NotizenRepository.Unsaved? = null
     private var wait = CompletableDeferred<Unit>().apply { complete(Unit) }
     private val repo = mockk<NotizenRepository>(relaxed = true).also { r ->
         every { r.setup } returns app.setup
@@ -45,8 +47,11 @@ class NotizenTaskTypedTest {
             sent += secondArg<JsonObject>()
             wait.await()
             arrived++
-            NResult.Ok(NWritten(7, detail, false))
+            refusal ?: NResult.Ok(NWritten(7, detail, false))
         }
+        every { r.keepUnsaved(any()) } answers { kept = firstArg() }
+        every { r.unsavedOf(7) } answers { kept }
+        every { r.dropUnsaved(7) } answers { kept = null }
         every { r.saveLater(any(), any()) } answers { val block = secondArg<suspend () -> Unit>(); CoroutineScope(Dispatchers.Unconfined).launch { block() }; Unit }
     }
     private val store = ViewModelStore()
@@ -80,5 +85,37 @@ class NotizenTaskTypedTest {
         store.clear()
         wait.complete(Unit)
         assertEquals(1, arrived)
+    }
+
+    @Test
+    fun `refused or offline when the page closed - it is told, and the text is there again`() {
+        for (r in listOf(NResult.Failed("conflict", 409), NResult.Failed("http_500", 500), NResult.Offline)) for (during in listOf(false, true)) {
+            refusal = r
+            wait = CompletableDeferred()
+            open().apply { typing("note", "Brot"); if (during) setNote("Brot") }
+            store.clear()
+            wait.complete(Unit)
+            assertEquals(NotizenRepository.Unsaved(7, "Einkaufen", "Brot", null), kept)
+            // opened again: refused once more it stays, taken it goes, and the field shows it
+            val vm = open()
+            assertEquals("Brot", vm.ui.value.unsaved?.note)
+            vm.saveUnsaved()
+            assertEquals("Brot", vm.ui.value.unsaved?.note)
+            refusal = null
+            coEvery { repo.patchTask(7, any(), null) } returns NResult.Ok(NWritten(7, null, true))
+            vm.saveUnsaved()
+            assertEquals(null to "Brot", vm.ui.value.unsaved to vm.ui.value.detail?.note)
+            assertEquals(null, kept)
+            store.clear()
+            coEvery { repo.patchTask(7, any(), any()) } coAnswers { wait.await(); refusal ?: NResult.Ok(NWritten(7, detail, false)) }
+        }
+    }
+
+    @Test
+    fun `refused while the page is open - the page says so itself`() {
+        refusal = NResult.Failed("http_500", 500)
+        open().setNote("Brot")
+        assertEquals(null, kept)
+        store.clear()
     }
 }

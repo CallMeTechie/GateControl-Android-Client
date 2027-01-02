@@ -24,6 +24,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.resetMain
@@ -132,8 +133,51 @@ class MailComposeAutosaveTest {
             vm.close()
             going.complete(Unit)
             time.runCurrent()
-            assertEquals(ComposeEvent.Toast("Der Entwurf konnte nicht gespeichert werden. Der Server ist gerade nicht erreichbar."), vm.event.value)
+            assertEquals(ComposeEvent.Toast("Der Entwurf konnte nicht gespeichert werden. Der Server ist gerade nicht erreichbar. Er bleibt hier offen. Mit „Verwerfen“ schließt du ihn ohne Speichern."), vm.event.value)
             vm.end()
         }
+    }
+
+    @Test
+    fun `given up while the draft is just being made - none stays on the server`() {
+        val going = CompletableDeferred<Unit>()
+        val gone = mutableListOf<Long>()
+        coEvery { api.createDraft(any()) } coAnswers { going.await(); draft() }
+        coEvery { api.deleteDraft(any()) } coAnswers { gone += firstArg<Long>(); MResult.Ok(Unit) }
+        val vm = MailComposeViewModel(context, mail, SavedStateHandle()).also { time.runCurrent() }
+        vm.type("Eins")
+        vm.discard()
+        time.runCurrent()
+        assertEquals("the answer is waited for", emptyList<Long>(), gone)
+        going.complete(Unit)
+        time.runCurrent()
+        assertEquals(listOf(4L), gone)
+        assertEquals(ComposeEvent.Discarded, vm.event.value)
+        // … and nothing makes one again
+        vm.setText("Zwei")
+        time.advanceTimeBy(3_001)
+        time.runCurrent()
+        io.mockk.coVerify(exactly = 1) { api.createDraft(any()) }
+        vm.end()
+    }
+
+    @Test
+    fun `an answer is closed without a change while it is being saved - its draft goes as well`() {
+        val going = CompletableDeferred<Unit>()
+        val gone = mutableListOf<Long>()
+        coEvery { api.createDraft(any()) } returns draft()
+        coEvery { api.updateDraft(4, any()) } coAnswers { going.await(); draft() }
+        coEvery { api.deleteDraft(any()) } coAnswers { gone += firstArg<Long>(); MResult.Ok(Unit) }
+        val vm = MailComposeViewModel(context, mail, SavedStateHandle(mapOf(Screen.MailCompose.ARG_REF to "9", Screen.MailCompose.ARG_MODE to "reply"))).also { time.runCurrent() }
+        kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch { vm.save() }
+        time.runCurrent()
+        vm.close()
+        time.runCurrent()
+        assertEquals(emptyList<Long>(), gone)
+        going.complete(Unit)
+        time.runCurrent()
+        assertEquals(listOf(4L), gone)
+        assertEquals(ComposeEvent.Discarded, vm.event.value)
+        vm.end()
     }
 }

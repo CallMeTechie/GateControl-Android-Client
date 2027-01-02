@@ -539,7 +539,13 @@ class NotizenNoteViewModel @Inject constructor(
             } finally {
                 closing.close()
             }
-        } else if (_message.value != BoundInput.CHANGED) repo.sayFormer()
+        } else {
+            // somebody else is signed in: nothing of it can be kept, nothing of it stays
+            closing.close()
+            sealed = null
+            _ui.value = Ui()
+            if (_message.value != BoundInput.CHANGED) repo.sayFormer()
+        }
     }
 
     private companion object {

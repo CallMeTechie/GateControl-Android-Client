@@ -118,7 +118,7 @@
     <string name="mail_discard">Discard</string>
     <string name="mail_discard_title">Discard this mail?</string>
     <string name="mail_discard_text">The draft is deleted.</string>
-    <string name="mail_draft_not_saved">The draft could not be saved. %1$s</string>
+    <string name="mail_draft_not_saved">The draft could not be saved. %1$s It stays open here. “Discard” closes it without saving.</string>
     <string name="mail_draft_saved">Saved as a draft.</string>
     <string name="mail_subject">Subject</string>
     <string name="mail_text">Text</string>

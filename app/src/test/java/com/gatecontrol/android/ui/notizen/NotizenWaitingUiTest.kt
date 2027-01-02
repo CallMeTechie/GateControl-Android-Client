@@ -70,4 +70,14 @@ class NotizenWaitingUiTest {
 
     @Test
     fun `the same in the dark`() = ask(dark = true)
+
+    @Test
+    fun `a task - what could not be saved can be read, saved again or given up`() {
+        show { NotizenUnsavedCard(com.gatecontrol.android.notizen.NotizenRepository.Unsaved(7, "Einkaufen", "Milch und Brot", null), { chosen += "save" }, { chosen += "drop" }) }
+        rule.onNodeWithText("Milch und Brot").assertIsDisplayed()
+        shoot("aufgabe-nicht-gespeichert-hell")
+        rule.onNodeWithText("Noch einmal speichern").performClick()
+        rule.onNodeWithText("Verwerfen").performClick()
+        assertEquals(listOf("save", "drop"), chosen)
+    }
 }

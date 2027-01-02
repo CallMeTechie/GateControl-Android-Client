@@ -340,4 +340,20 @@ class NotizenNoteLockTest {
         vm.unlocked()
         assertEquals("Geteilt", saved.last().let { (it.first + " " + it.second).trim() })
     }
+
+    @Test
+    fun `signed in as somebody else when the page closes - nothing of the note stays`() = runBlocking {
+        for (tresor in listOf(true, false)) {
+            val vm = note(tresor)
+            vm.setBody("Eins")
+            setup.save("https://one.example", "gc_two", 2)
+            store.clear()
+            assertEquals("" to "", vm.ui.value.title to vm.ui.value.body)
+            // … nor is it asked to close when the Tresor locks
+            session.lock()
+            assertFalse(vm.ui.value.locked)
+            assertTrue(saved.isEmpty())
+            setup.save("https://one.example", "gc_one", 1)
+        }
+    }
 }

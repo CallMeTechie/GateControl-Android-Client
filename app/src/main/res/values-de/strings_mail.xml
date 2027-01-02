@@ -118,7 +118,7 @@
     <string name="mail_discard">Verwerfen</string>
     <string name="mail_discard_title">Diese Mail verwerfen?</string>
     <string name="mail_discard_text">Der Entwurf wird gelöscht.</string>
-    <string name="mail_draft_not_saved">Der Entwurf konnte nicht gespeichert werden. %1$s</string>
+    <string name="mail_draft_not_saved">Der Entwurf konnte nicht gespeichert werden. %1$s Er bleibt hier offen. Mit „Verwerfen“ schließt du ihn ohne Speichern.</string>
     <string name="mail_draft_saved">Als Entwurf gespeichert.</string>
     <string name="mail_subject">Betreff</string>
     <string name="mail_text">Text</string>
