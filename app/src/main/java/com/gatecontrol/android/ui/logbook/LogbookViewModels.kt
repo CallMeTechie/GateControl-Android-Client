@@ -288,62 +288,93 @@ class LogbookTripViewModel @Inject constructor(
         if (!known) loader.load(spinner = true)
         viewModelScope.launch {
             ui.first { it.trip?.id == id && it.canEdit }
-            val u = unsaved.value[id] ?: return@launch
-            // somebody else may have written there meanwhile: as the server has it now, not as it was loaded
-            val now = loader.state.value.let { repository.load(it.vehicleId, it.month) }.let { r -> (r as? LogbookResult.Ok)?.value?.trips?.firstOrNull { it.id == id } }
-            if (now != null && u.fits(now) && tripId.value == id && typed == null && unsaved.value[id] == u) save(LogbookTripChange(note = u.note), base = u.base)
+            if (repository.unsaved.value[id].isNullOrEmpty()) return@launch
+            // not taken the last time: once more, if the note on the server (asked for now) is still the one it was typed over
+            if (loader.state.value.let { repository.load(it.vehicleId, it.month) } !is LogbookResult.Ok) return@launch
+            if (tripId.value == id && typed.value == null) repository.again(id)?.let { save(it) }
         }
     }
 
+    /** What is typed into the note field and not handed over yet. */
+    private val typed = MutableStateFlow<LogbookRepository.TypedNote?>(null)
+
     /**
-     * By trip: the note the server did not take the last time. Sent again when the trip is opened, if the note there is still
-     * the one it was typed over; else the person decides ([takeMine], [dropMine]).
+     * The note field. [shown]: its text; [base]: the note that is there when typing begins now; [waiting]: [shown] is one that was
+     * not taken; [asked]: further texts of this person, typed over another note than the present one — to take or to give up.
      */
-    val unsaved: StateFlow<Map<Long, LogbookRepository.UnsavedNote>> = repository.unsaved
+    data class Note(
+        val shown: String = "",
+        val base: String = "",
+        val waiting: LogbookRepository.UnsavedNote? = null,
+        val asked: List<LogbookRepository.UnsavedNote> = emptyList(),
+    )
+
+    val note: StateFlow<Note> = combine(ui, repository.unsaved, repository.sending, typed) { ui, unsaved, sending, typed ->
+        val trip = ui.trip ?: return@combine Note()
+        val now = trip.note.orEmpty()
+        val going = sending[trip.id]
+        val all = unsaved[trip.id].orEmpty().filter { it != going?.from && it != typed?.from }
+        val waiting = if (going == null) all.lastOrNull { it.base == now } else null
+        Note(
+            shown = typed?.takeIf { it.tripId == trip.id }?.text ?: going?.text ?: waiting?.note ?: now,
+            base = going?.text?.trim() ?: now,
+            waiting = waiting,
+            asked = all.filter { it != waiting },
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, Note())
 
     fun retry() = loader.load(spinner = true)
 
-    fun takeMine() {
+    /** The person's decision about one of [Note.asked]. */
+    fun take(mine: LogbookRepository.UnsavedNote) {
         val trip = ui.value.trip ?: return
-        unsaved.value[trip.id]?.let { save(LogbookTripChange(note = it.note), base = trip.note ?: "") }
+        save(LogbookRepository.TypedNote(trip.id, mine.note, trip.note.orEmpty(), mine, repository.signIn()))
     }
 
-    fun dropMine() {
-        ui.value.trip?.let { repository.dropUnsaved(it.id) }
-    }
-
-    /** Typed back to what the server has: nothing waits any more (but not the one the person is asked about). */
-    private fun same(trip: LogbookTrip) {
-        if (unsaved.value[trip.id]?.fits(trip) == true) repository.dropUnsaved(trip.id)
+    fun drop(mine: LogbookRepository.UnsavedNote) {
+        ui.value.trip?.let { repository.dropUnsaved(it.id, mine) }
     }
 
     fun setPurpose(purpose: String?) = save(LogbookTripChange(purpose = purpose ?: ""), quiet = true)
 
-    /** The note of a trip as it is typed, until [saveNote] has it: trip, text, and the sign-in it is typed under. */
-    private var typed: Triple<LogbookTrip, String, com.gatecontrol.android.data.SignIn>? = null
-
-    fun typingNote(note: String) {
+    /** [text] is typed; [base]: the note that was there when it began (the field keeps it, [Note.base]). */
+    fun typingNote(text: String, base: String) {
         val trip = ui.value.trip ?: return
-        if (ui.value.canEdit) typed = Triple(trip, note, typed?.takeIf { it.first.id == trip.id }?.third ?: repository.signIn())
+        if (!ui.value.canEdit) return
+        typed.update { t ->
+            t?.takeIf { it.tripId == trip.id }?.copy(text = text)
+                ?: LogbookRepository.TypedNote(trip.id, text, base, note.value.waiting?.takeIf { it.base == base }, repository.signIn())
+        }
     }
 
-    /** The page closes, or shows another trip, with the cursor still in the field: what was typed goes out as well. */
+    /** The field is left, or "done": saved when something was typed. */
+    fun saveNote() {
+        val t = typed.value ?: return
+        save(t)
+        typed.value = null
+    }
+
+    private fun save(t: LogbookRepository.TypedNote) {
+        repository.begin(t)
+        viewModelScope.launch {
+            saving.value = true
+            // (carried through: the page may close right after it)
+            val r = withContext(NonCancellable) { repository.saveNote(t) }
+            saving.value = false
+            when {
+                r !is LogbookResult.Ok -> notices.send(LogbookNotice.SaveFailed(r.errorCode()))
+                r.value == LogbookRepository.NoteSaved.SAVED -> notices.send(LogbookNotice.Saved)
+            }
+        }
+    }
+
+    /** The page closes, or shows another trip, with the cursor still in the field: what was typed is saved as well. */
     private fun saveTyped() {
-        val (trip, note, signIn) = typed ?: return
-        typed = null
-        if (note.trim() != (trip.note ?: "")) repository.updateTripLater(signIn, trip.id, LogbookTripChange(note = note.trim()), trip.note ?: "")
-        else same(trip)
+        typed.value?.let { repository.saveNoteLater(it) }
+        typed.value = null
     }
 
     override fun onCleared() = saveTyped()
-
-    /** The note when the field is left or "done" (only when it changed). */
-    fun saveNote(note: String) {
-        typed = null
-        val trip = ui.value.trip ?: return
-        if (note.trim() == (trip.note ?: "")) return same(trip)
-        save(LogbookTripChange(note = note.trim()), base = trip.note ?: "")
-    }
 
     fun savePlaces(start: String, end: String) {
         val trip = ui.value.trip ?: return
@@ -355,13 +386,13 @@ class LogbookTripViewModel @Inject constructor(
         save(change)
     }
 
-    private fun save(change: LogbookTripChange, quiet: Boolean = false, base: String = "") {
+    private fun save(change: LogbookTripChange, quiet: Boolean = false) {
         val trip = ui.value.trip ?: return
         if (!ui.value.canEdit) return
         viewModelScope.launch {
             saving.value = true
             // (carried through: the page may close right after it)
-            val r = withContext(NonCancellable) { repository.updateTrip(trip.id, change, base) }
+            val r = withContext(NonCancellable) { repository.updateTrip(trip.id, change) }
             saving.value = false
             when {
                 r !is LogbookResult.Ok -> notices.send(LogbookNotice.SaveFailed(r.errorCode()))

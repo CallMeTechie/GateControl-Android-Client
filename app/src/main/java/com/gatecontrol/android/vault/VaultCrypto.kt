@@ -450,7 +450,7 @@ object VaultCrypto {
         val kdf: Kdf,
         val userKeyPw: String,
         val userKeyRk: String? = null,
-        /** The account it was made for: the server takes it for no other one (plugin 1.8.3; older ones do not look at it). */
+        /** The account it was made for (compared by the server from plugin 1.8.3 on). */
         val publicKey: String? = null,
     )
 

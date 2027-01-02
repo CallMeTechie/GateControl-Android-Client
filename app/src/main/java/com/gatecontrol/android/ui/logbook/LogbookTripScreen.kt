@@ -85,7 +85,7 @@ fun LogbookTripScreen(
     viewModel: LogbookTripViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    val unsaved by viewModel.unsaved.collectAsStateWithLifecycle()
+    val note by viewModel.note.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var expanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(tripId, vehicleId, month) { viewModel.show(tripId, vehicleId, month) }
@@ -118,9 +118,9 @@ fun LogbookTripScreen(
                         trip = trip,
                         canEdit = ui.canEdit,
                         onPurpose = viewModel::setPurpose,
-                        unsavedNote = unsaved[trip.id],
-                        onMine = viewModel::takeMine,
-                        onDropMine = viewModel::dropMine,
+                        note = note,
+                        onMine = viewModel::take,
+                        onDropMine = viewModel::drop,
                         onTyping = viewModel::typingNote,
                         onNote = viewModel::saveNote,
                         onPlaces = viewModel::savePlaces,
@@ -215,11 +215,11 @@ private fun Details(
     trip: LogbookTrip,
     canEdit: Boolean,
     onPurpose: (String?) -> Unit,
-    unsavedNote: LogbookRepository.UnsavedNote?,
-    onMine: () -> Unit,
-    onDropMine: () -> Unit,
-    onTyping: (String) -> Unit,
-    onNote: (String) -> Unit,
+    note: LogbookTripViewModel.Note,
+    onMine: (LogbookRepository.UnsavedNote) -> Unit,
+    onDropMine: (LogbookRepository.UnsavedNote) -> Unit,
+    onTyping: (String, String) -> Unit,
+    onNote: () -> Unit,
     onPlaces: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -253,9 +253,9 @@ private fun Details(
                 }
             }
         }
-        // changed by somebody else meanwhile: that stays in the field, and the person decides
-        unsavedNote?.takeIf { !it.fits(trip) }?.let { LogbookUnsavedCard(it.note, onMine, onDropMine) }
-        NoteField(trip, canEdit, unsavedNote?.takeIf { it.fits(trip) }?.note, onTyping, onNote)
+        // the note was changed meanwhile: that one stays in the field, and the person decides
+        if (canEdit) for (mine in note.asked) LogbookUnsavedCard(mine.note, { onMine(mine) }, { onDropMine(mine) })
+        LogbookNoteField(trip.id, note, canEdit, onTyping, onNote)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InfoBox(stringResource(R.string.logbook_driver), trip.driver?.name ?: "–", Modifier.weight(1f))
             InfoBox(stringResource(R.string.logbook_duration), LogbookLogic.durationMinutes(trip)?.let { durationText(it) } ?: "–", Modifier.weight(1f))
@@ -373,30 +373,37 @@ internal fun LogbookUnsavedCard(note: String, onMine: () -> Unit, onDrop: () -> 
     }
 }
 
-/** "Anlass / Geschäftspartner": saved when the field is left or on "fertig". */
+/** "Anlass / Geschäftspartner": what was typed is saved when the field is left or on "fertig". */
 @Composable
-private fun NoteField(trip: LogbookTrip, canEdit: Boolean, unsaved: String?, onTyping: (String) -> Unit, onSave: (String) -> Unit) {
+internal fun LogbookNoteField(tripId: Long, note: LogbookTripViewModel.Note, canEdit: Boolean, onTyping: (String, String) -> Unit, onSave: () -> Unit) {
     val focus = LocalFocusManager.current
-    val shown = unsaved ?: trip.note ?: ""
-    var text by rememberSaveable(trip.id) { mutableStateOf(shown) }
-    var before by rememberSaveable(trip.id) { mutableStateOf(shown) }
+    var text by rememberSaveable(tripId) { mutableStateOf(note.shown) }
+    // the note that was there when the typing began; null: nothing typed, the field follows the note
+    var base by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     var focused by remember { mutableStateOf(false) }
-    // another note now (saved, refused, changed elsewhere): shown, but never over what is being typed
-    LaunchedEffect(shown) {
-        if (shown != before && !focused) text = shown
-        before = shown
-    }
+    LaunchedEffect(note.shown, base) { if (base == null) text = note.shown }
+    // (Android ended the app meanwhile, and the field brought its text back)
+    LaunchedEffect(tripId) { base?.let { onTyping(text, it) } }
     GcTextField(
         value = text,
-        onValueChange = { text = it.take(200); onTyping(text) },
+        onValueChange = {
+            val now = it.take(200)
+            if (now != text) {
+                text = now
+                onTyping(now, base ?: note.base.also { b -> base = b })
+            }
+        },
         label = stringResource(R.string.logbook_note),
         placeholder = stringResource(R.string.logbook_note_hint),
         readOnly = !canEdit,
-        error = if (unsaved != null && text.trim() == unsaved) stringResource(R.string.logbook_note_unsaved) else null,
+        error = if (base == null && note.waiting != null) stringResource(R.string.logbook_note_unsaved) else null,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         modifier = Modifier.onFocusChanged { state ->
-            if (focused && !state.hasFocus && canEdit) onSave(text)
+            if (focused && !state.hasFocus && canEdit) {
+                onSave()
+                base = null
+            }
             focused = state.hasFocus
         },
     )

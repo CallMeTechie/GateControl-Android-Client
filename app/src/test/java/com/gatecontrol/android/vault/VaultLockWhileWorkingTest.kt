@@ -408,11 +408,11 @@ class VaultLockWhileWorkingTest {
         assertNull(said())
     }
 
-    /** Another account with the very same revision. */
+    /** Made anew. */
     private val other = VaultCrypto.createAccount("das andere Passwort", "P", VaultCrypto.newKdf(m = 19456, t = 2)).body.run { VaultCrypto.Account(kdf, userKeyPw, userKeyRk, publicKey, privateKeyEnc, 1) }
 
     @Test
-    fun `another account on the server with the same revision - nothing is sent to it, the copy still opens`() = runBlocking {
+    fun `the account was made anew meanwhile, or is gone - nothing is sent, the copy still opens`() = runBlocking {
         for (known in listOf(false, true)) for (now in listOf(other, account.copy(privateKeyEnc = other.privateKeyEnc), null)) for (recovery in listOf(true, false)) {
             VaultStore(context, setup).save(VaultState(account, true, 50, listOf(own), emptyMap(), emptyList(), 1), setup.signIn().owner)
             val fresh = restarted()

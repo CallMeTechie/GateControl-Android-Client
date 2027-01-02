@@ -294,7 +294,7 @@ class VaultRepository @Inject constructor(
     class Recovery internal constructor(
         val recoveryKey: String,
         internal val update: VaultCrypto.AccountUpdate,
-        /** The account and the sign-in it was made for: it is never sent to another one. */
+        /** The account and the sign-in it was made for. */
         internal val made: VaultCrypto.Account,
         internal val signIn: SignIn,
     ) {
@@ -367,10 +367,7 @@ class VaultRepository @Inject constructor(
         return VResult.Failed("conflict", 409)
     }
 
-    /**
-     * The account as the server has it, when it is still [made]. Asked before every change of its keys: a server compares
-     * only the revision, and another account can have the same one — it could never be opened again.
-     */
+    /** The account as the server has it now, when it is still [made]. Asked before every change of its keys. */
     private suspend fun serverAccount(made: VaultCrypto.Account, s: SignIn): VResult<VaultCrypto.Account> {
         if (_state.value.gone != null || _state.value.account?.sameKeys(made) != true) return NOT_THERE
         return when (val a = api.account()) {
@@ -379,7 +376,7 @@ class VaultRepository @Inject constructor(
         }
     }
 
-    /** Into the copy, when it is the account [made]. Another one never takes its place, it is only noticed. */
+    /** The server's answer into the copy, when it is the account [made]; another one is only noticed. */
     private suspend fun take(now: VaultCrypto.Account?, made: VaultCrypto.Account, s: SignIn): Boolean {
         val same = now?.sameKeys(made) == true
         if (same || now?.publicKey != made.publicKey) keepState(s) { it.withAccount(now) }
