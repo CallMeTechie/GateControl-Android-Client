@@ -51,9 +51,12 @@ class VaultCopyStaysTest {
     private val wifi = item(family, familyKey, "WLAN", 2)
     private val unsent = VaultCrypto.newId().let { VaultJson.SaveItem(it, family.id, VaultCrypto.encryptItemJson(familyKey, family.id, it, 1, EntryData("note", "Alarmcode").toJson()), 1, 0) }
 
+    /** The answer to a fetch of [vault] (null: of all): the server does not know a vault it does not list. */
+    private fun VSync.asked(vault: String?): VResult<VSync> = if (vault != null && vaults.none { it.id == vault }) VResult.Failed("not_found", 404) else VResult.Ok(this)
+
     private val api = mockk<VaultApi>(relaxed = true) {
         coEvery { account() } returns VResult.Ok(mine.record())
-        coEvery { sync(any(), any(), any()) } returns VResult.Ok(VSync(50, null, listOf(own, family), emptyList(), false, 50))
+        coEvery { sync(any(), any(), any()) } answers { VSync(50, null, listOf(own, family), emptyList(), false, 50).asked(secondArg()) }
         coEvery { save(any(), any()) } returns VResult.Offline
     }
 
@@ -67,12 +70,20 @@ class VaultCopyStaysTest {
     private fun VaultRepository.titles() = entries.value.map { it.data.title }.sorted()
     private val all = listOf("Alarmcode", "Bank", "WLAN")
 
-    /** A whole sync of its own (unlocking starts one in the background). */
+    /** A whole sync of its own, after the one that unlocking or a save started in the background. */
     private suspend fun VaultRepository.synced(): VaultRepository.Sync {
-        while (true) sync().let { if (it != VaultRepository.Sync.Running) return it else kotlinx.coroutines.delay(5) }
+        background?.join()
+        return sync()
     }
 
-    private suspend fun opened() = start().also { assertEquals(VaultRepository.Unlock.Ok, it.unlock(PASSWORD)) }
+    /** Unlocked, and the sync this started is over: the answers of the server can be changed. */
+    private suspend fun opened() = start().also {
+        assertEquals(VaultRepository.Unlock.Ok, it.unlock(PASSWORD))
+        it.background?.join()
+    }
+
+    /** [VaultRepository.save], and the sync it started is over. */
+    private suspend fun VaultRepository.saved(id: String?, vaultId: String, data: EntryData) = save(id, vaultId, data).also { background?.join() }
 
     @Test
     fun `no account on the server - the copy stays and opens, also after a start, nothing is sent`() = runBlocking {
@@ -87,7 +98,7 @@ class VaultCopyStaysTest {
             assertEquals(at, VaultState.GONE_NONE, repo.state.value.gone)
             assertEquals(at, all, repo.titles())
             assertEquals(at, 1, repo.unsent())
-            assertEquals(at, VaultRepository.Save.ReadOnly, repo.save(null, own.id, EntryData("note", "Neu")))
+            assertEquals(at, VaultRepository.Save.ReadOnly, repo.saved(null, own.id, EntryData("note", "Neu")))
             assertTrue(at, repo.vaults.value.none { it.vault.canWrite })
             // the app starts anew
             val again = opened()
@@ -109,7 +120,7 @@ class VaultCopyStaysTest {
         val theirs = VVault(other.body.personal.id, "personal", 7, other.body.personal.nameEnc, "manage", 1, other.body.personal.sealedKey, null, false, emptyList(), null)
         coEvery { api.save(any(), any()) } returns VResult.Ok(listOf(VSaveResult(unsent.id, false, null, null, "not_found", null)))
         coEvery { api.account() } returns VResult.Ok(other.record())
-        coEvery { api.sync(any(), any(), any()) } returns VResult.Ok(VSync(3, other.record(), listOf(theirs), emptyList(), false, 3))
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(3, other.record(), listOf(theirs), emptyList(), false, 3).asked(secondArg()) }
         val repo = opened()
         repo.synced()
         assertEquals(VaultState.GONE_OTHER, repo.state.value.gone)
@@ -132,14 +143,14 @@ class VaultCopyStaysTest {
         assertNull(repo.state.value.gone)
         assertEquals(0, repo.unsent())
         assertEquals(all, repo.titles())
-        assertTrue(repo.save(null, own.id, EntryData("note", "Neu")) is VaultRepository.Save.Ok)
+        assertTrue(repo.saved(null, own.id, EntryData("note", "Neu")) is VaultRepository.Save.Ok)
     }
 
     @Test
     fun `a shared vault the server does not know - it stays to be read, what waits is not given up, listed again it goes out`() = runBlocking {
         fill()
         coEvery { api.save(any(), any()) } returns VResult.Ok(listOf(VSaveResult(unsent.id, false, null, null, "not_found", null)))
-        coEvery { api.sync(any(), any(), any()) } returns VResult.Ok(VSync(9, null, listOf(own), emptyList(), false, 9))
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(9, null, listOf(own), emptyList(), false, 9).asked(secondArg()) }
         opened().synced()
         val repo = opened()
         repo.synced()
@@ -147,12 +158,12 @@ class VaultCopyStaysTest {
         assertEquals(1, repo.unsent())
         assertTrue(repo.vaults.value.single { it.id == family.id }.vault.run { missing && !canWrite && !ended })
         assertTrue(repo.vaults.value.single { it.id == own.id }.vault.canWrite)
-        assertEquals(VaultRepository.Save.ReadOnly, repo.save(wifi.id, family.id, EntryData("note", "Neu")))
+        assertEquals(VaultRepository.Save.ReadOnly, repo.saved(wifi.id, family.id, EntryData("note", "Neu")))
         assertTrue(repo.purge(wifi.id) is VResult.Failed)
         // asked once, before the fetch told that the vault is missing
         coVerify(exactly = 1) { api.save(any(), any()) }
 
-        coEvery { api.sync(any(), any(), any()) } returns VResult.Ok(VSync(60, null, listOf(own, family), emptyList(), false, 60))
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(60, null, listOf(own, family), emptyList(), false, 60).asked(secondArg()) }
         coEvery { api.save(any(), any()) } returns VResult.Ok(listOf(VSaveResult(unsent.id, true, 1, 61, null, null)))
         repo.synced()
         assertEquals(0, repo.unsent())
@@ -163,7 +174,7 @@ class VaultCopyStaysTest {
     fun `the server says that the vault ended - its entries go from the phone, only what was never sent waits to be seen`() = runBlocking {
         fill()
         coEvery { api.save(any(), any()) } returns VResult.Ok(listOf(VSaveResult(unsent.id, false, null, null, "not_found", null)))
-        coEvery { api.sync(any(), any(), any()) } returns VResult.Ok(VSync(60, null, listOf(own), emptyList(), false, 60, ended = setOf(family.id)))
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(60, null, listOf(own), emptyList(), false, 60, ended = setOf(family.id)).asked(secondArg()) }
         opened().synced()
         val repo = opened()
         assertEquals(listOf("Alarmcode", "Bank"), repo.titles())
@@ -189,8 +200,8 @@ class VaultCopyStaysTest {
         refuses("not_found")
         coEvery { api.sync(any(), any(), any()) } returns VResult.Offline
         val repo = opened()
-        assertTrue(repo.save(bank.id, own.id, EntryData("note", "Bank neu")) is VaultRepository.Save.Ok)
-        coEvery { api.sync(any(), any(), any()) } returns VResult.Ok(VSync(70, null, listOf(own, family), listOf(bank.copy(state = "purged", blob = null, seq = 70)), false, 70))
+        assertTrue(repo.saved(bank.id, own.id, EntryData("note", "Bank neu")) is VaultRepository.Save.Ok)
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(70, null, listOf(own, family), listOf(bank.copy(state = "purged", blob = null, seq = 70)), false, 70).asked(secondArg()) }
         repeat(3) { repo.synced() }
         assertEquals(0, repo.unsent())
         assertEquals(listOf("Alarmcode", "Bank neu (Konflikt)", "WLAN"), repo.titles())
@@ -220,7 +231,7 @@ class VaultCopyStaysTest {
             repeat(3) { repo.synced() }
             assertEquals(code, 1, repo.unsent())
             assertEquals(code, all, repo.titles())
-            assertTrue("$code: ${sent.size}", sent.size in 3..6)
+            assertEquals(code, 3, sent.size)
             assertEquals(code, 1, repo.notices.value.size)
         }
     }
@@ -240,7 +251,7 @@ class VaultCopyStaysTest {
     fun `the personal vault is missing too - no copy is made, the change waits`() = runBlocking {
         fill()
         refuses("forbidden", family.id)
-        coEvery { api.sync(any(), any(), any()) } returns VResult.Ok(VSync(50, null, listOf(family), emptyList(), false, 50))
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(50, null, listOf(family), emptyList(), false, 50).asked(secondArg()) }
         val repo = opened()
         repeat(3) { repo.synced() }
         assertEquals(1, repo.unsent())
@@ -252,9 +263,9 @@ class VaultCopyStaysTest {
         fill()
         coEvery { api.sync(any(), any(), any()) } returns VResult.Offline
         val repo = opened()
-        assertTrue(repo.save(wifi.id, own.id, EntryData("note", "WLAN neu")) is VaultRepository.Save.Ok)
+        assertTrue(repo.saved(wifi.id, own.id, EntryData("note", "WLAN neu")) is VaultRepository.Save.Ok)
         refuses("forbidden")
-        coEvery { api.sync(any(), any(), any()) } returns VResult.Ok(VSync(50, null, listOf(own, family.copy(role = "read")), emptyList(), false, 50))
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(50, null, listOf(own, family.copy(role = "read")), emptyList(), false, 50).asked(secondArg()) }
         repeat(3) { repo.synced() }
         assertEquals(0, repo.unsent())
         assertEquals(listOf("Alarmcode", "Bank", "WLAN", "WLAN neu (Konflikt)"), repo.titles())
@@ -266,7 +277,7 @@ class VaultCopyStaysTest {
         coEvery { api.sync(any(), any(), any()) } returns VResult.Offline
         val repo = opened()
         val there = bank.copy(rev = 2, blob = VaultCrypto.encryptItemJson(mine.personalKey, own.id, bank.id, 2, EntryData("note", "Bank neu").toJson()), seq = 55)
-        assertTrue(repo.save(bank.id, own.id, EntryData("note", "Bank neu")) is VaultRepository.Save.Ok)
+        assertTrue(repo.saved(bank.id, own.id, EntryData("note", "Bank neu")) is VaultRepository.Save.Ok)
         refuses("conflict", current = there)
         repeat(2) { repo.synced() }
         assertEquals(0, repo.unsent())
@@ -311,13 +322,161 @@ class VaultCopyStaysTest {
     }
 
     @Test
+    fun `the server lost the vault and the answer to the save says so first - nothing is moved or renamed`() = runBlocking {
+        fill()
+        refuses("not_found", family.id)
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(50, null, listOf(own), emptyList(), false, 50).asked(secondArg()) }
+        val repo = opened()
+        repeat(3) { repo.synced() }
+        assertEquals(all, repo.titles())
+        assertEquals(unsent.id, repo.entries.value.single { it.pending }.id)
+        assertEquals(0, repo.notices.value.size)
+    }
+
+    @Test
+    fun `the server finds a conflict in everything - one copy per sync, never a chain`() = runBlocking {
+        fill()
+        val sent = java.util.concurrent.CopyOnWriteArrayList<VaultJson.SaveItem>()
+        coEvery { api.save(any(), any()) } coAnswers {
+            val batch = firstArg<List<VaultJson.SaveItem>>()
+            sent += batch
+            VResult.Ok(batch.map { s -> VSaveResult(s.id, false, null, null, "conflict", item(family, familyKey, "x", 57).copy(id = s.id, blob = VaultCrypto.encryptItemJson(familyKey, family.id, s.id, 1, EntryData("note", "Von anderswo").toJson()))) })
+        }
+        val repo = opened()
+        repo.synced()
+        sent.clear()
+        repo.synced()
+        assertTrue("${sent.size}", sent.map { it.id }.distinct().size <= 3)
+        assertEquals(1, repo.unsent())
+        assertEquals(1, repo.entries.value.count { it.data.title == "Alarmcode (Konflikt)" })
+    }
+
+    @Test
+    fun `while a vault is missing the others go on - what is new there shows, and every sync ends well`() = runBlocking {
+        fill()
+        coEvery { api.save(any(), any()) } returns VResult.Ok(emptyList())
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(50, null, listOf(own), emptyList(), false, 50).asked(secondArg()) }
+        val repo = opened()
+        repo.synced()
+        val fresh = item(own, mine.personalKey, "Neu vom PC", 58)
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(58, null, listOf(own), listOf(fresh), false, 58).asked(secondArg()) }
+        repeat(2) { assertEquals(VaultRepository.Sync.Done, repo.synced()) }
+        assertEquals((all + "Neu vom PC").sorted(), repo.titles())
+        val again = opened()
+        assertEquals(VaultRepository.Sync.Done, again.synced())
+        // ended: shown at once
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(59, null, listOf(own), emptyList(), false, 59, ended = setOf(family.id)).asked(secondArg()) }
+        assertEquals(VaultRepository.Sync.Done, again.synced())
+        assertTrue(again.vaults.value.single { it.id == family.id }.vault.ended)
+    }
+
+    @Test
+    fun `no vault listed for a while - what changed meanwhile is fetched once they are back`() = runBlocking {
+        fill()
+        coEvery { api.save(any(), any()) } returns VResult.Ok(emptyList())
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(60, null, emptyList(), emptyList(), false, 60).asked(secondArg()) }
+        val repo = opened()
+        repeat(2) { repo.synced() }
+        val fresh = item(own, mine.personalKey, "Inzwischen", 55)
+        coEvery { api.sync(any(), any(), any()) } answers {
+            VSync(60, null, listOf(own, family), if (secondArg<String?>() == own.id) listOf(fresh) else emptyList(), false, 60).asked(secondArg())
+        }
+        assertEquals(VaultRepository.Sync.Done, repo.synced())
+        assertEquals((all + "Inzwischen").sorted(), repo.titles())
+    }
+
+    /** [VaultRepository.retag] as „Tags verwalten“ calls it: with the entries as the list showed them. */
+    private suspend fun VaultRepository.renameTag(shown: List<Entry> = entries.value) =
+        retag(shown.mapNotNull { e -> VaultTags.retag(e.data, "alt", "neu")?.let { e to it } }, "alt", "neu").also { background?.join() }
+
+    @Test
+    fun `a tag is renamed while a change waits - whatever the server says, what was written stays`() = runBlocking {
+        val tagged = bank.copy(blob = VaultCrypto.encryptItemJson(mine.personalKey, own.id, bank.id, 1, EntryData("note", "Bank", tags = listOf("alt")).toJson()))
+        for (code in listOf("limit", "forbidden", "not_found", "conflict")) for (order in listOf("new", "change first", "tag first")) {
+            val at = "$code, $order"
+            VaultStore(context, setup).save(VaultState(mine.record(), true, 50, listOf(own, family), mapOf(tagged.id to tagged), emptyList(), 1), setup.signIn().owner)
+            coEvery { api.save(any(), any()) } returns VResult.Offline
+            coEvery { api.sync(any(), any(), any()) } returns VResult.Offline
+            val repo = opened()
+            val id = bank.id.takeIf { order != "new" }
+            val shown = repo.entries.value
+            if (order == "tag first") assertEquals(at, 1, repo.renameTag())
+            assertTrue(at, repo.saved(id, own.id, EntryData("note", "Eigenes", notes = "nur hier", tags = listOf(if (order == "tag first") "neu" else "alt"))) is VaultRepository.Save.Ok)
+            // (the list may be older than the change)
+            if (order != "tag first") repo.renameTag(if (order == "new") repo.entries.value else shown)
+            val newest = tagged.copy(rev = 2, blob = VaultCrypto.encryptItemJson(mine.personalKey, own.id, bank.id, 2, EntryData("note", "Vom PC").toJson()), seq = 61)
+            coEvery { api.save(any(), any()) } coAnswers {
+                VResult.Ok(firstArg<List<VaultJson.SaveItem>>().map { s ->
+                    val mineNew = s.baseRev == 0 && order != "new"
+                    if (mineNew) VSaveResult(s.id, true, 1, 62, null, null)
+                    else VSaveResult(s.id, false, null, null, code, if (code == "conflict") newest.copy(id = s.id, blob = VaultCrypto.encryptItemJson(mine.personalKey, own.id, s.id, 2, EntryData("note", "Vom PC").toJson())) else null)
+                })
+            }
+            coEvery { api.sync(any(), any(), any()) } answers { VSync(61, null, listOf(own, family), emptyList(), false, 61).asked(secondArg()) }
+            repeat(3) { repo.synced() }
+            val kept = repo.entries.value.filter { it.data.notes == "nur hier" }
+            assertEquals(at, 1, kept.size)
+            assertEquals(at, listOf("neu"), kept.single().data.tags)
+            assertTrue(at, kept.single().data.title.startsWith("Eigenes"))
+        }
+    }
+
+    @Test
+    fun `only the tag waits - a refusal leaves the entry as it was and is told`() = runBlocking {
+        val tagged = bank.copy(blob = VaultCrypto.encryptItemJson(mine.personalKey, own.id, bank.id, 1, EntryData("note", "Bank", tags = listOf("alt")).toJson()))
+        VaultStore(context, setup).save(VaultState(mine.record(), true, 50, listOf(own, family), mapOf(tagged.id to tagged), emptyList(), 1), setup.signIn().owner)
+        refuses("limit")
+        val repo = opened()
+        assertEquals(1, repo.renameTag())
+        repeat(2) { repo.synced() }
+        assertEquals(0, repo.unsent())
+        assertEquals(listOf("alt"), repo.entries.value.single().data.tags)
+        assertEquals(1, repo.notices.value.size)
+    }
+
+    @Test
+    fun `a new key while a change on top of an older version waits - the version in between is not overwritten`() = runBlocking {
+        fill()
+        val newKey = VaultCrypto.newVaultKey()
+        val changing = family.copy(pending = VPending(2, VaultCrypto.sealKey(newKey, mine.keys.publicKey)))
+        fun there(key: ByteArray, rev: Int, keyRev: Int, title: String, seq: Long) =
+            wifi.copy(rev = rev, keyRev = keyRev, blob = VaultCrypto.encryptItemJson(key, family.id, wifi.id, rev, EntryData("note", title).toJson()), seq = seq)
+        // what the server holds of the entry: changed on the PC meanwhile
+        var held = there(familyKey, 2, 1, "WLAN vom PC", 52)
+        var full = true
+        coEvery { api.save(any(), any()) } coAnswers {
+            VResult.Ok(firstArg<List<VaultJson.SaveItem>>().map { s ->
+                when {
+                    s.id != wifi.id -> VSaveResult(s.id, true, 1, 60, null, null)
+                    // this person's change is refused for now, the key change's save is not
+                    s.baseRev != held.rev && full -> VSaveResult(s.id, false, null, null, "limit", null)
+                    s.baseRev != held.rev -> VSaveResult(s.id, false, null, null, "conflict", held)
+                    else -> { held = held.copy(rev = s.baseRev + 1, keyRev = s.keyRev, blob = s.blob, seq = held.seq + 1); VSaveResult(s.id, true, held.rev, held.seq, null, null) }
+                }
+            })
+        }
+        coEvery { api.sync(any(), any(), any()) } returns VResult.Offline
+        val repo = opened()
+        assertTrue(repo.saved(wifi.id, family.id, EntryData("note", "WLAN von hier")) is VaultRepository.Save.Ok)
+        coEvery { api.rekeyFinish(any(), any()) } returns VResult.Failed("busy", 409)
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(held.seq, null, listOf(own, changing), listOf(held), false, held.seq).asked(secondArg()) }
+        repo.synced()
+        assertEquals("the key change went through", 2, held.keyRev)
+        full = false
+        repeat(2) { repo.synced() }
+        assertEquals("WLAN vom PC", EntryData.fromJson(VaultCrypto.decryptItemJson(newKey, family.id, wifi.id, held.rev, held.blob!!))!!.title)
+        assertEquals(listOf("WLAN vom PC", "WLAN von hier (Konflikt)"), repo.titles().filter { it.startsWith("WLAN") })
+        assertEquals(0, repo.unsent())
+    }
+
+    @Test
     fun `changed on two devices, and both stay`() = runBlocking {
         fill()
         val long = EntryData("note", "x", notes = "y".repeat(10))
         val theirs = item(own, mine.personalKey, "Bank vom PC", 55).copy(id = bank.id, rev = 2).let { it.copy(blob = VaultCrypto.encryptItemJson(mine.personalKey, own.id, bank.id, 2, EntryData("note", "Bank vom PC").toJson())) }
         refuses("conflict", current = theirs)
         val repo = opened()
-        assertTrue(repo.save(bank.id, own.id, long) is VaultRepository.Save.Ok)
+        assertTrue(repo.saved(bank.id, own.id, long) is VaultRepository.Save.Ok)
         repeat(2) { repo.synced() }
         assertEquals(listOf("Alarmcode", "Bank vom PC", "WLAN", "x (Konflikt)"), repo.titles())
         assertEquals(0, repo.unsent())

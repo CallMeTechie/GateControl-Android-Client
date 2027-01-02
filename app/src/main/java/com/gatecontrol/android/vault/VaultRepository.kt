@@ -371,8 +371,12 @@ class VaultRepository @Inject constructor(
 
     /** Starts a sync in the background (no-op while one runs). */
     fun syncNow() {
-        scope.launch { sync() }
+        background = scope.launch { sync() }
     }
+
+    /** The sync [syncNow] started last (the tests wait for it). */
+    @Volatile internal var background: kotlinx.coroutines.Job? = null
+        private set
 
     /** Sends the outbox, then fetches what changed; afterwards a manager's key changes run. */
     suspend fun sync(): Sync {
@@ -400,6 +404,7 @@ class VaultRepository @Inject constructor(
 
     private suspend fun syncLocked(): Sync {
         made.clear()
+        refusedNow.clear()
         if (_state.value.account == null || _state.value.gone != null) {
             when (val r = api.account()) {
                 is VResult.Ok -> {
@@ -415,12 +420,14 @@ class VaultRepository @Inject constructor(
         }
         flushLocked()?.let { return it }
         val before = _state.value.vaults.filter { !it.missing }.map { it.id }.toSet()
-        when (val r = pull(null, _state.value.seq)) {
+        val since = _state.value.seq
+        when (val r = pull(null, since)) {
             null -> Unit
             else -> return r
         }
-        // a vault shared with this person since: all its entries (they are older than our counter)
-        for (v in _state.value.vaults) if (v.id !in before && before.isNotEmpty()) pull(v.id, 0)?.let { return it }
+        // a vault listed since (shared with this person, or there again): all its entries (they are older than our counter);
+        // one the server does not know is not asked for
+        for (v in _state.value.vaults) if (v.id !in before && !v.missing && since > 0) pull(v.id, 0)?.let { return it }
         rebuild()
         // the outbox again: saves made while we were fetching
         flushLocked()?.let { return it }
@@ -478,7 +485,7 @@ class VaultRepository @Inject constructor(
             val batch = ArrayList<VaultJson.SaveItem>()
             var bytes = 0
             for (p in _state.value.sendable()) {
-                if (p.id in held) continue
+                if (p.id in held || p in refusedNow) continue
                 val b = VaultJson.saveItemBytes(p)
                 if (batch.isNotEmpty() && (bytes + b > BATCH_BYTES || batch.size >= BATCH_ITEMS)) break
                 batch += p
@@ -494,9 +501,9 @@ class VaultRepository @Inject constructor(
                     wait.forEach { held += it.id }
                     val before = _state.value.outbox.associateBy { it.id }
                     if (applyResults(batch, r.value - wait.toSet())) return null
-                    // refused and still waiting: not again in this run
-                    val refused = r.value.filter { !it.ok }.map { it.id }.toSet()
-                    _state.value.outbox.forEach { if (it.id in refused && before[it.id] == it) held += it.id }
+                    // refused and still waiting: not again in this sync (a newer change of it is)
+                    val refused = r.value.filter { !it.ok }.map { it.id }.toSet() - held
+                    _state.value.outbox.forEach { if (it.id in refused && before[it.id] == it) refusedNow += it }
                 }
                 VResult.Offline -> return Sync.Offline
                 is VResult.Failed -> return if (r.code == NO_ACCOUNT) notThere(_state.value.withAccount(null)) else Sync.Error(r.code)
@@ -516,7 +523,8 @@ class VaultRepository @Inject constructor(
             val res = byId[sent.id] ?: continue
             val queued = s.outbox.firstOrNull { it.id == sent.id }
             // a newer save of the entry is queued (the person's own during a key change): it goes on top of the new
-            // revision — encrypted again, since the revision is part of what the blob is bound to
+            // revision — encrypted again, since the revision is part of what the blob is bound to. One made on top of an older
+            // revision than was sent stays as it is: it meets the conflict on its own.
             val changedAgain = queued != null && queued.blob != sent.blob
             val items = s.items.toMutableMap()
             var outbox = s.outbox
@@ -531,7 +539,7 @@ class VaultRepository @Inject constructor(
                         updatedAt = old?.updatedAt, updatedBy = myUserId(), device = deviceName, seq = res.seq ?: 0,
                     )
                     val rev = res.rev ?: (sent.baseRev + 1)
-                    outbox = if (changedAgain) outbox.map { if (it.id == sent.id) rebase(s.vault(sent.vaultId), it, rev) ?: it else it } else outbox.filter { it.id != sent.id }
+                    outbox = if (changedAgain) outbox.map { if (it.id == sent.id && it.baseRev == sent.baseRev) rebase(s.vault(sent.vaultId), it, rev) ?: it else it } else outbox.filter { it.id != sent.id }
                 }
                 rekey -> {
                     // a key change only re-encrypts: take the newer version (the next round moves it to the new
@@ -644,6 +652,9 @@ class VaultRepository @Inject constructor(
     /** Refused saves the person was told of (entry and content), so a later sync does not say it again. */
     private val told = HashSet<String>()
 
+    /** Saves refused in this sync that go on waiting: they are tried again with the next one. */
+    private val refusedNow = HashSet<VaultJson.SaveItem>()
+
     /** Copies made in this sync: refused as well, they wait for the next one — no copy of a copy. */
     private val made = HashSet<String>()
 
@@ -728,6 +739,7 @@ class VaultRepository @Inject constructor(
             } catch (e: VaultCrypto.VaultCryptoException) {
                 return Save.TooLarge
             }
+            retagging.remove(entryId)
             setState(s.queue(save))
             rebuild()
             Save.Ok(entryId)
@@ -767,13 +779,17 @@ class VaultRepository @Inject constructor(
             session.keys() ?: return 0
             var s = _state.value
             var count = 0
-            for ((e, data) in changes) {
-                if (!data.known) continue
+            for ((e, _) in changes) {
                 val vault = s.vault(e.vaultId)?.takeIf { it.canWrite && s.gone == null } ?: continue
-                val baseRev = s.outbox.firstOrNull { it.id == e.id }?.baseRev ?: s.items[e.id]?.rev ?: continue
-                val save = runCatching { encryptSave(vault, e.id, baseRev, data) }.getOrNull() ?: continue
+                // what is here now, not what the list showed: a change that waits, else the newest version
+                val queued = s.outbox.firstOrNull { it.id == e.id }
+                val item = s.items[e.id]
+                val now = if (queued != null) plainOf(vault, queued) else item?.blob?.let { decryptBlob(vault, item.id, item.rev, item.keyRev, it) }
+                val renamed = now?.let { VaultTags.retag(it, from, to) } ?: continue
+                val save = runCatching { encryptSave(vault, e.id, queued?.baseRev ?: item?.rev ?: return@runCatching null, renamed) }.getOrNull() ?: continue
                 s = s.queue(save)
-                retagging[e.id] = Retag(from, to)
+                // together with a change of one's own it is that change: nothing of it is given up for the tag
+                if (queued == null) retagging[e.id] = Retag(from, to) else retagging.remove(e.id)
                 count++
             }
             setState(s)
