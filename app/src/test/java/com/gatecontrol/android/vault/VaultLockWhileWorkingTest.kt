@@ -150,7 +150,7 @@ class VaultLockWhileWorkingTest {
         val vault = session.keysOf(own)
         session.lock()
         assertArrayEquals(userKey, keys.userKey)
-        assertArrayEquals(mine.personalKey, vault[1])
+        assertArrayEquals(mine.personalKey, vault.getValue(1).single())
         assertNull(session.keys())
         assertTrue(session.keysOf(own).isEmpty())
     }

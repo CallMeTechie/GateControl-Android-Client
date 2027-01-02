@@ -293,7 +293,16 @@ data class Entry(
 )
 
 /** A vault with its decrypted name. */
-data class VaultView(val vault: VVault, val name: String) {
+/** What a person has to look at before a vault goes on: its new key, an earlier one that is back, or the members' numbers before it gets one. */
+enum class VaultCheck { KEY, EARLIER, MEMBERS }
+
+data class VaultView(
+    val vault: VVault,
+    val name: String,
+    val check: VaultCheck? = null,
+    /** A person here said that nobody made the new key: it stays unused, and the page keeps saying so. */
+    val denied: Boolean = false,
+) {
     val id get() = vault.id
 }
 

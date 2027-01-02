@@ -32,6 +32,10 @@ data class VaultState(
     val gone: String? = null,
     /** Vaults whose older entries are still to be fetched, all of them: kept until that went through to the end. */
     val toFetch: Set<String> = emptySet(),
+    /** This app has a record of the keys it knows ([VaultTrust]); then a missing one was lost. */
+    val hadKeys: Boolean = false,
+    /** The vaults as a version without that record left them: until the first unlock, which learns their keys from here. */
+    val before: List<VVault>? = null,
 ) {
     fun vault(id: String) = vaults.firstOrNull { it.id == id }
 
@@ -106,6 +110,8 @@ data class VaultState(
         addProperty("lastSyncMs", lastSyncMs)
         gone?.let { addProperty("gone", it) }
         add("toFetch", JsonArray().also { a -> toFetch.forEach { a.add(it) } })
+        addProperty("hadKeys", hadKeys)
+        before?.let { b -> add("before", JsonArray().also { a -> b.forEach { a.add(VaultJson.vaultJson(it)) } }) }
         add("missing", JsonArray().also { a -> vaults.filter { it.missing }.forEach { a.add(it.id) } })
         add("ended", JsonArray().also { a -> vaults.filter { it.ended }.forEach { a.add(it.id) } })
         add("vaults", JsonArray().also { a -> vaults.forEach { a.add(VaultJson.vaultJson(it)) } })
@@ -129,7 +135,9 @@ data class VaultState(
                 lastSyncMs = o.long("lastSyncMs") ?: 0,
                 gone = o.str("gone")?.takeIf { it == GONE_NONE || it == GONE_OTHER },
                 toFetch = ids("toFetch"),
-            ).let { s ->
+                hadKeys = o.bool("hadKeys") == true,
+                before = o.arr("before")?.mapNotNull { VaultJson.vault(it.objOrNull()) },
+            ).let { s -> if (o.has("hadKeys")) s else s.copy(before = s.vaults) }.let { s ->
                 // a copy of an earlier version: a vault may have stayed empty or half fetched there — all once more
                 if (o.has("toFetch") || s.seq == 0L) s else s.copy(toFetch = s.vaults.filter { !it.missing }.map { it.id }.toSet())
             }

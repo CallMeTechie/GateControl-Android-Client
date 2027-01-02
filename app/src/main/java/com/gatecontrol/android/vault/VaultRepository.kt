@@ -167,7 +167,9 @@ class VaultRepository @Inject constructor(
         return _state.value.outbox.size
     }
 
-    private fun setState(s: VaultState) = synchronized(view) {
+    private fun setState(new: VaultState) = synchronized(view) {
+        // (while unlocked: with what this app knows of the vaults' keys)
+        val s = session.settled(new)
         _state.value = s
         loadedOwner?.let { store.save(s, it) }
         Unit
@@ -219,8 +221,8 @@ class VaultRepository @Inject constructor(
             val r = api.createAccount(setup.body)
             if (r !is VResult.Ok) return@signedIn r.notOk()
             keepState(s) { VaultState(account = r.value, known = true) }
-            session.open(setup.keys)
-            session.putKey(setup.body.personal.id, 1, setup.personalKey)
+            session.open(setup.keys, _state.value)
+            session.remember(setup.body.personal.id, 1, setup.personalKey, personalOf = 0)
         } finally {
             setup.keys.wipe()
             setup.personalKey.fill(0)
@@ -237,7 +239,8 @@ class VaultRepository @Inject constructor(
 
     /** [proven]: by password or recovery key. A fingerprint says nothing about which of them hold. */
     private fun opened(keys: VaultCrypto.Keys, proven: Boolean): Unlock {
-        session.open(keys)
+        askable = false
+        synchronized(view) { setState(session.open(keys, _state.value)) }
         keys.wipe()
         // (sent without an answer: only the server knows — [settleRecovery]; the copy here still opens with the old ones)
         if (proven && recoveryOpen.value == RECOVERY_OPEN) say(null)
@@ -531,6 +534,7 @@ class VaultRepository @Inject constructor(
     }
 
     private fun forgetCopy() {
+        session.dropRecord()
         session.lock()
         synchronized(view) { decrypted.clear() }
         store.clear()
@@ -567,13 +571,15 @@ class VaultRepository @Inject constructor(
     // ─── decrypted view ─────────────────────────────────────────────
 
     private fun decryptBlob(vault: VVault, id: String, rev: Int, keyRev: Int, blob: String): EntryData? {
-        val key = session.keysOf(vault)[keyRev] ?: return null
-        return try {
-            EntryData.fromJson(VaultCrypto.decryptItemJson(key, vault.id, id, rev, blob))
+        for (key in session.keysOf(vault)[keyRev].orEmpty()) try {
+            return EntryData.fromJson(VaultCrypto.decryptItemJson(key, vault.id, id, rev, blob))
         } catch (e: VaultCrypto.VaultCryptoException) {
-            null
+            // the next
         }
+        return null
     }
+
+    private fun nameOf(v: VVault, keys: List<ByteArray>): String? = keys.firstNotNullOfOrNull { k -> runCatching { VaultCrypto.decryptName(k, v.id, v.nameEnc) }.getOrNull() }
 
     /** Redoes the decrypted lists from the copy (cheap: unchanged blobs are not decrypted again). */
     private fun rebuild() = synchronized(view) {
@@ -586,9 +592,8 @@ class VaultRepository @Inject constructor(
         val s = _state.value
         val vaultById = s.vaults.associateBy { it.id }
         val views = s.vaults.map { if (s.gone != null) it.copy(missing = true) else it }.mapNotNull { v ->
-            val key = session.keysOf(v)[v.keyRev] ?: return@mapNotNull null
-            val name = runCatching { VaultCrypto.decryptName(key, v.id, v.nameEnc) }.getOrNull() ?: "…"
-            VaultView(v, name)
+            val keys = session.keysOf(v)[v.keyRev] ?: return@mapNotNull null
+            VaultView(v, nameOf(v, keys) ?: "…", checkOf(v), askable && session.denied(v))
         }
         val pending = s.outbox.associateBy { it.id }
         var unreadable = 0
@@ -668,6 +673,10 @@ class VaultRepository @Inject constructor(
             Sync.Error("internal")
         }
         _sync.value = result
+        if (session.open && !askable) {
+            askable = true
+            rebuild()
+        }
         if (result == Sync.Done && session.open && _state.value.gone == null) runRekeys()
         return result
     }
@@ -675,6 +684,10 @@ class VaultRepository @Inject constructor(
     private suspend fun syncLocked(): Sync {
         made.clear()
         refusedNow.clear()
+        if (session.onHold) {
+            synchronized(view) { setState(session.again(_state.value)) }
+            rebuild()
+        }
         // (whether something sent arrived: a sync names the account only when it changed)
         if (_recoveryOpen.value == RECOVERY_SENT && _state.value.gone == null && !committing) {
             val sent = sentMark()
@@ -701,6 +714,7 @@ class VaultRepository @Inject constructor(
                 VResult.NotConfigured -> return Sync.Error("not_configured")
             }
         }
+        keysNow()?.let { return it }
         flushLocked()?.let { return it }
         when (val r = pull(null, _state.value.seq)) {
             null -> Unit
@@ -761,6 +775,26 @@ class VaultRepository @Inject constructor(
      * POST items for the outbox in requests ≤ ~48 KB; null when done (or nothing to do), else why not. Only while
      * unlocked: a conflict copy or a re-encryption needs the keys, a locked sync only fetches.
      */
+    /**
+     * Before something waiting goes out: the vaults' keys as the server has them now. It compares only their generation, and
+     * another key can have the same one. (Only the keys: the entries come after the saves, as always.)
+     */
+    private suspend fun keysNow(): Sync? {
+        val s = _state.value
+        if (!session.open || s.sendable().isEmpty()) return null
+        return when (val r = api.sync(s.seq, null, 1)) {
+            is VResult.Ok -> {
+                val now = r.value.vaults.associateBy { it.id }
+                val vaults = s.vaults.map { v -> now[v.id]?.let { v.copy(keyRev = it.keyRev, sealedKey = it.sealedKey, pending = it.pending, needsRekey = it.needsRekey, nameEnc = it.nameEnc) } ?: v }
+                if (vaults != s.vaults) setState(_state.value.copy(vaults = vaults))
+                null
+            }
+            VResult.Offline -> Sync.Offline
+            // (what is wrong is said by the fetch that follows)
+            else -> null
+        }
+    }
+
     private suspend fun flushLocked(): Sync? {
         if (!session.open) return null
         refreshKeys()
@@ -772,6 +806,10 @@ class VaultRepository @Inject constructor(
             var bytes = 0
             for (p in _state.value.sendable()) {
                 if (p.id in held || p in refusedNow) continue
+                // a person has yet to look at the vault's new key: it waits here
+                // (and what could not be encrypted with that key stays here: nobody there could open it)
+                val v = _state.value.vault(p.vaultId)
+                if (v != null && session.writeKey(v).let { it == null || p.keyRev != it.rev || !opens(it.key, v.id, p.id, p.baseRev + 1, p.blob) }) continue
                 val b = VaultJson.saveItemBytes(p)
                 if (batch.isNotEmpty() && (bytes + b > BATCH_BYTES || batch.size >= BATCH_ITEMS)) break
                 batch += p
@@ -840,7 +878,7 @@ class VaultRepository @Inject constructor(
                     val v = s.vault(sent.vaultId)
                     val now = if (v != null && cur.blob != null) decryptBlob(v, cur.id, cur.rev, cur.keyRev, cur.blob) else null
                     val again = now?.let { VaultTags.retag(it, retag.from, retag.to) }
-                    val save = if (v != null && again != null && !retag.retried) runCatching { encryptSave(v, sent.id, cur.rev, again) }.getOrNull() else null
+                    val save = if (v != null && again != null && !retag.retried) runCatching { encryptSave(v, sent.id, cur.rev, again, was = cur) }.getOrNull() else null
                     when {
                         save != null -> {
                             outbox = outbox + save
@@ -903,7 +941,8 @@ class VaultRepository @Inject constructor(
         var changed = false
         val outbox = s.outbox.map { p ->
             val v = s.vault(p.vaultId)
-            if (v == null || p.keyRev == v.wantedKeyRev) p else rebase(v, p, p.baseRev)?.also { changed = true } ?: p
+            val w = v?.let(session::writeKey)
+            if (v == null || w == null || (p.keyRev == w.rev && opens(w.key, v.id, p.id, p.baseRev + 1, p.blob))) p else rebase(v, p, p.baseRev)?.also { changed = true } ?: p
         }
         if (changed) setState(s.copy(outbox = outbox))
     }
@@ -931,7 +970,7 @@ class VaultRepository @Inject constructor(
         if (VaultKeptId.same(mine, theirs, copies = save.baseRev == 0)) return BackupMerge.Same
         val merged = VaultBackupCodes.merge(mine, theirs, base) ?: return null
         if (merged.toJson() == theirs.toJson()) return BackupMerge.Same
-        val again = runCatching { encryptSave(v, save.id, current.rev, merged) }.getOrNull() ?: return null
+        val again = runCatching { encryptSave(v, save.id, current.rev, merged, was = current) }.getOrNull() ?: return null
         return BackupMerge.Save(again)
     }
 
@@ -988,12 +1027,17 @@ class VaultRepository @Inject constructor(
         return encryptSave(v, save.id, baseRev, data)
     }
 
-    /** The save of [data] as entry [id] on top of [baseRev], encrypted with the key a save must use now. */
-    private fun encryptSave(vault: VVault, id: String, baseRev: Int, data: EntryData): VaultJson.SaveItem? {
-        val keyRev = vault.wantedKeyRev
-        val key = session.keysOf(vault)[keyRev] ?: return null
-        val blob = VaultCrypto.encryptItemJson(key, vault.id, id, baseRev + 1, data.toJson())
-        return VaultJson.SaveItem(id, vault.id, blob, keyRev, baseRev)
+    private fun opens(key: ByteArray, vaultId: String, id: String, rev: Int, blob: String) = runCatching { VaultCrypto.decryptItemJson(key, vaultId, id, rev, blob) }.isSuccess
+
+    /** The save of [data] as entry [id] on top of [baseRev] ([was]: the version it is made from), encrypted with the key a save must use now. */
+    private fun encryptSave(vault: VVault, id: String, baseRev: Int, data: EntryData, was: VItem? = _state.value.items[id]): VaultJson.SaveItem? {
+        // while a person has yet to look at the vault's new key: with the newest known one, and it waits ([flushLocked])
+        val w = session.writeKey(vault) ?: session.latestKey(vault) ?: return null
+        // an entry that only a key not known here opens is not written anew with another one
+        val from = was?.blob?.let { _state.value.vault(was.vaultId) }
+        if (from != null && session.sourcesOf(from)[was.keyRev].orEmpty().none { opens(it, was.vaultId, id, was.rev, was.blob!!) }) return null
+        val blob = VaultCrypto.encryptItemJson(w.key, vault.id, id, baseRev + 1, data.toJson())
+        return VaultJson.SaveItem(id, vault.id, blob, w.rev, baseRev)
     }
 
     // ─── entries ────────────────────────────────────────────────────
@@ -1008,6 +1052,12 @@ class VaultRepository @Inject constructor(
          */
         data class Changed(val parts: List<String>, val now: Entry?, val trashed: Boolean = false) : Save()
         data object Locked : Save()
+        /** The vault has a new key a person has to look at first ([VaultCheck.KEY]), and this entry cannot wait for it here. */
+        data object KeyCheck : Save()
+        /** The record of the known keys cannot be read at the moment: nothing can be written. */
+        data object OnHold : Save()
+        /** The entry is encrypted with a key this app does not know: it can only be read. */
+        data object UnknownKey : Save()
         data object ReadOnly : Save()
         data object TooLarge : Save()
     }
@@ -1058,7 +1108,12 @@ class VaultRepository @Inject constructor(
             val queued = s.outbox.firstOrNull { it.id == entryId }
             val baseRev = queued?.baseRev ?: s.items[entryId]?.rev ?: 0
             val save = try {
-                encryptSave(vault, entryId, baseRev, what) ?: return Save.Locked
+                encryptSave(vault, entryId, baseRev, what) ?: return when {
+                    !session.open -> Save.Locked
+                    session.onHold -> Save.OnHold
+                    s.vaults.any { (it.id == target || it.id == s.items[entryId]?.vaultId) && session.check(it) != null } -> Save.KeyCheck
+                    else -> Save.UnknownKey
+                }
             } catch (e: VaultCrypto.VaultCryptoException) {
                 return Save.TooLarge
             }
@@ -1168,6 +1223,8 @@ class VaultRepository @Inject constructor(
     private suspend fun applyVault(r: VResult<VVault>): VResult<VVault> {
         if (r is VResult.Ok) mutex.withLock {
             val s = _state.value
+            // (an answer from before a key change that came late: a sync brings the vault as it is now)
+            if (s.vault(r.value.id)?.let { it.keyRev > r.value.keyRev } == true) return@withLock syncNow()
             setState(s.copy(vaults = s.vaults.filter { it.id != r.value.id } + r.value))
             rebuild()
         }
@@ -1180,15 +1237,102 @@ class VaultRepository @Inject constructor(
         if (_state.value.gone != null) return NOT_THERE
         val id = VaultCrypto.newId()
         val key = VaultCrypto.newVaultKey()
-        val r = api.createVault(id, VaultCrypto.encryptName(key, id, name.trim()), VaultCrypto.sealKey(key, keys.publicKey))
-        if (r is VResult.Ok) session.putKey(id, r.value.keyRev, key)
-        key.fill(0)
-        return applyVault(r)
+        try {
+            // known before the server answers (a refused one is never seen again)
+            if (!session.remember(id, 1, key)) return VResult.Failed(if (session.onHold) ON_HOLD else "locked", 0)
+            return applyVault(api.createVault(id, VaultCrypto.encryptName(key, id, name.trim()), VaultCrypto.sealKey(key, keys.publicKey)))
+        } finally {
+            key.fill(0)
+            keys.wipe()
+        }
+    }
+
+    /** The vault's key of now, when this app knows it. */
+    private fun knownKey(v: VVault): ByteArray? = if (v.pending != null) null else session.writeKey(v)?.key
+
+    private fun notKnown(v: VVault): VResult.Failed = VResult.Failed(
+        when {
+            session.onHold -> ON_HOLD
+            v.pending != null -> "rekeying"
+            session.check(v) != null -> KEY_CHECK
+            else -> "locked"
+        }, 0,
+    )
+
+    // ─── a question about a vault's keys ────────────────────────────
+
+    /** A member whose number was never compared here, or ([changed]) has another key than then. */
+    data class Member(val userId: Int, val name: String, val safetyNumber: String, val changed: Boolean, internal val publicKey: String)
+
+    @Volatile private var askable = false
+
+    private val asks = java.util.concurrent.ConcurrentHashMap<String, List<Member>>()
+
+    private fun checkOf(v: VVault): VaultCheck? = when {
+        // (what lies here may be behind the server: nothing is asked before the first sync since it was opened is through)
+        v.missing || !askable -> null
+        session.check(v) != null -> session.check(v)
+        v.personal || !v.needsRekey || !v.canManage || !asks.containsKey(v.id) -> null
+        else -> VaultCheck.MEMBERS
+    }
+
+    /** What is asked about vault [id]: [code] names the new key that is shown, [members] whose numbers are to be compared. */
+    data class Question(val check: VaultCheck?, val code: String? = null, val denied: Boolean = false, val members: List<Member> = emptyList(), val own: Own? = null)
+
+    /**
+     * The personal vault: nobody else can be asked, its entries tell. [total] of them lie here, [titles] are those the key asked
+     * about opens, and no other key. Its key never changes, so the right one opens all but damaged ones.
+     */
+    data class Own(val total: Int, val titles: List<String>) {
+        val empty get() = total == 0
+        val all get() = titles.size == total
+        val none get() = titles.isEmpty() && total > 0
+    }
+
+    private fun ownOf(v: VVault): Own? {
+        if (!v.personal) return null
+        val s = _state.value
+        // as they lie here; an entry with a change that waits counts once, and only when both open
+        val opened = HashMap<String, EntryData?>()
+        for (i in s.items.values) if (i.vaultId == v.id && !i.purged && i.blob != null) opened[i.id] = session.openAsked(v, i.id, i.rev, i.blob)
+        for (p in s.outbox) if (p.vaultId == v.id) {
+            val d = session.openAsked(v, p.id, p.baseRev + 1, p.blob)
+            opened[p.id] = if (p.id in opened && opened[p.id] == null) null else d
+        }
+        return Own(opened.size, opened.values.mapNotNull { it?.title }.sortedBy { it.lowercase() })
+    }
+
+    fun question(id: String): Question {
+        val v = _state.value.vault(id) ?: return Question(null)
+        return when (val c = checkOf(v)) {
+            VaultCheck.KEY, VaultCheck.EARLIER -> Question(c, code = session.askedCode(v), denied = session.denied(v), own = ownOf(v))
+            VaultCheck.MEMBERS -> Question(c, members = asks[id].orEmpty())
+            null -> Question(null)
+        }
+    }
+
+    /** The person's answer to exactly the [q] that was shown ([deny]: nobody made the key). False: something else is asked by now. */
+    suspend fun answer(id: String, q: Question, deny: Boolean = false): Boolean {
+        val done = mutex.withLock {
+            val v = _state.value.vault(id) ?: return@withLock false
+            when (q.check) {
+                VaultCheck.KEY, VaultCheck.EARLIER -> (deny || ownOf(v).let { it == q.own && it?.none != true }) && session.confirm(v, q.code ?: return@withLock false, deny)
+                VaultCheck.MEMBERS -> (checkOf(v) == VaultCheck.MEMBERS && asks[id] == q.members).also { same ->
+                    if (same) {
+                        q.members.forEach { session.compared(id, it.userId, it.publicKey) }
+                        asks.remove(id)
+                    }
+                }
+                null -> false
+            }.also { rebuild() }
+        }
+        if (done && !deny) syncNow()
+        return done
     }
 
     suspend fun renameVault(vaultId: String, name: String): VResult<VVault> {
         val v = _state.value.vault(vaultId) ?: return VResult.Failed("not_found", 0)
-        val key = session.keysOf(v)[v.keyRev] ?: return VResult.Failed("locked", 0)
+        val key = knownKey(v) ?: return notKnown(v)
         return applyVault(api.renameVault(vaultId, VaultCrypto.encryptName(key, vaultId, name.trim())))
     }
 
@@ -1211,12 +1355,14 @@ class VaultRepository @Inject constructor(
     suspend fun addMember(vaultId: String, person: VPerson, role: String): VResult<VVault> {
         val v = _state.value.vault(vaultId) ?: return VResult.Failed("not_found", 0)
         val pk = person.publicKey ?: return VResult.Failed("no_account", 0)
-        val key = session.keysOf(v)[v.keyRev] ?: return VResult.Failed("locked", 0)
+        val key = knownKey(v) ?: return notKnown(v)
         val sealed = try {
             VaultCrypto.sealKey(key, VaultCrypto.unb64(pk))
         } catch (e: VaultCrypto.VaultCryptoException) {
             return VResult.Failed("invalid", 0)
         }
+        // the person compared this number: a later key change uses this key only
+        session.compared(vaultId, person.id, pk)
         return applyVault(api.addMember(vaultId, person.id, role, sealed))
     }
 
@@ -1250,38 +1396,57 @@ class VaultRepository @Inject constructor(
     private suspend fun rekey(vaultId: String): Boolean {
         val keys = session.keys() ?: return false
         var v = _state.value.vault(vaultId) ?: return false
-        val have = session.keysOf(v)
+        if (v.personal) return false
         val newRev: Int
         val newKey: ByteArray
-        val pending = v.pending
-        if (pending != null && have[pending.keyRev] != null) {
-            newRev = pending.keyRev
-            newKey = have.getValue(pending.keyRev)
+        if (v.pending != null) {
+            // going on with a change: only with a key that a holder of the present one made, or that a person confirmed
+            val w = session.mayGoOn(v) ?: return false
+            newRev = w.rev
+            newKey = w.key
         } else {
+            val cur = session.writeKey(v)?.key ?: return false
             val people = (api.people() as? VResult.Ok)?.value ?: return false
             val pks = people.associate { it.id to it.publicKey }
             val me = myUserId() ?: return false
+            // the new key goes only to members whose key a person here compared
+            val ask = ArrayList<Member>()
+            for (m in v.members) {
+                if (m.userId == me) continue
+                val pk = pks[m.userId] ?: return false
+                val known = session.comparedKey(vaultId, m.userId)
+                if (known != pk) ask += Member(m.userId, m.name, runCatching { VaultCrypto.safetyNumber(VaultCrypto.unb64(pk)) }.getOrNull() ?: return false, known != null, pk)
+            }
+            if (ask.isNotEmpty()) {
+                asks[vaultId] = ask
+                rebuild()
+                return false
+            }
+            asks.remove(vaultId)
             newKey = VaultCrypto.newVaultKey()
             newRev = v.keyRev + 1
             val sealed = HashMap<Int, String>()
-            for (m in v.members) {
-                val pk = if (m.userId == me) keys.publicKey else pks[m.userId]?.let { runCatching { VaultCrypto.unb64(it) }.getOrNull() } ?: return false
-                sealed[m.userId] = VaultCrypto.sealKey(newKey, pk)
-            }
+            for (m in v.members) sealed[m.userId] = VaultCrypto.sealNext(newKey, if (m.userId == me) keys.publicKey else VaultCrypto.unb64(pks.getValue(m.userId)!!), cur, vaultId, newRev)
+            // remembered before it is sent: an interrupted change goes on with it
+            if (!session.rememberTried(vaultId, newRev, newKey)) return false
             when (val r = api.rekeyStart(vaultId, newRev, sealed)) {
                 is VResult.Ok -> {
-                    v = r.value
-                    session.putKey(vaultId, newRev, newKey)
-                    setState(_state.value.let { s -> s.copy(vaults = s.vaults.map { if (it.id == vaultId) v else it }) })
+                    setState(_state.value.let { s -> s.copy(vaults = s.vaults.map { if (it.id == vaultId) r.value else it }) })
+                    v = _state.value.vault(vaultId)?.takeIf { it.pending?.keyRev == newRev } ?: return false
+                    if (session.writeKey(v)?.key?.contentEquals(newKey) != true) return false
                 }
-                else -> return false
+                else -> {
+                    if (r is VResult.Failed && r.http > 0) session.forget(vaultId, newRev, newKey)
+                    return false
+                }
             }
         }
         // every entry not yet on the new key, as the copy knows it (synced just before)
         for (round in 0 until 10) {
             val left = _state.value.items.values.filter { it.vaultId == vaultId && !it.purged && it.keyRev != newRev }
             if (left.isEmpty()) break
-            val oldKeys = session.keysOf(v)
+            if (!session.open) return false
+            val oldKeys = session.sourcesOf(v)
             var batch = ArrayList<VaultJson.SaveItem>()
             var bytes = 0
             suspend fun send() {
@@ -1292,8 +1457,9 @@ class VaultRepository @Inject constructor(
                 bytes = 0
             }
             for (item in left) {
-                val key = oldKeys[item.keyRev] ?: continue
-                val json = runCatching { VaultCrypto.decryptItemJson(key, vaultId, item.id, item.rev, item.blob ?: return@runCatching null) }.getOrNull() ?: continue
+                val json = oldKeys[item.keyRev].orEmpty().firstNotNullOfOrNull { key ->
+                    runCatching { VaultCrypto.decryptItemJson(key, vaultId, item.id, item.rev, item.blob ?: return@runCatching null) }.getOrNull()
+                } ?: continue
                 val blob = VaultCrypto.encryptItemJson(newKey, vaultId, item.id, item.rev + 1, json)
                 val save = VaultJson.SaveItem(item.id, vaultId, blob, newRev, item.rev)
                 if (batch.isNotEmpty() && (bytes + VaultJson.saveItemBytes(save) > BATCH_BYTES || batch.size >= BATCH_ITEMS)) send()
@@ -1304,8 +1470,8 @@ class VaultRepository @Inject constructor(
             // conflicts brought newer versions: fetch and go again
             pull(null, _state.value.seq)
         }
-        val currentKey = session.keysOf(v)[v.keyRev] ?: return false
-        val name = runCatching { VaultCrypto.decryptName(currentKey, vaultId, v.nameEnc) }.getOrNull() ?: return false
+        v = _state.value.vault(vaultId)?.takeIf { it.pending?.keyRev == newRev } ?: return false
+        val name = nameOf(v, session.keysOf(v)[v.keyRev].orEmpty()) ?: return false
         return when (val r = api.rekeyFinish(vaultId, VaultCrypto.encryptName(newKey, vaultId, name))) {
             is VResult.Ok -> {
                 setState(_state.value.let { s -> s.copy(vaults = s.vaults.map { if (it.id == vaultId) r.value else it }) })
@@ -1408,6 +1574,10 @@ class VaultRepository @Inject constructor(
     }
 
     companion object {
+        /** A change of a vault has to wait: a person looks at its new key first ([question]). */
+        const val KEY_CHECK = "key_check"
+        /** … and while the record of the known keys cannot be read ([Save.OnHold]). */
+        const val ON_HOLD = "on_hold"
         /** [recoveryOpen]: shown, nothing sent: the old ones hold. */
         const val RECOVERY_OPEN = "open"
         /** … sent without an answer: whether the new ones hold is open. */

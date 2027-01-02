@@ -1,0 +1,63 @@
+{
+  "$comment": "A new vault key that says which key it follows. vault: crypto_box_seal whose one-time secret key is HMAC-SHA256(before, \"gcv1:next:<vaultId>:<rev>:\" + publicKey + next); nonce BLAKE2b-192(epk + publicKey) as always. drive / notes: HPKE wrap (README Kryptografie) whose ephemeral X25519 key is HMAC-SHA256(before, \"<prefix>:next:<vaultId>:<keyVersion>:\" + recipient public key + next). Never changed; every app checks the same file.",
+  "vault": [
+    {
+      "vaultId": "mLhMypDh50_Lxh8nSV4qOg",
+      "rev": 2,
+      "publicKey": "H1POl99zB_KP6pWVz_sj_SF0jceWxeIzd4y3YaCaQhY",
+      "secretKey": "McLG1TGh5ZYrvfIl9Zl6ub6bl7BNFj4YuglrZJduuS4",
+      "before": "y8Cs48B7_8PlGRyx5ojEFRpyfGnyM618cM2W7jOG_cA",
+      "next": "PlgkLBwZoqq9gPO-dzmyQcJuR9_BChIK0yek2qYqLu4",
+      "sealed": "R2cVIbMhi1fspRMuLCsEy9wHEle783KUUOIqlAM0zBUEXwgUEGd48zPNyfeRR9gzfLZ5dUDGAghcoaEGizzWow6P1D_CcFnhXBjw_XLDJws"
+    },
+    {
+      "vaultId": "GpGIh3k310dQjGArj8WSeQ",
+      "rev": 3,
+      "publicKey": "azZ6UwnMFhxqMd-vybM_0ObWmdeK4BsBGFnUX49iai0",
+      "secretKey": "dS0M5KZ587N96UqlIXQyTd1xoGpmqPV0BYwo1KJGOA8",
+      "before": "eOIih0YbtsaHMORKTiWfL5_GWqvKvAiowsFADPHZ9V0",
+      "next": "Nk7FnRU4tl6xEFU7gI7OtZnPl2ihPvPyD7U04zmHgNQ",
+      "sealed": "FgMHWSIVhc6sR4OQmssAtY3x_Vns7qWWVNTcTtTOcSI9dzOmkhMxu6cqDCxii7FGzjitJAPmG9NH9L4LS6YfIp6QmE3t2RY5IS6zlnUZMb4"
+    }
+  ],
+  "drive": [
+    {
+      "vaultId": "NMZ-stgLhmxGNHx1S4R7Sg",
+      "keyVersion": 2,
+      "publicKey": "VN2uXZb79rEajuuCZYApi8G4D-6Db1ig-JnfPmqmgBI",
+      "privateKey": "37A7N9SlmcoimLHFw-9q1ZBSqTJ1JH0nkZgAuG20UXA",
+      "before": "B7u9956d52_mQWzqq5u_C_xycLnLKenJ6XyGaevnvxE",
+      "next": "KUheJS0QfCLNhsHqUIyJIuZwWMbPa2GCTC4NcUn6rGQ",
+      "wrap": "ARqqN2vWLD9qCfNpFJzyG4ARmBY2AWNMjuJGz_a64n1cshf5w16Db6JAI6PY5RcyzDKKrzucxUH1syqgGAYVI5PdqxhS9Q7hDpW-YInZXgBC"
+    },
+    {
+      "vaultId": "Y_AKc_CXG8wwmrICLnYIIw",
+      "keyVersion": 3,
+      "publicKey": "-ph3Wi5daid_nYPcQfV_do3aELz4AOMX97l56RDlOm4",
+      "privateKey": "_6-5WtN_lwRnfqv_cG17P9MR85MRlliJkVF58rot64w",
+      "before": "4ZQwJSKg_GZDAmNuCY9lGxne9pgrSOYE8a4wBzdCt_8",
+      "next": "6Kaoy74ZMkXcJFesheDp-crHnPR45-pr2ht1dVuSk78",
+      "wrap": "AVSxoN1Y8FkygD5MwEl8KjFT-QOaUaQU93Kkz3FUZH4i5ZSFsCmuwylc_aQXC1r_8a_ZRXtvAKbHDYecYP_nc35Ktai6XuuLX9C-fWMp-K8x"
+    }
+  ],
+  "notes": [
+    {
+      "vaultId": "L9icIZRw002TEQHciLrkmw",
+      "keyVersion": 2,
+      "publicKey": "riqn9IHZmcdkppB2OpIW3P9o9wt4mIj2Wyh6w4IxRTs",
+      "privateKey": "bAuIKHJrUKVk8A1runsjTwSRXc0EExyQ9N1metHTMgE",
+      "before": "NCG_tmtxuuLSbLYsSDDvw7iKDZ6bdqhp_LzxIIF6fZ8",
+      "next": "04nyRfzOXacd3io4w2xL4740GdKcZwCKBFkHdTPsJKY",
+      "wrap": "AVcwmFkRfffclYqFwCPUZbBn_8Tp0UX1Dux7m_jchx5RAMgaF1BQYSc0QhWGmtqmh4AY5S0rDXrEOGD9ljJ0UNJuJk-tM-oL9W05VFgHacvT"
+    },
+    {
+      "vaultId": "DwCR3_p0eK6raYKGcL2Bkg",
+      "keyVersion": 3,
+      "publicKey": "VRAICpLrl0v34gTjQtPvqxkvHIkz5Xq_NdnywRk31XM",
+      "privateKey": "bXwbVS7n9S_mI39YRBlLSkljzkg3VsRQNVeqyPlSTtM",
+      "before": "uHUSrWHK4yt3WYNbscuHL2N4Jxe6GZYJCnyWw3b18Jo",
+      "next": "c_exNr-zaWuqtyJV-gy8F7UZ0eTvlsiHY5i7MKIdhNI",
+      "wrap": "AXNWxB1dxHeqqI3W5SuO3D_7PxSBHs4QPIxF3K57lPVeFwda8Q7f2YD3cG4gJ8QueoavZZOh0ypZ_3AVHeZKJ3ZT2LYRH0p8WhhqArMlWx4i"
+    }
+  ]
+}

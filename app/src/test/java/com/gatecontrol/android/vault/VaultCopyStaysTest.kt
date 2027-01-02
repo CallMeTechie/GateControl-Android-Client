@@ -280,6 +280,7 @@ class VaultCopyStaysTest {
         val there = bank.copy(rev = 2, blob = VaultCrypto.encryptItemJson(mine.personalKey, own.id, bank.id, 2, EntryData("note", "Bank neu").toJson()), seq = 55)
         assertTrue(repo.saved(bank.id, own.id, EntryData("note", "Bank neu")) is VaultRepository.Save.Ok)
         refuses("conflict", current = there)
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(55, null, listOf(own, family), listOf(there), false, 55).asked(secondArg()) }
         repeat(2) { repo.synced() }
         assertEquals(0, repo.unsent())
         assertEquals(listOf("Alarmcode", "Bank neu", "WLAN"), repo.titles())
@@ -526,7 +527,7 @@ class VaultCopyStaysTest {
     fun `a new key while a change on top of an older version waits - the version in between is not overwritten`() = runBlocking {
         fill()
         val newKey = VaultCrypto.newVaultKey()
-        val changing = family.copy(pending = VPending(2, VaultCrypto.sealKey(newKey, mine.keys.publicKey)))
+        val changing = family.copy(pending = VPending(2, VaultCrypto.sealNext(newKey, mine.keys.publicKey, familyKey, family.id, 2)))
         fun there(key: ByteArray, rev: Int, keyRev: Int, title: String, seq: Long) =
             wifi.copy(rev = rev, keyRev = keyRev, blob = VaultCrypto.encryptItemJson(key, family.id, wifi.id, rev, EntryData("note", title).toJson()), seq = seq)
         // what the server holds of the entry: changed on the PC meanwhile

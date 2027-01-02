@@ -632,6 +632,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                             )
                         }
                     }
+                    VaultKeyNotices(vaults, viewModel)
                     VaultMissingNotices(state.gone, if (state.gone == null) vaults else emptyList(), entries.filter { it.pending }, onOpen = nav.entry, onDrop = viewModel::dropCopy)
                     notices.lastOrNull()?.let { n ->
                         GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) {

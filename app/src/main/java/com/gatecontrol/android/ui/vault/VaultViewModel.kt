@@ -107,6 +107,8 @@ class VaultViewModel @Inject constructor(
         is VResult.Failed -> when (r.code) {
             "last_manager" -> context.getString(R.string.vault_last_manager)
             "rekeying" -> context.getString(R.string.vault_rekey_needed)
+            VaultRepository.KEY_CHECK -> context.getString(R.string.vault_key_first)
+            VaultRepository.ON_HOLD -> context.getString(R.string.vault_key_on_hold)
             VaultRepository.NO_ACCOUNT, "exists" -> context.getString(R.string.vault_gone_refused)
             else -> context.getString(R.string.vault_error_generic, r.code)
         }
@@ -310,6 +312,10 @@ class VaultViewModel @Inject constructor(
 
     fun createVault(name: String, done: (VResult<*>) -> Unit) = viewModelScope.launch { done(repository.createVault(name)) }
     fun renameVault(id: String, name: String, done: (VResult<*>) -> Unit) = viewModelScope.launch { done(repository.renameVault(id, name)) }
+    /** A question about a vault's keys ([VaultView.check]), and the person's answer to what was shown. */
+    fun keyQuestion(id: String) = repository.question(id)
+    fun answerKey(id: String, q: VaultRepository.Question, deny: Boolean = false, done: (Boolean) -> Unit) = viewModelScope.launch { done(repository.answer(id, q, deny)) }
+
     fun deleteVault(id: String, done: (VResult<*>) -> Unit) = viewModelScope.launch { done(repository.deleteVault(id)) }
     fun people(done: (VResult<List<VPerson>>) -> Unit) = viewModelScope.launch { done(repository.people()) }
     fun addMember(vaultId: String, p: VPerson, role: String, done: (VResult<*>) -> Unit) = viewModelScope.launch { done(repository.addMember(vaultId, p, role)) }

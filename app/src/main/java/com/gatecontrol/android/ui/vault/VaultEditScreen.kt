@@ -222,6 +222,9 @@ fun VaultEditScreen(
                     VaultRepository.Save.ReadOnly -> error = msgReadOnly
                     VaultRepository.Save.TooLarge -> error = msgTooLarge
                     VaultRepository.Save.Locked -> error = msgLocked
+                    VaultRepository.Save.KeyCheck -> error = viewModel.text(R.string.vault_key_first)
+                    VaultRepository.Save.OnHold -> error = viewModel.text(R.string.vault_key_on_hold)
+                    VaultRepository.Save.UnknownKey -> error = viewModel.text(R.string.vault_key_unknown)
                     // the person is asked (VaultLockGate); the form stays as it is
                     is VaultRepository.Save.Changed -> error = null
                 }
