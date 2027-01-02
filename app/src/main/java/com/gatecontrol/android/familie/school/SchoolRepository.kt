@@ -156,7 +156,7 @@ class SchoolRepository @Inject constructor(
             is FamilieResult.Failed -> {
                 kept(signIn) { _error.value = r.code }
                 // Plugin gone or no access (any more): nothing to keep.
-                if (r.http == 404 || r.http == 403) clear()
+                if (r.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(r.http, r.code)) clear()
                 r
             }
             FamilieResult.Offline -> {
@@ -348,7 +348,7 @@ class SchoolRepository @Inject constructor(
     private fun <T> part(r: FamilieResult<SchoolListFetch<T>>, old: List<T>?, oldRaw: String?): Part<T> = when (r) {
         is FamilieResult.Ok -> Part(r.value.items, r.value.raw, null, answered = true)
         // Older plugin (route unknown) or not for this login: not offered, silently.
-        is FamilieResult.Failed -> if (r.http == 404 || r.http == 403) Part(null, null, null, answered = true) else Part(old, oldRaw, r.code, answered = false)
+        is FamilieResult.Failed -> if (r.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(r.http, r.code)) Part(null, null, null, answered = true) else Part(old, oldRaw, r.code, answered = false)
         FamilieResult.Offline, FamilieResult.NotConfigured -> Part(old, oldRaw, FamilieApi.CODE_OFFLINE, answered = false)
     }
 

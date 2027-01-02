@@ -456,6 +456,12 @@
     <string name="push_ongoing_ready">Messages ready</string>
     <string name="push_ongoing_connecting">connecting to messages…</string>
     <string name="push_ongoing_waiting">messages paused, retrying</string>
+    <string name="push_ongoing_address">messages: address blocked, turn on the VPN</string>
+    <string name="push_ongoing_address_vpn">messages: address blocked, retrying</string>
+    <string name="push_ongoing_refused">messages: server is refusing right now, retrying</string>
+    <string name="push_wait_address">The address this phone is connected from is blocked for a while. Turn on the VPN to go on.</string>
+    <string name="push_wait_refused">The server is refusing this phone right now. Perhaps the address is blocked for a while; turning on the VPN helps then.</string>
+    <string name="push_blocked_again">The app tries again by itself.</string>
     <string name="push_ongoing_blocked">messages: sign-in rejected</string>
     <string name="push_status_ready">Ready</string>
     <string name="push_status_connecting">Connecting…</string>

@@ -36,7 +36,7 @@ sealed interface PushStatus {
     /** Next attempt at [retryAt] (epoch ms). */
     data class Waiting(val retryAt: Long, val reason: WaitReason) : PushStatus
 
-    /** Given up until the setup changes or the user retries. */
+    /** The server does not accept this device; tried again hourly and when something changes. */
     data class Blocked(val reason: BlockReason) : PushStatus
 }
 
@@ -164,11 +164,7 @@ class PushClient @Inject constructor(
                 }
                 is RetryDecision.Blocked -> {
                     setStatus(PushStatus.Blocked(decision.reason))
-                    val blockedFor = endpoint.credentialKey()
-                    while (true) {
-                        val k = kicks.receive()
-                        if (k.force || endpoint.credentialKey() != blockedFor) break
-                    }
+                    pause(decision.delayMs) { true }
                     attempt = 0
                 }
             }
@@ -176,13 +172,17 @@ class PushClient @Inject constructor(
     }
 
     /** Waits for the retry time; a network change ends the wait early (not a rate limit). */
-    private suspend fun waitForRetry(decision: RetryDecision.After) {
-        val deadline = clock() + decision.delayMs
+    private suspend fun waitForRetry(decision: RetryDecision.After) = pause(decision.delayMs) { decision.reason != WaitReason.RATE_LIMITED }
+
+    /** [ms], or until a kick that [ends] it. Opening the app again and again does not ask the server each time. */
+    private suspend fun pause(ms: Long, ends: () -> Boolean) {
+        val since = clock()
         while (true) {
-            val left = deadline - clock()
+            val left = since + ms - clock()
             if (left <= 0) return
             val k = withTimeoutOrNull(left) { kicks.receive() } ?: return
-            if (k.force || decision.reason != WaitReason.RATE_LIMITED) return
+            if (k.force) return
+            if (ends() && !(k.reason == FOREGROUND && clock() - since < FOREGROUND_MIN_MS)) return
         }
     }
 
@@ -244,6 +244,12 @@ class PushClient @Inject constructor(
             }
         }
         outcome
+    }
+
+    companion object {
+        /** [kick]: the app came to the front. */
+        const val FOREGROUND = "foreground"
+        private const val FOREGROUND_MIN_MS = 60_000L
     }
 
     private fun StreamOutcome.logName(): String = when (this) {

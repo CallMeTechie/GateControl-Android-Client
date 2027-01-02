@@ -124,6 +124,7 @@
     <string name="tv_ongoing_ready">Mitteilungen bereit</string>
     <string name="tv_ongoing_connecting">Mitteilungen verbinden …</string>
     <string name="tv_ongoing_waiting">Mitteilungen warten auf den Server</string>
+    <string name="tv_ongoing_address">Mitteilungen: Adresse gesperrt, schalte das VPN ein</string>
     <string name="tv_ongoing_blocked">Mitteilungen nicht verfügbar</string>
 
     <!-- Stage 1b: start page, cameras, doorbell, TV PIN, split tunnel -->

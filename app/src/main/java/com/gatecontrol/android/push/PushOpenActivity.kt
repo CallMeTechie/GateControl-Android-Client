@@ -94,6 +94,16 @@ class PushOpenActivity : ComponentActivity() {
             finish()
             return
         }
+        // The ongoing notification while the server does not let this device in: why, and "Erneut versuchen".
+        if (intent.getBooleanExtra(EXTRA_SETTINGS, false)) {
+            PushNavigation.request(PushNavTarget.Settings)
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            )
+            finish()
+            return
+        }
         // The bell on the home-screen widget: straight to "Mitteilungen".
         if (intent.getBooleanExtra(EXTRA_INBOX, false)) {
             PushNavigation.request(PushNavTarget.Inbox)
@@ -191,6 +201,7 @@ class PushOpenActivity : ComponentActivity() {
         private const val EXTRA_ACTION_ID = "com.gatecontrol.android.push.extra.ACTION_ID"
         private const val EXTRA_ACTION_TYPE = "com.gatecontrol.android.push.extra.ACTION_TYPE"
         private const val EXTRA_TARGET = "com.gatecontrol.android.push.extra.TARGET"
+        private const val EXTRA_SETTINGS = "com.gatecontrol.android.push.extra.SETTINGS"
         private const val EXTRA_INBOX = "com.gatecontrol.android.push.extra.INBOX"
         private const val EXTRA_REMOTE = "com.gatecontrol.android.push.extra.REMOTE"
         private const val EXTRA_FAMILIE_DEST = "com.gatecontrol.android.push.extra.FAMILIE_DEST"
@@ -236,6 +247,12 @@ class PushOpenActivity : ComponentActivity() {
             Intent(context, PushOpenActivity::class.java)
                 .putExtra(EXTRA_SHARED, tab)
                 .apply { messageId?.takeIf { it > 0 }?.let { putExtra(EXTRA_ID, it) } }
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+
+        /** Opens the settings of the notifications. */
+        fun settingsIntent(context: Context): Intent =
+            Intent(context, PushOpenActivity::class.java)
+                .putExtra(EXTRA_SETTINGS, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
 
         /** Opens "Mitteilungen" (the widget's bell). */

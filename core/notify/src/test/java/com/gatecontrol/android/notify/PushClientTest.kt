@@ -152,21 +152,58 @@ class PushClientTest {
     }
 
     @Test
-    fun `401 blocks until the setup changes`() {
-        streams += MockResponse().setResponseCode(401).setBody("""{"error":"Invalid API token"}""")
+    fun `a page of the web server or a blocked address is no refused sign-in - the VPN gets through`() {
+        streams += MockResponse().setResponseCode(403).setHeader("Content-Type", "text/html").setBody("<html>Forbidden</html>")
+        // the address is blocked: an older server, a newer one
+        streams += MockResponse().setResponseCode(403).setHeader("X-Gc-Block", "1").setBody("Forbidden")
+        streams += MockResponse().setResponseCode(503).setHeader("Retry-After", "300").setBody("""{"ok":false,"error":"address_blocked"}""")
+        streams += openSse("event: hello\ndata: {}\n\n")
+        fun waiting(n: Int): PushStatus.Waiting {
+            val end = System.nanoTime() + 5_000_000_000L
+            while (streamRequests.size < n) { check(System.nanoTime() < end) { "asked ${streamRequests.size} times, not $n" }; Thread.sleep(10) }
+            Thread.sleep(150)
+            return awaitStatus { it is PushStatus.Waiting } as PushStatus.Waiting
+        }
+        client.start(scope, "test")
+        val refused = waiting(1)
+        assertEquals(WaitReason.REFUSED, refused.reason)
+        assertTrue(refused.retryAt - System.currentTimeMillis() in 50_000L..70_000L)
+        client.kick("default_network")
+        assertEquals(WaitReason.ADDRESS_BLOCKED, waiting(2).reason)
+        client.kick("default_network")
+        val blocked = waiting(3)
+        assertEquals(WaitReason.ADDRESS_BLOCKED, blocked.reason)
+        assertTrue(blocked.retryAt - System.currentTimeMillis() in 290_000L..330_000L)
+        // opening the app again and again does not ask each time, the VPN does
+        client.kick(PushClient.FOREGROUND)
+        Thread.sleep(300)
+        assertEquals(3, streamRequests.size)
+        client.kick("vpn_up")
+        awaitStatus { it is PushStatus.Connected }
+        assertEquals(4, streamRequests.size)
+    }
+
+    @Test
+    fun `refused by GateControl - tried again when the VPN comes up, the network changes or the app is opened later`() {
+        var now = System.currentTimeMillis()
+        client.clock = { now }
+        repeat(3) { streams += MockResponse().setResponseCode(401).setBody("""{"ok":false,"error":"Unauthorized"}""") }
         streams += openSse("event: hello\ndata: {}\n\n")
         client.start(scope, "test")
         assertEquals(PushStatus.Blocked(BlockReason.AUTH), awaitStatus { it is PushStatus.Blocked })
-
-        // A network change alone does not retry with the rejected token.
+        fun asked(n: Int) {
+            val end = System.nanoTime() + 5_000_000_000L
+            while (streamRequests.size < n) { check(System.nanoTime() < end) { "asked ${streamRequests.size} times, not $n" }; Thread.sleep(10) }
+            Thread.sleep(150)
+        }
         client.kick("default_network")
-        Thread.sleep(300)
-        assertEquals(1, streamRequests.size)
-
-        endpoint.token = "gc_new"
-        client.kick("default_network")
+        asked(2)
+        client.kick("vpn_up")
+        asked(3)
+        now += 2 * 60_000L
+        client.kick(PushClient.FOREGROUND)
         awaitStatus { it is PushStatus.Connected }
-        assertEquals(2, streamRequests.size)
+        assertEquals(4, streamRequests.size)
     }
 
     @Test
