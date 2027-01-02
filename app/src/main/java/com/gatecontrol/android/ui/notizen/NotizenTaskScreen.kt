@@ -344,8 +344,8 @@ fun NotizenTaskScreen(nav: NotizenNav, vm: NotizenTaskViewModel = hiltViewModel(
             val today = me?.today ?: LocalDate.now().toString()
             val lang = me?.lang ?: "de"
             val words = Triple(stringResource(R.string.notizen_today_word_cap), stringResource(R.string.notizen_tomorrow_word_cap), stringResource(R.string.notizen_yesterday_word_cap))
-            var title by rememberSaveable(d.task.id, ui.fields) { mutableStateOf(d.task.title) }
-            var note by rememberSaveable(d.task.id, ui.fields) { mutableStateOf(d.note.orEmpty()) }
+            var title by rememberSaveable(d.task.id, ui.titleShown) { mutableStateOf(d.task.title) }
+            var note by rememberSaveable(d.task.id, ui.noteShown) { mutableStateOf(d.note.orEmpty()) }
             var sub by rememberSaveable { mutableStateOf("") }
             ui.unsaved?.let { NotizenUnsavedCard(it, onSave = vm::saveUnsaved, onDrop = vm::dropUnsaved) }
             NOfflineHint(ui.offline, 0, me?.has(com.gatecontrol.android.notizen.NotizenRepository.FEATURE_OFFLINE) == true)

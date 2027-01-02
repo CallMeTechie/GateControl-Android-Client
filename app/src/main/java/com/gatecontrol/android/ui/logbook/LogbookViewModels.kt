@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -278,6 +280,7 @@ class LogbookTripViewModel @Inject constructor(
     /** Shows trip [id] of [vehicleId]'s [month]; the month is loaded unless this app run has it already. */
     fun show(id: Long, vehicleId: Long?, month: String?) {
         if (id == tripId.value) return
+        saveTyped()
         tripId.value = id
         loader.state.update { it.copy(vehicleId = vehicleId ?: repository.lastVehicleId, month = month) }
         val known = repository.months.value.values.any { m -> m.trips.any { it.id == id } }
@@ -288,8 +291,26 @@ class LogbookTripViewModel @Inject constructor(
 
     fun setPurpose(purpose: String?) = save(LogbookTripChange(purpose = purpose ?: ""), quiet = true)
 
+    /** The note of a trip as it is typed, until [saveNote] has it: trip, text, and the sign-in it is typed under. */
+    private var typed: Triple<LogbookTrip, String, com.gatecontrol.android.data.SignIn>? = null
+
+    fun typingNote(note: String) {
+        val trip = ui.value.trip ?: return
+        if (ui.value.canEdit) typed = Triple(trip, note, typed?.takeIf { it.first.id == trip.id }?.third ?: repository.signIn())
+    }
+
+    /** The page closes, or shows another trip, with the cursor still in the field: what was typed goes out as well. */
+    private fun saveTyped() {
+        val (trip, note, signIn) = typed ?: return
+        typed = null
+        if (note.trim() != (trip.note ?: "")) repository.updateTripLater(signIn, trip.id, LogbookTripChange(note = note.trim()))
+    }
+
+    override fun onCleared() = saveTyped()
+
     /** The note when the field is left or "done" (only when it changed). */
     fun saveNote(note: String) {
+        typed = null
         val trip = ui.value.trip ?: return
         if (note.trim() == (trip.note ?: "")) return
         save(LogbookTripChange(note = note.trim()))
@@ -310,7 +331,8 @@ class LogbookTripViewModel @Inject constructor(
         if (!ui.value.canEdit) return
         viewModelScope.launch {
             saving.value = true
-            val r = repository.updateTrip(trip.id, change)
+            // (carried through: the page may close right after it)
+            val r = withContext(NonCancellable) { repository.updateTrip(trip.id, change) }
             saving.value = false
             when {
                 r !is LogbookResult.Ok -> notices.send(LogbookNotice.SaveFailed(r.errorCode()))

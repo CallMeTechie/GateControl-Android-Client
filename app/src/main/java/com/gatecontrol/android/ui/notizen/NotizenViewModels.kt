@@ -544,11 +544,12 @@ class NotizenTaskViewModel @Inject constructor(
         val conflict: Boolean = false,
         /** Typed when the page closed last time, and not taken by the server. */
         val unsaved: NotizenRepository.Unsaved? = null,
-        /** Counts up when title and note are to be shown anew. */
-        val fields: Int = 0,
+        /** Count up when the title, the note are to be shown anew. */
+        val titleShown: Int = 0,
+        val noteShown: Int = 0,
     )
 
-    private val _ui = MutableStateFlow(Ui(unsaved = repo.unsavedOf(id)))
+    private val _ui = MutableStateFlow(Ui(unsaved = repo.unsaved.value[id]))
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private val _message = MutableStateFlow<NMessage?>(null)
     val message: StateFlow<NMessage?> = _message.asStateFlow()
@@ -559,6 +560,8 @@ class NotizenTaskViewModel @Inject constructor(
     init {
         load()
         input.launch { repo.api.people().valueOrNull()?.let { p -> _ui.update { it.copy(people = p) } } }
+        // (also refused only now, when the page was closed and is open again)
+        input.launch { repo.unsaved.collect { all -> _ui.update { it.copy(unsaved = all[id]) } } }
         // what waits was sent (or refused): the page as it is now
         // … or the entries of the list it carries changed („Einkauf 3/8“)
         input.launch { repo.changed.collect { if (it.isEmpty() || "tasks" in it || "shopping" in it) { delay(300); load() } } }
@@ -596,8 +599,12 @@ class NotizenTaskViewModel @Inject constructor(
     /** Title and note as they are typed, until they are handed to [patch] (when the person leaves the field). */
     private val typed = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /** Fields written into on this page. */
+    private val edited = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     fun typing(field: String, text: String) {
         typed[field] = text
+        edited += field
     }
 
     override fun onCleared() {
@@ -623,26 +630,36 @@ class NotizenTaskViewModel @Inject constructor(
         if (title != null || note != null) repo.keepUnsaved(NotizenRepository.Unsaved(id, _ui.value.detail?.task?.title.orEmpty(), note, title))
     }
 
-    /** „Noch einmal speichern“ of what was not taken when the page closed. */
+    /**
+     * „Noch einmal speichern“ of what was not taken when the page closed. A field the person has written into since keeps the
+     * newer text: the older one stays on the card, to be read and copied.
+     */
     fun saveUnsaved() {
         val u = _ui.value.unsaved ?: return
         input.launch {
-            val fields = listOfNotNull(u.newTitle?.let { "title" to it }, u.note?.let { "note" to it }).toTypedArray()
-            val r = input.told { repo.patchTask(id, NotizenJson.patch(*fields), null) }
+            val fields = listOfNotNull(u.newTitle?.let { "title" to it }, u.note?.let { "note" to it }).filter { it.first !in edited }
+            if (fields.isEmpty()) return@launch run { _message.value = "unsaved_newer" }
+            val r = input.told { repo.patchTask(id, NotizenJson.patch(*fields.toTypedArray()), null) }
             if (r !is NResult.Ok) return@launch run { _message.value = r.code() }
-            repo.dropUnsaved(id)
-            // the fields show what is saved now (also while it waits in the outbox)
+            val sent = fields.map { it.first }
+            val left = u.copy(newTitle = u.newTitle.takeIf { "title" !in sent }, note = u.note.takeIf { "note" !in sent }).takeIf { it.newTitle != null || it.note != null }
+            repo.dropUnsaved(id, left)
+            if (left != null) _message.value = "unsaved_newer"
+            // the fields show what is saved now (also while it waits in the outbox) — not those written into meanwhile
             _ui.update { s ->
-                val d = r.value.value ?: s.detail?.let { d -> d.copy(note = u.note ?: d.note, task = d.task.copy(title = u.newTitle ?: d.task.title)) }
-                s.copy(detail = d, unsaved = null, fields = s.fields + 1)
+                val d = r.value.value ?: s.detail?.let { d ->
+                    d.copy(note = if ("note" in sent) u.note else d.note, task = if ("title" in sent) d.task.copy(title = u.newTitle ?: d.task.title) else d.task)
+                }
+                s.copy(
+                    detail = d,
+                    titleShown = if ("title" in sent && "title" !in edited) s.titleShown + 1 else s.titleShown,
+                    noteShown = if ("note" in sent && "note" !in edited) s.noteShown + 1 else s.noteShown,
+                )
             }
         }
     }
 
-    fun dropUnsaved() {
-        repo.dropUnsaved(id)
-        _ui.update { it.copy(unsaved = null) }
-    }
+    fun dropUnsaved() = repo.dropUnsaved(id)
 
     @Volatile private var closed = false
 

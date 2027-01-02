@@ -525,6 +525,7 @@ internal inline fun <T> BoundInput.told(ask: () -> NResult<T>): NResult<T> {
 @Composable
 internal fun messageText(code: String): String = when (code) {
     "offline" -> stringResource(R.string.notizen_msg_offline)
+    "unsaved_newer" -> stringResource(R.string.notizen_unsaved_newer)
     BoundInput.CHANGED -> stringResource(R.string.account_input_former)
     "offline_read", "offline_write" -> stringResource(R.string.notizen_msg_offline_write)
     "queued" -> stringResource(R.string.notizen_msg_queued)

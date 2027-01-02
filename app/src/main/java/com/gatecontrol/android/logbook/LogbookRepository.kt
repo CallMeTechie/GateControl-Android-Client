@@ -4,8 +4,13 @@ import com.gatecontrol.android.data.KeepsSignInData
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.launchSignedIn
 import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
+import com.gatecontrol.android.support.CrashReports
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +34,7 @@ class LogbookRepository @Inject constructor(
     private val setupRepository: SetupRepository,
     private val api: LogbookApi,
 ) : KeepsSignInData {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashReports.coroutineHandler)
     private val _months = MutableStateFlow<Map<String, LogbookMonth>>(emptyMap())
     /** Loaded months by [key]. */
     val months: StateFlow<Map<String, LogbookMonth>> = _months.asStateFlow()
@@ -88,6 +94,13 @@ class LogbookRepository @Inject constructor(
         }
         r
     }
+
+    /** For what was typed when its page closes: goes out on its own, only under the sign-in [signIn] it was typed under. */
+    fun updateTripLater(signIn: SignIn, tripId: Long, change: LogbookTripChange) {
+        scope.launchSignedIn(setupRepository, signIn) { updateTrip(tripId, change) }
+    }
+
+    fun signIn(): SignIn = setupRepository.signIn()
 
     suspend fun export(vehicleId: Long, from: String, to: String, format: String): LogbookResult<LogbookExportFile> =
         api.export(vehicleId, from, to, format)

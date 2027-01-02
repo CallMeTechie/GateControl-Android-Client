@@ -35,7 +35,8 @@ class NotizenTaskTypedTest {
     private val sent = mutableListOf<JsonObject>()
     private var arrived = 0
     private var refusal: NResult<Nothing>? = null
-    private var kept: NotizenRepository.Unsaved? = null
+    private val all = kotlinx.coroutines.flow.MutableStateFlow<Map<Long, NotizenRepository.Unsaved>>(emptyMap())
+    private val kept get() = all.value[7L]
     private var wait = CompletableDeferred<Unit>().apply { complete(Unit) }
     private val repo = mockk<NotizenRepository>(relaxed = true).also { r ->
         every { r.setup } returns app.setup
@@ -50,9 +51,9 @@ class NotizenTaskTypedTest {
             arrived++
             refusal ?: NResult.Ok(NWritten(7, detail, false))
         }
-        every { r.keepUnsaved(any()) } answers { kept = firstArg() }
-        every { r.unsavedOf(7) } answers { kept }
-        every { r.dropUnsaved(7) } answers { kept = null }
+        every { r.keepUnsaved(any()) } answers { all.value = mapOf(7L to firstArg()) }
+        every { r.unsaved } returns all
+        every { r.dropUnsaved(7, any()) } answers { all.value = listOfNotNull(secondArg<NotizenRepository.Unsaved?>()).associateBy { 7L } }
         every { r.saveLater(any(), any()) } answers { val block = secondArg<suspend () -> Unit>(); CoroutineScope(Dispatchers.Unconfined).launch { block() }; Unit }
     }
     private val store = ViewModelStore()
@@ -121,6 +122,19 @@ class NotizenTaskTypedTest {
     }
 
     @Test
+    fun `refused when the page is open again already - the card shows at once`() {
+        refusal = NResult.Offline
+        wait = CompletableDeferred()
+        open().typing("note", "Brot")
+        store.clear()
+        val vm = open()
+        assertEquals(null, vm.ui.value.unsaved)
+        wait.complete(Unit)
+        assertEquals("Brot", vm.ui.value.unsaved?.note)
+        store.clear()
+    }
+
+    @Test
     fun `signed in as somebody else while it goes out - nothing is kept or told`() {
         refusal = NResult.Offline
         wait = CompletableDeferred()
@@ -130,5 +144,22 @@ class NotizenTaskTypedTest {
         wait.complete(Unit)
         assertEquals(1, arrived)
         assertEquals(null, kept)
+    }
+
+    @Test
+    fun `saved again - what was written into the field since stays, the earlier text is still there`() {
+        all.value = mapOf(7L to NotizenRepository.Unsaved(7, "Einkaufen", "Brot", "Einkaufen!"))
+        val vm = open()
+        vm.typing("note", "Ganz neu")
+        vm.saveUnsaved()
+        assertEquals("""{"title":"Einkaufen!"}""", sent.single().toString())
+        assertEquals(NotizenRepository.Unsaved(7, "Einkaufen", "Brot", null), vm.ui.value.unsaved)
+        assertEquals(1 to 0, vm.ui.value.titleShown to vm.ui.value.noteShown)
+        assertEquals("unsaved_newer", vm.message.value)
+        // only the field with the newer text is left: nothing is sent
+        vm.saveUnsaved()
+        assertEquals(1, sent.size)
+        store.clear()
+        assertEquals("Ganz neu", sent.last().get("note").asString)
     }
 }

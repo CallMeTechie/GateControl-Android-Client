@@ -294,6 +294,7 @@
     <string name="notizen_waiting_text">Deine letzten Änderungen konnten nicht gespeichert werden, und der Tresor ist jetzt gesperrt. Entsperre ihn, um sie zu behalten.</string>
     <string name="notizen_waiting_discard">Verwerfen</string>
     <string name="notizen_unsaved_said">„%1$s“: Die letzte Änderung wurde nicht gespeichert. Öffne die Aufgabe, dein Text ist noch da.</string>
+    <string name="notizen_unsaved_newer">Im Feld steht schon etwas Neues. Es bleibt, den früheren Text kannst du aus der Karte kopieren.</string>
     <string name="notizen_unsaved_title">Nicht gespeichert</string>
     <string name="notizen_unsaved_text">Das konnte beim Schließen nicht gespeichert werden:</string>
     <string name="notizen_unsaved_again">Noch einmal speichern</string>

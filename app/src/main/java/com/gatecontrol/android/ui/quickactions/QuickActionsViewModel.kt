@@ -2,6 +2,7 @@ package com.gatecontrol.android.ui.quickactions
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.gatecontrol.android.data.asContext
 import com.gatecontrol.android.familie.FamilieRepository
 import com.gatecontrol.android.familie.rules.RuleOpenStore
 import com.gatecontrol.android.layout.LayoutAccess
@@ -30,7 +31,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * A pin sheet to show: the device [deviceKey], opened from a start-tab
@@ -202,6 +208,9 @@ class QuickActionsViewModel @Inject constructor(
         }
     }
 
+    /** A request begun runs to its end: the next value waits for it, so the last one stays the last. */
+    private val oneByOne = Mutex()
+
     /**
      * A widget control changed to [value]: sent after [DEBOUNCE_MS] without
      * another change of the same control, so stepping "+ + +" is one request.
@@ -211,10 +220,15 @@ class QuickActionsViewModel @Inject constructor(
         val key = "${item.key}/$controlId"
         pending.remove(key)?.cancel()
         _adjusting.update { it + key }
-        pending[key] = viewModelScope.launch {
+        pending[key] = viewModelScope.launch(repository.signIn().asContext()) {
             try {
-                delay(DEBOUNCE_MS)
-                val result = repository.control(item, controlId, value)
+                // the page closes during the pause: the last value still goes out, and a request begun is carried through
+                try {
+                    delay(DEBOUNCE_MS)
+                } catch (e: CancellationException) {
+                    if (pending[key] != coroutineContext[Job]) throw e
+                }
+                val result = withContext(NonCancellable) { oneByOne.withLock { repository.control(item, controlId, value) } }
                 if (!result.ok) _results.emit(item to result)
             } finally {
                 if (pending[key] == this.coroutineContext[Job]) pending.remove(key)

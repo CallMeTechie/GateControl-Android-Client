@@ -116,6 +116,7 @@ fun LogbookTripScreen(
                         trip = trip,
                         canEdit = ui.canEdit,
                         onPurpose = viewModel::setPurpose,
+                        onTyping = viewModel::typingNote,
                         onNote = viewModel::saveNote,
                         onPlaces = viewModel::savePlaces,
                         modifier = Modifier.weight(1f),
@@ -209,6 +210,7 @@ private fun Details(
     trip: LogbookTrip,
     canEdit: Boolean,
     onPurpose: (String?) -> Unit,
+    onTyping: (String) -> Unit,
     onNote: (String) -> Unit,
     onPlaces: (String, String) -> Unit,
     modifier: Modifier = Modifier,
@@ -243,7 +245,7 @@ private fun Details(
                 }
             }
         }
-        NoteField(trip, canEdit, onNote)
+        NoteField(trip, canEdit, onTyping, onNote)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InfoBox(stringResource(R.string.logbook_driver), trip.driver?.name ?: "–", Modifier.weight(1f))
             InfoBox(stringResource(R.string.logbook_duration), LogbookLogic.durationMinutes(trip)?.let { durationText(it) } ?: "–", Modifier.weight(1f))
@@ -349,13 +351,13 @@ private fun PurposeChoice(purpose: String?, selected: Boolean, enabled: Boolean,
 
 /** "Anlass / Geschäftspartner": saved when the field is left or on "fertig". */
 @Composable
-private fun NoteField(trip: LogbookTrip, canEdit: Boolean, onSave: (String) -> Unit) {
+private fun NoteField(trip: LogbookTrip, canEdit: Boolean, onTyping: (String) -> Unit, onSave: (String) -> Unit) {
     val focus = LocalFocusManager.current
     var text by rememberSaveable(trip.id, trip.note) { mutableStateOf(trip.note ?: "") }
     var focused by remember { mutableStateOf(false) }
     GcTextField(
         value = text,
-        onValueChange = { text = it.take(200) },
+        onValueChange = { text = it.take(200); onTyping(text) },
         label = stringResource(R.string.logbook_note),
         placeholder = stringResource(R.string.logbook_note_hint),
         readOnly = !canEdit,

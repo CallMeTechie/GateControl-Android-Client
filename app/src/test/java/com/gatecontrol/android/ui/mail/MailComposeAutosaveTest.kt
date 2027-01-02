@@ -180,4 +180,27 @@ class MailComposeAutosaveTest {
         assertEquals(ComposeEvent.Discarded, vm.event.value)
         vm.end()
     }
+
+    @Test
+    fun `it is said to be saved only when the server took it - offline, refused, a new mail as well`() {
+        for (new in listOf(false, true)) for (r in listOf(MResult.Offline, MResult.Failed("http_500", 500), MResult.Failed("forbidden", 403), draft())) {
+            val vm = if (new) {
+                coEvery { api.createDraft(any()) } returns r
+                MailComposeViewModel(context, mail, SavedStateHandle()).also { time.runCurrent() }
+            } else {
+                open { r }
+            }
+            vm.type("Eins", 10)
+            val events = mutableListOf<ComposeEvent>()
+            repeat(2) {
+                vm.close()
+                time.runCurrent()
+                vm.event.value?.let { events += it }
+                vm.consumed()
+            }
+            val ok = r is MResult.Ok
+            assertEquals("new: $new, $r", 2, events.count { if (ok) it == ComposeEvent.Saved else it is ComposeEvent.Toast && it.text.startsWith("Der Entwurf konnte nicht gespeichert werden.") })
+            vm.end()
+        }
+    }
 }

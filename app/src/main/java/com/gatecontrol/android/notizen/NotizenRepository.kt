@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -114,7 +115,7 @@ class NotizenRepository @Inject constructor(
                 _me.value = null
                 _area.value = null
                 revs.clear()
-                unsaved.clear()
+                _unsaved.value = emptyMap()
                 sentEvents.clear()
             }
             // every op gets a uid of its own (the outbox of 1.0 had none)
@@ -444,7 +445,7 @@ class NotizenRepository @Inject constructor(
     }
 
     override suspend fun signedOut() {
-        unsaved.clear()
+        _unsaved.value = emptyMap()
         ensureLoaded()
         cache.wipeCopies()
         _me.value = null
@@ -845,20 +846,20 @@ class NotizenRepository @Inject constructor(
     /** What was typed into the task [id] when its page closed, and the server did not take. */
     data class Unsaved(val id: Long, val title: String, val note: String?, val newTitle: String?)
 
-    private val unsaved = java.util.concurrent.ConcurrentHashMap<Long, Unsaved>()
+    private val _unsaved = MutableStateFlow<Map<Long, Unsaved>>(emptyMap())
+    val unsaved: StateFlow<Map<Long, Unsaved>> = _unsaved.asStateFlow()
 
-    /** The person hears of it, and finds it on the task's page again ([unsavedOf]; until the app ends or somebody else signs in). */
+    /** The person hears of it, and finds it on the task's page, at once when that is open again ([unsaved]; until the app ends or somebody else signs in). */
     fun keepUnsaved(u: Unsaved) {
-        unsaved[u.id] = u
+        _unsaved.update { it + (u.id to u) }
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             android.widget.Toast.makeText(context, context.getString(com.gatecontrol.android.R.string.notizen_unsaved_said, u.title), android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
-    fun unsavedOf(id: Long): Unsaved? = unsaved[id]
-
-    fun dropUnsaved(id: Long) {
-        unsaved.remove(id)
+    /** [left]: what of it still waits (null: nothing). */
+    fun dropUnsaved(id: Long, left: Unsaved? = null) {
+        _unsaved.update { if (left == null) it - id else it + (id to left) }
     }
 
     /** A screen changed something itself: the others load again. */
