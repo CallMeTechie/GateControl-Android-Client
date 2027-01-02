@@ -175,7 +175,7 @@ class PlacesRepository @Inject constructor(
             when {
                 response.isSuccessful && body != null -> MyPlaces.list(body)?.let { store(it, PlacesSupport.SUPPORTED) }
                 response.code() == 404 -> store(null, PlacesSupport.UNSUPPORTED)
-                response.code() == 403 -> store(null, PlacesSupport.NO_USER)
+                response.code() == 403 && com.gatecontrol.android.network.ServerAnswers.refused(response) -> store(null, PlacesSupport.NO_USER)
                 else -> {
                     Timber.d("Places: HTTP %d", response.code())
                     _state.value = _state.value.copy(offline = true)

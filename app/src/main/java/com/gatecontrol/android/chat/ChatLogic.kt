@@ -242,8 +242,9 @@ object ChatOutboxLogic {
             result.code == SCAN_PENDING && result.http == 423 ->
                 if (attempts >= MAX_ATTEMPTS) OutboxStep.GiveUp(result.code)
                 else OutboxStep.Retry(nowMs + ((result.retryAfterS ?: 0) * 1000L).coerceIn(SCAN_WAIT_MS, MAX_DELAY_MS))
-            // signed out by the server: it waits for the next sign-in of the same person
-            result.http == 401 || result.http == 403 && com.gatecontrol.android.network.ServerAnswers.aboutAccess(result.code) -> OutboxStep.Retry(nowMs + MAX_DELAY_MS, counts = false)
+            // signed out by the server: it waits for the next sign-in of the same person. A refusal that names no code is
+            // shown with the message: nobody can tell when it would end.
+            result.http == 401 || result.http == 403 && com.gatecontrol.android.network.ServerAnswers.signInRefused(result.code) && result.code.lowercase() != "no_user" -> OutboxStep.Retry(nowMs + MAX_DELAY_MS, counts = false)
             result.code == "media_invalid" && hadUpload && attempts < 3 -> OutboxStep.Reupload
             result.http == 429 || result.http == 408 || result.http >= 500 || result.http == 0 && result.code != ChatApi.CODE_INVALID ->
                 if (attempts >= MAX_ATTEMPTS) OutboxStep.GiveUp(result.code) else OutboxStep.Retry(nowMs + backoffMs(attempts))

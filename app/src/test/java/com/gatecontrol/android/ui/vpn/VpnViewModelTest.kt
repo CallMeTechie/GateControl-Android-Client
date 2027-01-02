@@ -129,18 +129,25 @@ class VpnViewModelTest {
 
     // --- validateToken ---
 
-    private fun httpError(code: Int): retrofit2.HttpException = retrofit2.HttpException(
+    private fun httpError(code: Int, body: String = "{\"ok\":false}"): retrofit2.HttpException = retrofit2.HttpException(
         retrofit2.Response.error<Any>(
             code,
-            "{\"ok\":false}".toResponseBody(null),
+            body.toResponseBody(null),
         ),
     )
 
     @Test
-    fun `validateToken clears setup only on 401`() = runTest {
+    fun `validateToken clears setup only on a 401 that refuses the sign-in`() = runTest {
         every { setupRepository.getApiToken() } returns "gc_token"
-        coEvery { apiClient.ping() } throws httpError(401)
+        for (body in listOf("{\"ok\":false}", "{\"message\":\"Unauthorized\",\"error\":\"Gateway\"}", "{\"ok\":false,\"code\":\"something_new\"}", "<html>Unauthorized</html>")) {
+            coEvery { apiClient.ping() } throws httpError(401, body)
+            viewModel.validateToken()
+            testDispatcher.scheduler.advanceUntilIdle()
+        }
+        verify(exactly = 0) { setupRepository.expire() }
+        assertFalse(viewModel.tokenInvalid.value)
 
+        coEvery { apiClient.ping() } throws httpError(401, "{\"ok\":false,\"error\":\"Unauthorized\"}")
         viewModel.validateToken()
         testDispatcher.scheduler.advanceUntilIdle()
 

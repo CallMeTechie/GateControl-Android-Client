@@ -70,6 +70,20 @@ class ProfileRepositoryTest {
     }
 
     @Test
+    fun `a refusal nobody knows forgets nothing`() = runTest {
+        coEvery { api.getMyProfile() } returns Response.success(json(profile))
+        val r = repo()
+        r.refresh()
+        val kept = cache.value
+        for ((http, why) in listOf(403 to "Gerade nicht", 401 to "Unauthorized")) {
+            coEvery { api.getMyProfile() } returns Response.error(http, """{"ok":false,"error":"$why"}""".toResponseBody("application/json".toMediaType()))
+            assertEquals("Anna", r.refresh().profile?.name)
+            assertEquals(kept, cache.value)
+        }
+        assertTrue(!kept.isNullOrEmpty())
+    }
+
+    @Test
     fun `machine tokens have no profile`() = runTest {
         coEvery { api.getMyProfile() } returns Response.error(403, """{"ok":false,"code":"NO_USER"}""".toResponseBody("application/json".toMediaType()))
         assertEquals(ProfileSupport.NO_USER, repo().refresh().support)

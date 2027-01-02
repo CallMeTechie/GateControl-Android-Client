@@ -30,6 +30,7 @@
 
     <string name="drive_vault_gate_title">Vault locked</string>
     <string name="drive_vault_gate_text">Confirm with your fingerprint, face or your phone’s PIN to open the vault.</string>
+    <string name="drive_vault_gate_tap">The vault has locked itself. Tap “Unlock” to open it again.</string>
     <string name="drive_vault_gate_prompt">Open vault</string>
     <string name="drive_vault_gate_unlock">Unlock</string>
     <string name="drive_vault_gate_failed">Not confirmed. Please try again.</string>

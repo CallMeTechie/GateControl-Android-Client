@@ -28,7 +28,8 @@ object ServerAnswers {
      */
     private val SIGN_IN = setOf(
         "unauthorized", "invalid_token", "session_expired", "token_required", "scope_required", "device_scope", "binding", "machine_mismatch",
-        "account_disabled", "no_user", "no_device", "no_peer", "not_registered", "login_required", "session_required", "signin_required",
+        "wrong_peer", "already_registered", "fingerprint_required",
+        "account_disabled", "no_user", "no_device", "no_peer", "not_registered", "login", "login_required", "session_required", "signin_required",
         // servers that give no code
         "user account is disabled", "token does not have permission for this resource", "api token required",
     )
@@ -47,22 +48,43 @@ object ServerAnswers {
         return error?.text("code") ?: o.text("code") ?: o.text("error") ?: error?.text("message") ?: o.text("message")
     }
 
+    /**
+     * GateControl and its plugins answer with `ok: false`, a code or an error. `{"message":"Forbidden"}` alone is what gateways
+     * and firewalls say.
+     */
+    private fun ours(body: String?): Boolean {
+        val o = parse(body) ?: return false
+        if (reason(body) == null) return false
+        fun JsonObject.named(k: String) = get(k)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString } != null
+        val ok = o.get("ok")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
+        return ok == false || o.named("code") || o.named("error") || o.get("error")?.takeIf { it.isJsonObject }?.asJsonObject?.named("code") == true
+    }
+
     /** `401` / `403` without a word of GateControl, or a refusal because of the address. */
     fun disturbed(response: Response, body: String?): Boolean =
-        addressBlocked(response, body) || (response.code == 401 || response.code == 403) && reason(body) == null
+        addressBlocked(response, body) || (response.code == 401 || response.code == 403) && !ours(body)
 
     /** Refusals of a right ("Erlaubnis" of the same list). */
     private val PERMISSION = setOf(
         "household_not_allowed", "kiosk_forbidden", "not_allowed", "forbidden", "not_member", "no_access", "no_seat", "license_required",
-        "not_licensed", "feature_off",
+        "not_licensed", "feature_off", "module_off", "admin_required",
     )
 
     /**
      * Is a `401` / `403` with [code] (as the plugins' clients read it, `http_<n>` without one) a refusal after which what is
-     * kept for it may go? A code nobody here knows ends nothing and drops nothing.
+     * kept for it may go? A code nobody here knows, or none, ends nothing and drops nothing.
      */
-    fun refused(http: Int, code: String): Boolean =
-        (http == 401 || http == 403) && (code == "http_$http" || code.lowercase().let { it in SIGN_IN || it in PERMISSION })
+    fun refused(http: Int, code: String?): Boolean =
+        (http == 401 || http == 403) && code?.lowercase().let { it in SIGN_IN || it in PERMISSION }
+
+    /** The same of an answer that failed (its body is read here). */
+    fun refused(response: retrofit2.Response<*>): Boolean =
+        (response.code() == 401 || response.code() == 403) && refused(response.code(), reasonOf(response))
+
+    /** Does the server say with [e] that the sign-in of this device is over? Any other `401` may pass: the sign-in stays. */
+    fun signedOut(e: retrofit2.HttpException): Boolean = e.code() == 401 && signInRefused(e.response()?.let(::reasonOf))
+
+    private fun reasonOf(response: retrofit2.Response<*>): String? = reason(runCatching { response.errorBody()?.string() }.getOrNull())
 
     /** Is [reason] one of GateControl's own refusals of the sign-in? */
     fun signInRefused(reason: String?): Boolean = reason?.lowercase() in SIGN_IN

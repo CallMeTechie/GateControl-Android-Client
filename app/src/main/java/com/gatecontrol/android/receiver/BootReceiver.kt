@@ -71,8 +71,8 @@ class BootReceiver : BroadcastReceiver() {
                         val client = apiClientProvider.getClient(serverUrl)
                         client.ping()
                     } catch (e: retrofit2.HttpException) {
-                        // Only 401 means the token is gone — a 403 may come from a WAF or proxy.
-                        if (e.code() == 401) {
+                        // Only a 401 that refuses the sign-in means the token is gone — anything else may come from a WAF or proxy.
+                        if (com.gatecontrol.android.network.ServerAnswers.signedOut(e)) {
                             Timber.w("BootReceiver: token invalid (${e.code()}), skipping auto-connect")
                             return@launch
                         }

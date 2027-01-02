@@ -30,7 +30,7 @@ class ServerDisturbedTest {
 
     @Test
     fun `a page or an empty answer - no network`() {
-        for (code in listOf(401, 403)) for (body in listOf("<html>Forbidden</html>", "", "Access denied", "{}", "[1]", """{"ok":false}""")) {
+        for (code in listOf(401, 403)) for (body in listOf("<html>Forbidden</html>", "", "Access denied", "{}", "[1]", """{"ok":false}""", """{"message":"Forbidden"}""", """{"error":{"message":"Forbidden"}}""")) {
             answer(code, body)
             val e = disturbed(body)
             assertEquals(code to false, e.http to e.addressBlocked)
@@ -70,8 +70,8 @@ class ServerDisturbedTest {
 
     @Test
     fun `what is kept goes only after a refusal everybody knows`() {
-        for ((http, code) in listOf(401 to "http_401", 403 to "http_403", 403 to "forbidden", 403 to "no_seat", 401 to "unauthorized", 403 to "account_disabled")) assertTrue(ServerAnswers.refused(http, code), code)
-        for ((http, code) in listOf(403 to "bridge_locked", 403 to "something_new", 503 to "forbidden", 409 to "no_access", 500 to "http_500")) assertFalse(ServerAnswers.refused(http, code), code)
+        for ((http, code) in listOf(403 to "forbidden", 403 to "module_off", 401 to "login", 403 to "no_seat", 401 to "unauthorized", 403 to "account_disabled")) assertTrue(ServerAnswers.refused(http, code), code)
+        for ((http, code) in listOf(401 to "http_401", 403 to "http_403", 403 to "bridge_locked", 403 to "something_new", 503 to "forbidden", 409 to "no_access", 500 to "http_500")) assertFalse(ServerAnswers.refused(http, code), code)
     }
 
     @Test

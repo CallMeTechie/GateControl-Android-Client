@@ -100,9 +100,9 @@ class VpnViewModel @Inject constructor(
 
     /**
      * Validate the stored API token against the server via /client/ping.
-     * If the server returns 401 → token is expired/deleted → clear local
+     * If the server says 401 and that the sign-in is refused → token is expired/deleted → clear local
      * config and signal the UI to redirect to the Setup screen.
-     * Only 401 means "token invalid": a 403 may come from a WAF, reverse
+     * A 403, or a 401 with another reason, may come from a WAF, reverse
      * proxy or a missing scope and must not wipe a working setup.
      * Network errors are ignored (offline mode — allow cached config).
      */
@@ -117,7 +117,7 @@ class VpnViewModel @Inject constructor(
                 client.ping()
                 // Token is valid — nothing to do
             } catch (e: retrofit2.HttpException) {
-                if (e.code() == 401) {
+                if (com.gatecontrol.android.network.ServerAnswers.signedOut(e)) {
                     Timber.w("Token invalid (HTTP ${e.code()}) — clearing config, redirecting to setup")
                     // what is not sent yet waits for the next sign-in: the same person's goes on
                     setupRepository.expire()

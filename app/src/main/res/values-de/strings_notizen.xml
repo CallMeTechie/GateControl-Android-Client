@@ -290,4 +290,11 @@
     <string name="notizen_yesterday_word">gestern</string>
     <string name="notizen_yesterday_word_cap">Gestern</string>
     <string name="notizen_yesterday_word_short">gestern</string>
+    <string name="notizen_waiting_title">Noch nicht gespeichert</string>
+    <string name="notizen_waiting_text">Deine letzten Änderungen konnten nicht gespeichert werden, und der Tresor ist jetzt gesperrt. Entsperre ihn, um sie zu behalten.</string>
+    <string name="notizen_waiting_discard">Verwerfen</string>
+    <string name="notizen_unsaved_said">„%1$s“: Die letzte Änderung wurde nicht gespeichert. Öffne die Aufgabe, dein Text ist noch da.</string>
+    <string name="notizen_unsaved_title">Nicht gespeichert</string>
+    <string name="notizen_unsaved_text">Das konnte beim Schließen nicht gespeichert werden:</string>
+    <string name="notizen_unsaved_again">Noch einmal speichern</string>
 </resources>

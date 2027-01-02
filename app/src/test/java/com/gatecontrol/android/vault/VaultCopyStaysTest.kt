@@ -11,6 +11,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -383,6 +384,93 @@ class VaultCopyStaysTest {
         }
         assertEquals(VaultRepository.Sync.Done, repo.synced())
         assertEquals((all + "Inzwischen").sorted(), repo.titles())
+    }
+
+    @Test
+    fun `the connection breaks before a newly shared vault was fetched - it is fetched with the next sync, also after a start`() = runBlocking {
+        VaultStore(context, setup).save(VaultState(mine.record(), true, 50, listOf(own), mapOf(bank.id to bank), emptyList(), 1), setup.signIn().owner)
+        var online = false
+        coEvery { api.sync(any(), any(), any()) } answers {
+            when (secondArg<String?>()) {
+                null -> VSync(50, null, listOf(own, family), emptyList(), false, 50).asked(null)
+                else -> if (online) VSync(50, null, listOf(own, family), listOf(wifi), false, 50).asked(secondArg()) else VResult.Offline
+            }
+        }
+        assertEquals(VaultRepository.Sync.Offline, opened().synced())
+        online = true
+        val repo = opened()
+        assertEquals(listOf("Bank", "WLAN"), repo.titles())
+        // … and then no more
+        online = false
+        assertEquals(VaultRepository.Sync.Done, repo.synced())
+    }
+
+    @Test
+    fun `a copy of an earlier version is fetched whole once`() = runBlocking {
+        fill()
+        val file = java.io.File(context.filesDir, "vault").listFiles()!!.single { it.name.endsWith(".json") }
+        file.writeText(com.google.gson.JsonParser.parseString(file.readText()).asJsonObject.apply { remove("toFetch") }.toString())
+        coEvery { api.save(any(), any()) } returns VResult.Ok(emptyList())
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        coEvery { api.sync(any(), any(), any()) } answers {
+            secondArg<String?>()?.let { asked += it }
+            VSync(50, null, listOf(own, family), emptyList(), false, 50).asked(secondArg())
+        }
+        val repo = opened()
+        repeat(2) { repo.synced() }
+        opened().synced()
+        assertEquals(listOf(own.id, family.id).sorted(), asked.sorted())
+        assertEquals(all, repo.titles())
+    }
+
+    @Test
+    fun `fetched whole again and it breaks off in the middle - what waits and what the server lost stay`() = runBlocking {
+        // „Verein“ is missing on the server, with an entry and a change of its own; „Familie“ has a change that waits
+        val clubKey = VaultCrypto.newVaultKey()
+        val club = VaultCrypto.newId().let { VVault(it, "shared", 7, VaultCrypto.encryptName(clubKey, it, "Verein"), "manage", 1, VaultCrypto.sealKey(clubKey, mine.keys.publicKey), null, false, emptyList(), null, missing = true) }
+        val kasse = item(club, clubKey, "Kasse", 3)
+        val beitrag = VaultCrypto.newId().let { VaultJson.SaveItem(it, club.id, VaultCrypto.encryptItemJson(clubKey, club.id, it, 1, EntryData("note", "Beitrag").toJson()), 1, 0) }
+        VaultStore(context, setup).save(
+            VaultState(mine.record(), true, 50, listOf(own, family, club), listOf(bank, wifi, kasse).associateBy { it.id }, listOf(unsent, beitrag), 1), setup.signIn().owner,
+        )
+        val file = java.io.File(context.filesDir, "vault").listFiles()!!.single { it.name.endsWith(".json") }
+        file.writeText(com.google.gson.JsonParser.parseString(file.readText()).asJsonObject.apply { remove("toFetch") }.toString())
+        coEvery { api.save(any(), any()) } returns VResult.Ok(emptyList())
+        val late = item(family, familyKey, "Später", 40)
+        // the first page of „Familie“ comes, the second does not
+        var online = false
+        coEvery { api.sync(any(), any(), any()) } answers {
+            val since = firstArg<Long>()
+            when {
+                secondArg<String?>() != family.id -> VSync(50, null, listOf(own, family), emptyList(), false, 50).asked(secondArg())
+                since == 0L -> VSync(50, null, listOf(own, family), listOf(wifi), true, 20).asked(secondArg())
+                online -> VSync(50, null, listOf(own, family), listOf(late), false, 50).asked(secondArg())
+                else -> VResult.Offline
+            }
+        }
+        val before = listOf("Alarmcode", "Bank", "Beitrag", "Kasse", "WLAN")
+        for (at in 1..2) {
+            val repo = opened()
+            assertEquals(VaultRepository.Sync.Offline, repo.synced())
+            assertEquals(before, repo.titles())
+            assertEquals(2, repo.unsent())
+            assertTrue(repo.vaults.value.single { it.id == club.id }.vault.missing)
+        }
+        online = true
+        val repo = opened()
+        assertEquals(VaultRepository.Sync.Done, repo.synced())
+        assertEquals((before + "Später").sorted(), repo.titles())
+        assertEquals(2, repo.unsent())
+    }
+
+    @Test
+    fun `two ask for the copy at the same moment - both see what waits`() = runBlocking {
+        repeat(30) {
+            fill()
+            val repo = start()
+            val seen = (1..4).map { async(kotlinx.coroutines.Dispatchers.IO) { repo.unsent() } }.map { it.await() }
+            assertEquals(listOf(1, 1, 1, 1), seen)
+        }
     }
 
     /** [VaultRepository.retag] as „Tags verwalten“ calls it: with the entries as the list showed them. */

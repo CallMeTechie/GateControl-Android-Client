@@ -290,4 +290,11 @@
     <string name="notizen_yesterday_word">yesterday</string>
     <string name="notizen_yesterday_word_cap">Yesterday</string>
     <string name="notizen_yesterday_word_short">yesterday</string>
+    <string name="notizen_waiting_title">Not saved yet</string>
+    <string name="notizen_waiting_text">Your last changes could not be saved, and the vault is locked now. Unlock it to keep them.</string>
+    <string name="notizen_waiting_discard">Discard</string>
+    <string name="notizen_unsaved_said">“%1$s”: The last change was not saved. Open the task, your text is still there.</string>
+    <string name="notizen_unsaved_title">Not saved</string>
+    <string name="notizen_unsaved_text">This could not be saved when the page closed:</string>
+    <string name="notizen_unsaved_again">Save again</string>
 </resources>

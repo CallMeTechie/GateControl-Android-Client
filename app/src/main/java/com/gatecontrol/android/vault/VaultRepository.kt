@@ -70,6 +70,7 @@ class VaultRepository @Inject constructor(
 
     /** Guards what is decrypted: unlocking, locking and a sync change it from different threads. */
     private val view = Any()
+    private val loading = Any()
 
     /** Decrypted entries by id with the blob they came from (only redone when the blob changes). */
     private val decrypted = HashMap<String, Pair<String, EntryData>>()
@@ -112,11 +113,18 @@ class VaultRepository @Inject constructor(
         // Android cannot read the sign-in for a moment: nothing has changed
         val owner = store.setupRepository.dataOwner() ?: return
         if (owner == loadedOwner) return
-        loadedOwner = owner
-        session.lock()
-        synchronized(view) { decrypted.clear() }
-        _state.value = store.load(owner)
-        rebuild()
+        // one at a time: nobody takes the copy for loaded before it is
+        synchronized(loading) {
+            if (owner == loadedOwner) return
+            session.lock()
+            val copy = store.load(owner)
+            synchronized(view) {
+                decrypted.clear()
+                _state.value = copy
+                loadedOwner = owner
+            }
+            rebuild()
+        }
     }
 
     override suspend fun dropFormer(owner: String) = ensureLoaded()
@@ -129,9 +137,10 @@ class VaultRepository @Inject constructor(
         return _state.value.outbox.size
     }
 
-    private fun setState(s: VaultState) {
+    private fun setState(s: VaultState) = synchronized(view) {
         _state.value = s
         loadedOwner?.let { store.save(s, it) }
+        Unit
     }
 
     fun notice(text: String) {
@@ -460,15 +469,16 @@ class VaultRepository @Inject constructor(
             }
         }
         flushLocked()?.let { return it }
-        val before = _state.value.vaults.filter { !it.missing }.map { it.id }.toSet()
-        val since = _state.value.seq
-        when (val r = pull(null, since)) {
+        when (val r = pull(null, _state.value.seq)) {
             null -> Unit
             else -> return r
         }
         // a vault listed since (shared with this person, or there again): all its entries (they are older than our counter);
         // one the server does not know is not asked for
-        for (v in _state.value.vaults) if (v.id !in before && !v.missing && since > 0) pull(v.id, 0)?.let { return it }
+        for (v in _state.value.vaults) if (v.id in _state.value.toFetch && !v.missing) {
+            pull(v.id, 0)?.let { return it }
+            setState(_state.value.let { it.copy(toFetch = it.toFetch - v.id) })
+        }
         rebuild()
         // the outbox again: saves made while we were fetching
         flushLocked()?.let { return it }

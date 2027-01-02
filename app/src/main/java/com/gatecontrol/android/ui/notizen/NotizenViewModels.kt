@@ -31,6 +31,8 @@ import com.gatecontrol.android.notizen.QuickParse
 import com.google.gson.JsonObject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -540,9 +542,13 @@ class NotizenTaskViewModel @Inject constructor(
         val busy: Boolean = false,
         /** A change of this phone was refused (409, now or in the background): „Meine behalten“ / „Die andere laden“. */
         val conflict: Boolean = false,
+        /** Typed when the page closed last time, and not taken by the server. */
+        val unsaved: NotizenRepository.Unsaved? = null,
+        /** Counts up when title and note are to be shown anew. */
+        val fields: Int = 0,
     )
 
-    private val _ui = MutableStateFlow(Ui())
+    private val _ui = MutableStateFlow(Ui(unsaved = repo.unsavedOf(id)))
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private val _message = MutableStateFlow<NMessage?>(null)
     val message: StateFlow<NMessage?> = _message.asStateFlow()
@@ -587,27 +593,84 @@ class NotizenTaskViewModel @Inject constructor(
         }
     }
 
-    private fun patch(vararg fields: Pair<String, Any?>) {
+    /** Title and note as they are typed, until they are handed to [patch] (when the person leaves the field). */
+    private val typed = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun typing(field: String, text: String) {
+        typed[field] = text
+    }
+
+    override fun onCleared() {
+        closed = true
+        // the page closes with the cursor still in a field: what was typed goes out as well
+        val seen = _ui.value.detail ?: return
+        val title = typed["title"]?.takeIf { it.isNotBlank() && it != seen.task.title }
+        val note = typed["note"]?.takeIf { it != seen.note.orEmpty() }
+        val fields = listOfNotNull(title?.let { "title" to it }, note?.let { "note" to it })
+        if (fields.isEmpty()) return
+        if (input.changed) repo.sayFormer() else repo.saveLater(input.signIn) {
+            val r = repo.patchTask(id, NotizenJson.patch(*fields.toTypedArray()), seen)
+            // (signed in as somebody else during it: nothing of it is kept or told)
+            if (r !is NResult.Ok && !input.changed) keepUnsaved(fields)
+        }
+    }
+
+    /** The page is gone, and the server did not take title or note: kept for the person ([NotizenRepository.keepUnsaved]). */
+    private fun keepUnsaved(fields: List<Pair<String, Any?>>) {
+        val text = fields.toMap()
+        val title = text["title"] as? String
+        val note = text["note"] as? String
+        if (title != null || note != null) repo.keepUnsaved(NotizenRepository.Unsaved(id, _ui.value.detail?.task?.title.orEmpty(), note, title))
+    }
+
+    /** „Noch einmal speichern“ of what was not taken when the page closed. */
+    fun saveUnsaved() {
+        val u = _ui.value.unsaved ?: return
         input.launch {
-            _ui.update { it.copy(busy = true) }
-            val body = NotizenJson.patch(*fields)
-            val r = input.told { repo.patchTask(id, body, _ui.value.detail) }
-            when {
-                r is NResult.Ok && !r.value.queued -> _ui.update { it.copy(detail = r.value.value ?: it.detail, busy = false) }
-                r is NResult.Ok -> {
-                    _ui.update { it.copy(busy = false) }
-                    if (r.value.offline) _message.value = "queued"
-                    load()
-                }
-                r is NResult.Failed && r.http == 409 && r.code == "conflict" -> {
-                    // someone changed the same field meanwhile: the person decides
-                    refused = body
-                    _ui.update { it.copy(busy = false, conflict = true) }
-                }
-                else -> {
-                    _ui.update { it.copy(busy = false) }
-                    _message.value = r.code()
-                }
+            val fields = listOfNotNull(u.newTitle?.let { "title" to it }, u.note?.let { "note" to it }).toTypedArray()
+            val r = input.told { repo.patchTask(id, NotizenJson.patch(*fields), null) }
+            if (r !is NResult.Ok) return@launch run { _message.value = r.code() }
+            repo.dropUnsaved(id)
+            // the fields show what is saved now (also while it waits in the outbox)
+            _ui.update { s ->
+                val d = r.value.value ?: s.detail?.let { d -> d.copy(note = u.note ?: d.note, task = d.task.copy(title = u.newTitle ?: d.task.title)) }
+                s.copy(detail = d, unsaved = null, fields = s.fields + 1)
+            }
+        }
+    }
+
+    fun dropUnsaved() {
+        repo.dropUnsaved(id)
+        _ui.update { it.copy(unsaved = null) }
+    }
+
+    @Volatile private var closed = false
+
+    private fun patch(vararg fields: Pair<String, Any?>) {
+        // (carried through: the page may close right after it)
+        input.launch { withContext(NonCancellable) { patchNow(*fields) } }
+    }
+
+    private suspend fun patchNow(vararg fields: Pair<String, Any?>) {
+        _ui.update { it.copy(busy = true) }
+        val body = NotizenJson.patch(*fields)
+        val r = input.told { repo.patchTask(id, body, _ui.value.detail) }
+        if (closed && r !is NResult.Ok && !input.changed) keepUnsaved(fields.toList())
+        when {
+            r is NResult.Ok && !r.value.queued -> _ui.update { it.copy(detail = r.value.value ?: it.detail, busy = false) }
+            r is NResult.Ok -> {
+                _ui.update { it.copy(busy = false) }
+                if (r.value.offline) _message.value = "queued"
+                load()
+            }
+            r is NResult.Failed && r.http == 409 && r.code == "conflict" -> {
+                // someone changed the same field meanwhile: the person decides
+                refused = body
+                _ui.update { it.copy(busy = false, conflict = true) }
+            }
+            else -> {
+                _ui.update { it.copy(busy = false) }
+                _message.value = r.code()
             }
         }
     }
@@ -638,8 +701,8 @@ class NotizenTaskViewModel @Inject constructor(
         }
     }
 
-    fun setTitle(t: String) { if (t.isNotBlank() && t != _ui.value.detail?.task?.title) patch("title" to t.trim().take(500)) }
-    fun setNote(n: String) { if (n != _ui.value.detail?.note.orEmpty()) patch("note" to n) }
+    fun setTitle(t: String) { typed.remove("title"); if (t.isNotBlank() && t != _ui.value.detail?.task?.title) patch("title" to t.trim().take(500)) }
+    fun setNote(n: String) { typed.remove("note"); if (n != _ui.value.detail?.note.orEmpty()) patch("note" to n) }
     fun setImportant(v: Boolean) = patch("important" to v)
     fun setMyDay(v: Boolean) = patch("myDay" to v)
     fun setDue(d: NDue?) = patch("due" to NotizenJson.dueBody(d))

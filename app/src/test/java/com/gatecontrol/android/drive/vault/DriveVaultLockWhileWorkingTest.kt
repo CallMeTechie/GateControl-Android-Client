@@ -13,6 +13,7 @@ import com.gatecontrol.android.drive.DResult
 import com.gatecontrol.android.drive.DVault
 import com.gatecontrol.android.drive.DVaultCreated
 import com.gatecontrol.android.drive.DVaultDevice
+import com.gatecontrol.android.drive.DVaultKeys
 import com.gatecontrol.android.drive.DVaultRecovery
 import com.gatecontrol.android.drive.DVaultWrap
 import com.gatecontrol.android.drive.DriveApi
@@ -105,6 +106,72 @@ class DriveVaultLockWhileWorkingTest {
         session.lock()
         assertArrayEquals(tk, held)
         assertNull(session.vaultKey(id, 1))
+    }
+
+    /** A vault of another device, this one approved → how often its keys were fetched. */
+    private fun approved(during: () -> Unit = {}): Pair<DVault, java.util.concurrent.atomic.AtomicInteger> {
+        val id = DriveVaultCrypto.newVaultId()
+        val wrap = DVaultWrap(1, DriveVaultCrypto.wrapKey(DriveVaultCrypto.newVaultKey(), deviceKey.publicKey(), id, 1))
+        val fetched = java.util.concurrent.atomic.AtomicInteger()
+        coEvery { api.vaultKeys(id, any()) } answers { fetched.incrementAndGet(); during(); DResult.Ok(DVaultKeys(secondArg(), "approved", 1, listOf(wrap))) }
+        coEvery { api.vault(id) } returns DResult.Ok(vault(id, null))
+        return vault(id, null) to fetched
+    }
+
+    @Test
+    fun `once locked only the person opens it again - nothing else fetches the keys`() = runBlocking {
+        val (v, fetched) = approved()
+        assertEquals(DResult.Ok(DriveVaultSession.Access.Open), session.open(v))
+        session.lock()
+        assertEquals(DResult.Failed("locked", 0), session.open(v))
+        assertEquals(DResult.Failed("locked", 0), session.reload(v.id))
+        // a name of an older key, a file, a new folder: as a refresh or an event would
+        session.createFolder(v.id, 5, "x")
+        session.approve(v.id, device(DriveVaultCrypto.newKeyPair().publicKey, "pending"))
+        session.rotate(v.id)
+        session.newRecovery(v.id)
+        assertEquals(1, fetched.get())
+        assertTrue(!session.unlocked(v.id))
+        session.allow(v.id)
+        assertEquals(DResult.Ok(DriveVaultSession.Access.Open), session.open(v))
+        assertEquals(2, fetched.get())
+    }
+
+    @Test
+    fun `it locks while it is opened with the recovery key - it stays locked and says so, wherever it happens`() = runBlocking {
+        for (at in listOf("recovery", "ask", "approve", "never")) {
+            val id = DriveVaultCrypto.newVaultId()
+            val recovery = DriveVaultCrypto.randomBytes(32)
+            val pair = DriveVaultCrypto.recoveryKeyPair(recovery)
+            val pub = DriveVaultCrypto.b64u(pair.publicKey)
+            fun here(step: String) { if (step == at) session.lock() }
+            coEvery { api.vaultRecovery(id) } answers { here("recovery"); DResult.Ok(DVaultRecovery(pub, 1, listOf(DVaultWrap(1, DriveVaultCrypto.wrapKey(DriveVaultCrypto.newVaultKey(), pair.publicKey, id, 1))))) }
+            coEvery { api.vaultAsk(id, any()) } answers { here("ask"); DResult.Ok(device(deviceKey.publicKey(), "pending")) }
+            coEvery { api.vaultApprove(id, any(), any(), any()) } answers { here("approve"); DResult.Ok(device(deviceKey.publicKey(), "approved")) }
+            val r = session.recover(vault(id, pub), DriveVaultCrypto.formatRecoveryKey(recovery))
+            assertEquals(at, if (at == "never") DResult.Ok(DriveVaultSession.Access.Open) else DResult.Failed("locked", 0), r)
+            assertEquals(at, at == "never", session.unlocked(id))
+            assertEquals(at, at != "never", session.isShut(id))
+        }
+    }
+
+    @Test
+    fun `it locks between the person's yes and the opening - it stays locked`() = runBlocking {
+        val (v, fetched) = approved()
+        session.allow(v.id)
+        session.lock()
+        assertEquals(DResult.Failed("locked", 0), session.open(v))
+        assertEquals(0, fetched.get())
+        session.allow(v.id)
+        assertEquals(DResult.Ok(DriveVaultSession.Access.Open), session.open(v))
+    }
+
+    @Test
+    fun `it locks while it is being opened - it stays locked`() = runBlocking {
+        val (v, _) = approved { session.lock() }
+        assertEquals(DResult.Failed("locked", 0), session.open(v))
+        assertTrue(!session.unlocked(v.id))
+        assertEquals(DResult.Failed("locked", 0), session.open(v))
     }
 
     @Test

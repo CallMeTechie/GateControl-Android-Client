@@ -344,9 +344,10 @@ fun NotizenTaskScreen(nav: NotizenNav, vm: NotizenTaskViewModel = hiltViewModel(
             val today = me?.today ?: LocalDate.now().toString()
             val lang = me?.lang ?: "de"
             val words = Triple(stringResource(R.string.notizen_today_word_cap), stringResource(R.string.notizen_tomorrow_word_cap), stringResource(R.string.notizen_yesterday_word_cap))
-            var title by rememberSaveable(d.task.id) { mutableStateOf(d.task.title) }
-            var note by rememberSaveable(d.task.id) { mutableStateOf(d.note.orEmpty()) }
+            var title by rememberSaveable(d.task.id, ui.fields) { mutableStateOf(d.task.title) }
+            var note by rememberSaveable(d.task.id, ui.fields) { mutableStateOf(d.note.orEmpty()) }
             var sub by rememberSaveable { mutableStateOf("") }
+            ui.unsaved?.let { NotizenUnsavedCard(it, onSave = vm::saveUnsaved, onDrop = vm::dropUnsaved) }
             NOfflineHint(ui.offline, 0, me?.has(com.gatecontrol.android.notizen.NotizenRepository.FEATURE_OFFLINE) == true)
             if (d.task.pending) Box(Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) { NSyncMark(true, false) }
             val ro = !d.task.canEdit || me?.readOnly == true
@@ -365,7 +366,7 @@ fun NotizenTaskScreen(nav: NotizenNav, vm: NotizenTaskViewModel = hiltViewModel(
                         NCheck(d.task.done, stringResource(R.string.notizen_mark_done), if (d.task.canComplete) vm::complete else null)
                         androidx.compose.foundation.text.BasicTextField(
                             title,
-                            { title = it.take(500) },
+                            { title = it.take(500); vm.typing("title", title) },
                             readOnly = ro,
                             textStyle = MaterialTheme.typography.headlineSmall.copy(
                                 fontWeight = FontWeight.Bold,
@@ -507,7 +508,7 @@ fun NotizenTaskScreen(nav: NotizenNav, vm: NotizenTaskViewModel = hiltViewModel(
                 item {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.notizen_note), style = MaterialTheme.typography.titleSmall)
-                        OutlinedTextField(note, { note = it.take(20_000) }, readOnly = ro, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).onFocusLost { vm.setNote(note) }, placeholder = { Text(stringResource(R.string.notizen_note_hint)) })
+                        OutlinedTextField(note, { note = it.take(20_000); vm.typing("note", note) }, readOnly = ro, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).onFocusLost { vm.setNote(note) }, placeholder = { Text(stringResource(R.string.notizen_note_hint)) })
                         val src = d.sourceItem
                         if (src != null && d.task.deadline == null) Text(stringResource(R.string.notizen_done_there, src.sourceLabel), style = MaterialTheme.typography.bodySmall, color = x.muted)
                     }
@@ -625,6 +626,27 @@ internal fun DeadlineLine(deadline: com.gatecontrol.android.notizen.NDeadline, d
             }
         }
         Text(stringResource(R.string.notizen_dl_hint), style = MaterialTheme.typography.bodySmall, color = x.muted)
+    }
+}
+
+/** What was typed when the page closed last time and could not be saved: to read, to copy, to save again. */
+@Composable
+internal fun NotizenUnsavedCard(u: com.gatecontrol.android.notizen.NotizenRepository.Unsaved, onSave: () -> Unit, onDrop: () -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        com.gatecontrol.android.ui.components.GcCard {
+            Text(stringResource(R.string.notizen_unsaved_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.notizen_unsaved_text), style = MaterialTheme.typography.bodyMedium, color = GateControlTheme.extraColors.muted)
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Column(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    u.newTitle?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                    u.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onSave) { Text(stringResource(R.string.notizen_unsaved_again)) }
+                TextButton(onClick = onDrop) { Text(stringResource(R.string.notizen_waiting_discard), color = MaterialTheme.colorScheme.error) }
+            }
+        }
     }
 }
 

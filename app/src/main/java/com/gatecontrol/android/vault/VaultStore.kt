@@ -30,6 +30,8 @@ data class VaultState(
     val lastSyncMs: Long = 0,
     /** The server does not know the account of this copy: [GONE_NONE] or [GONE_OTHER]. Nothing here goes for that. */
     val gone: String? = null,
+    /** Vaults whose older entries are still to be fetched, all of them: kept until that went through to the end. */
+    val toFetch: Set<String> = emptySet(),
 ) {
     fun vault(id: String) = vaults.firstOrNull { it.id == id }
 
@@ -58,6 +60,8 @@ data class VaultState(
      */
     fun merge(page: VSync, nowMs: Long): VaultState {
         val listed = page.vaults.map { it.id }.toSet()
+        // (the very first fetch brings all of them anyway)
+        val new = if (seq > 0) listed - vaults.filter { !it.missing }.map { it.id }.toSet() else emptySet()
         val missing = vaults.filter { it.id !in listed }.mapNotNull { v ->
             val ended = v.ended || v.id in page.ended
             if (!ended || outbox.any { it.vaultId == v.id }) v.copy(missing = true, ended = ended) else null
@@ -82,6 +86,7 @@ data class VaultState(
             items = items,
             outbox = outbox.filter { it.vaultId in listed || it.vaultId in kept },
             lastSyncMs = nowMs,
+            toFetch = toFetch.filter { it in listed }.toSet() + new,
         )
     }
 
@@ -100,6 +105,7 @@ data class VaultState(
         addProperty("seq", seq)
         addProperty("lastSyncMs", lastSyncMs)
         gone?.let { addProperty("gone", it) }
+        add("toFetch", JsonArray().also { a -> toFetch.forEach { a.add(it) } })
         add("missing", JsonArray().also { a -> vaults.filter { it.missing }.forEach { a.add(it.id) } })
         add("ended", JsonArray().also { a -> vaults.filter { it.ended }.forEach { a.add(it.id) } })
         add("vaults", JsonArray().also { a -> vaults.forEach { a.add(VaultJson.vaultJson(it)) } })
@@ -122,7 +128,11 @@ data class VaultState(
                 outbox = o.arr("outbox")?.mapNotNull { VaultJson.saveItem(it.objOrNull()) }.orEmpty(),
                 lastSyncMs = o.long("lastSyncMs") ?: 0,
                 gone = o.str("gone")?.takeIf { it == GONE_NONE || it == GONE_OTHER },
-            )
+                toFetch = ids("toFetch"),
+            ).let { s ->
+                // a copy of an earlier version: a vault may have stayed empty or half fetched there — all once more
+                if (o.has("toFetch") || s.seq == 0L) s else s.copy(toFetch = s.vaults.filter { !it.missing }.map { it.id }.toSet())
+            }
         }
 
         const val GONE_NONE = "none"

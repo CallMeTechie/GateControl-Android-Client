@@ -30,6 +30,7 @@
 
     <string name="drive_vault_gate_title">Tresor gesperrt</string>
     <string name="drive_vault_gate_text">Bestätige mit Fingerabdruck, Gesicht oder der PIN deines Handys, um den Tresor zu öffnen.</string>
+    <string name="drive_vault_gate_tap">Der Tresor hat sich gesperrt. Tippe auf „Entsperren“, um ihn wieder zu öffnen.</string>
     <string name="drive_vault_gate_prompt">Tresor öffnen</string>
     <string name="drive_vault_gate_unlock">Entsperren</string>
     <string name="drive_vault_gate_failed">Nicht bestätigt. Versuch es noch einmal.</string>
