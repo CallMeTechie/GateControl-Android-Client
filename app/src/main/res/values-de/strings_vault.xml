@@ -527,4 +527,39 @@
     </plurals>
     <string name="vault_key_own_part_text">Kennst du diese Titel nicht, stimm nicht zu und sag dem Administrator Bescheid. Gelöscht wird nichts.</string>
     <string name="vault_key_own_part_sure">Das sind meine Einträge</string>
+    <string name="vault_key_files_ask_text">Frag persönlich oder am Telefon, nicht über GateControl. Bis du zustimmst, bleibt alles Bisherige lesbar. Neues kannst du auf diesem Handy so lange nicht speichern.</string>
+    <string name="vault_key_files_back_sub">Das ist normal, wenn jemand auf dem Server eine ältere Sicherung eingespielt hat. Ein Gerät, das du entfernt hast, kennt diesen Schlüssel noch.</string>
+    <string name="vault_key_files_back_after">Sieh danach nach, welche Geräte freigegeben sind.</string>
+    <string name="vault_key_files_first">Dieser Tresor hat einen neuen Schlüssel. Prüfe ihn zuerst.</string>
+    <string name="vault_key_files_hold">Die App kann ihre gemerkten Schlüssel gerade nicht lesen. Sperre den Tresor, entsperre ihn und versuche es noch einmal.</string>
+    <string name="vault_key_files_leave">Diese Notiz ist noch nicht gespeichert, weil der Tresor einen neuen Schlüssel hat. Prüfe ihn zuerst.</string>
+    <string name="vault_key_files_stay">Zurück zur Notiz</string>
+    <string name="vault_key_devices_title">Neuen Schlüssel erzeugen</string>
+    <string name="vault_key_devices_sub">Neue Dateien im Tresor „%1$s“ bekommen ihn.</string>
+    <string name="vault_key_devices_sub_notes">Neue Notizen in „%1$s“ bekommen ihn.</string>
+    <string name="vault_key_devices_ask">Diese Geräte hast du hier noch nicht bestätigt.</string>
+    <string name="vault_key_devices_unnamed">Gerät ohne Namen</string>
+    <string name="vault_key_devices_same">Die Nummern auf beiden Geräten sind gleich</string>
+    <string name="vault_key_devices_where">Auf dem anderen Gerät steht die Nummer in den Drive-Einstellungen bei „Sicherheitszahl“.</string>
+    <string name="vault_key_devices_where_notes">Am anderen Handy: im Menü des Notizbuchs bei „Sicherheitsnummer“. Am PC: im geöffneten Tresor beim Zahnrad „Tresor-Sperre“. Im Browser: im geöffneten Tresor unter „Notizbuch bearbeiten“.</string>
+    <string name="vault_key_devices_recovery">Wiederherstellungsschlüssel</string>
+    <string name="vault_key_devices_recovery_hint">Einmal eingeben, damit er weiter gilt. Nicht mehr da?</string>
+    <string name="vault_key_devices_fresh">Neuen Wiederherstellungsschlüssel erzeugen</string>
+    <string name="vault_key_devices_fresh_hint">Du bekommst gleich einen neuen Wiederherstellungsschlüssel. Der bisherige gilt dann nicht mehr.</string>
+    <string name="vault_key_devices_keep">Doch den bisherigen eingeben</string>
+    <string name="vault_key_devices_ok">Erzeugen</string>
+    <plurals name="vault_stuck">
+        <item quantity="one">%1$d Änderung lässt sich nicht mehr öffnen und wird nicht gesendet. Sie bleibt auf diesem Handy.</item>
+        <item quantity="other">%1$d Änderungen lassen sich nicht mehr öffnen und werden nicht gesendet. Sie bleiben auf diesem Handy.</item>
+    </plurals>
+    <plurals name="vault_stuck_title">
+        <item quantity="one">%1$d Änderung verwerfen?</item>
+        <item quantity="other">%1$d Änderungen verwerfen?</item>
+    </plurals>
+    <plurals name="vault_stuck_text">
+        <item quantity="one">Sie wird auf diesem Handy gelöscht. Was auf dem Server gespeichert ist, bleibt.</item>
+        <item quantity="other">Sie werden auf diesem Handy gelöscht. Was auf dem Server gespeichert ist, bleibt.</item>
+    </plurals>
+    <string name="vault_stuck_drop">Verwerfen</string>
+    <string name="vault_stuck_keep">Behalten</string>
 </resources>

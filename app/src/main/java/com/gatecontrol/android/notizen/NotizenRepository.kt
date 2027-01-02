@@ -640,12 +640,12 @@ class NotizenRepository @Inject constructor(
     suspend fun createNote(body: JsonObject): NResult<NWritten<NNote>> {
         val cid = if (offlineEdits()) newClientId() else null
         val b = body.deepCopy().apply { cid?.let { addProperty("clientId", it) } }
-        return write(NotizenOutbox.CREATE, NotizenOutbox.NOTE, 0, b, cid) { _, x -> api.createNote(x).map { it.summary.id to it } }.touch("notes")
+        return write(NotizenOutbox.CREATE, NotizenOutbox.NOTE, 0, b, cid) { _, x -> api.createNote(NotizenOutbox.sent(x)).map { it.summary.id to it } }.touch("notes")
     }
 
     /** `PATCH notes/<id>` (with `rev`: a change made elsewhere meanwhile → 409). */
     suspend fun patchNote(id: Long, body: JsonObject): NResult<NWritten<NNote>> =
-        write(NotizenOutbox.PATCH, NotizenOutbox.NOTE, id, body, null) { sid, x -> api.patchNote(sid, x).map { sid to it } }.touch("notes")
+        write(NotizenOutbox.PATCH, NotizenOutbox.NOTE, id, body, null) { sid, x -> api.patchNote(sid, NotizenOutbox.sent(x)).map { sid to it } }.touch("notes")
 
     suspend fun deleteNote(id: Long): NResult<NWritten<Unit>> =
         write(NotizenOutbox.DELETE, NotizenOutbox.NOTE, id, JsonObject(), null) { sid, _ -> api.deleteNote(sid).goneOk().map { sid to it } }.touch("notes")
@@ -718,15 +718,28 @@ class NotizenRepository @Inject constructor(
             NotizenOutbox.NOTEBOOK -> api.createNotebookBody(body).map { it.id }
             // an event is never named by anything else: its number is kept for „Rückgängig“ only (see flush)
             NotizenOutbox.EVENT -> api.createEvent(body).map { it.eventId }
-            else -> api.createNote(body).map { revs[it.summary.id] = it.summary.rev; it.summary.id }
+            else -> api.createNote(NotizenOutbox.sent(body)).map { revs[it.summary.id] = it.summary.rev; it.summary.id }
         }
         NotizenOutbox.ACTION -> when (op.what) {
             NotizenOutbox.MOVE -> api.moveTask(id, body).map { 0L }
             NotizenOutbox.PLACE_LATER, NotizenOutbox.PLACE_SKIP -> api.placeAction(id, op.what, body).map { 0L }
             else -> api.snoozeTaskBody(id, body).map { 0L }
         }
-        NotizenOutbox.PATCH -> if (op.what == NotizenOutbox.NOTE) api.patchNote(id, body).map { revs[id] = it.summary.rev; 0L } else api.patchTask(id, body).map { 0L }
+        NotizenOutbox.PATCH -> if (op.what == NotizenOutbox.NOTE) api.patchNote(id, NotizenOutbox.sent(body)).map { revs[id] = it.summary.rev; 0L } else api.patchTask(id, body).map { 0L }
         else -> (if (op.what == NotizenOutbox.NOTE) api.deleteNote(id) else api.deleteTask(id)).goneOk().map { 0L }
+    }
+
+    /**
+     * A Tresor note that waited: the server compares only the version of its key, and another key can have the same one. Is it
+     * still the key the text was sealed with? If not, the person seals it again (as with `stale_key`); null: it may go.
+     */
+    private suspend fun keyGone(body: JsonObject): NResult<Long>? {
+        val s = NotizenOutbox.sealedWith(body) ?: return null
+        return when (val r = api.vaultKeys(s.vaultId, s.device)) {
+            is NResult.Ok -> if (r.value.keys.any { it.keyVersion == s.version && it.wrap != s.wrap }) NResult.Failed("stale_key", 409) else null
+            is NResult.Failed -> null
+            else -> NResult.Offline
+        }
     }
 
     /**
@@ -755,7 +768,7 @@ class NotizenRepository @Inject constructor(
                 changed = true
                 continue
             }
-            val r = send(op, id, body)
+            val r = keyGone(body) ?: send(op, id, body)
             // 401: signed out by the server — like no network, it waits for the next sign-in of the same person
             // (the same for a 403 about the access of this device: it says nothing about what waits)
             if (r is NResult.Offline || r is NResult.NotConfigured || (r is NResult.Failed && (r.http == 401 || r.http == 403 && ServerAnswers.aboutAccess(r.code)))) {

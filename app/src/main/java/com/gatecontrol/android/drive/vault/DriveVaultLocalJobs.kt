@@ -78,7 +78,8 @@ class DriveVaultLocalJobs internal constructor(
         session = object : Session {
             override fun deviceId() = vault.deviceId()
             override fun vaultKey(vaultId: String, version: Int) = vault.vaultKey(vaultId, version)
-            override fun keyVersion(vaultId: String) = vault.keyVersion(vaultId)
+            override suspend fun writeKey(vaultId: String) = vault.ready(vaultId).let { if (it is DResult.Ok) vault.writeKey(vaultId) else it.notOk() }
+            override suspend fun stillCurrent(vaultId: String, k: DriveVaultSession.WriteKey) = vault.stillCurrent(vaultId, k)
             override suspend fun <T> busy(block: suspend () -> T): T = lock.busy(block)
         },
         offline = object : Offline {
@@ -96,7 +97,9 @@ class DriveVaultLocalJobs internal constructor(
     interface Session {
         fun deviceId(): String
         fun vaultKey(vaultId: String, version: Int): ByteArray?
-        fun keyVersion(vaultId: String): Int?
+        /** The vault's key to write with, as it is now; why not, when a person has to look at it first. */
+        suspend fun writeKey(vaultId: String): DResult<DriveVaultSession.WriteKey>
+        suspend fun stillCurrent(vaultId: String, k: DriveVaultSession.WriteKey): DResult<Unit>
         suspend fun <T> busy(block: suspend () -> T): T
     }
 
@@ -566,8 +569,7 @@ class DriveVaultLocalJobs internal constructor(
                     val cur = store.get(nodeId)!!
                     if (cur.items.first { it.id == d.id }.up != null) continue
                     val parent = serverParent(cur, d.parentId) ?: throw Stop("invalid")
-                    val v = session.keyVersion(vaultId) ?: throw Stop("locked")
-                    val tk = session.vaultKey(vaultId, v) ?: throw Stop("locked")
+                    val (v, tk) = writeKey(vaultId).let { it.version to it.tk }
                     val name = try { DriveVaultLocalCrypt.transcodeName(lkKeys, vaultId, d.name, tk, v) } catch (e: DriveVaultCrypto.DriveVaultException) { throw Stop("decrypt") }
                     val made = api.createVaultFolder(parent, name, v)
                     if (made !is DResult.Ok) throw Stop(code(made))
@@ -606,10 +608,14 @@ class DriveVaultLocalJobs internal constructor(
     private fun serverParent(f: DriveVaultLocalFolder, parentId: Long): Long? =
         if (parentId == f.nodeId) f.nodeId else f.items.firstOrNull { it.id == parentId }?.up
 
+    /** The vault's key to write with, as it is now; stops when a person has to look at it first. */
+    private suspend fun writeKey(vaultId: String): DriveVaultSession.WriteKey =
+        session.writeKey(vaultId).let { if (it is DResult.Ok) it.value else throw Stop(code(it)) }
+
     /** One file back with the vault's current key: encrypted into the cache, uploaded, made a file of the vault, checked. */
     private suspend fun upload(vaultId: String, f: DriveVaultLocalFolder, item: DriveVaultLocalItem, parent: Long, lkKeys: (Int) -> ByteArray?): Long {
-        val v = session.keyVersion(vaultId) ?: throw Stop("locked")
-        val tk = session.vaultKey(vaultId, v) ?: throw Stop("locked")
+        val k = writeKey(vaultId)
+        val (v, tk) = k.version to k.tk
         val name = runCatching { DriveVaultCrypto.decryptName(lkKeys, vaultId, item.name) }.getOrNull() ?: throw Stop("decrypt")
         val src = store.fileOf(f, item.id)?.takeIf { it.isFile } ?: throw Stop("failed", name)
         val dir = tmpDir().apply { mkdirs() }
@@ -623,6 +629,7 @@ class DriveVaultLocalJobs internal constructor(
             val sha = tmp.inputStream().buffered(256 * 1024).use(DriveVaultLocalCrypt::sha256)
             val media = api.upload(tmp, "application/octet-stream")
             if (media !is DResult.Ok) throw Stop(code(media), name)
+            session.stillCurrent(vaultId, k).let { if (it !is DResult.Ok) throw Stop(code(it), name) }
             val cipher = DriveVaultCrypto.encryptName(tk, vaultId, v, name)
             val c = api.commitVault(media.value, parent, cipher, v, item.mtime.takeIf { it > 0 })
             if (c !is DResult.Ok) throw Stop(code(c), name)

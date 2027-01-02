@@ -68,6 +68,9 @@ class VaultRepository @Inject constructor(
     /** Entries that could not be decrypted (wrong key, damaged): counted, never shown as garbage. */
     private val _unreadable = MutableStateFlow(0)
     val unreadable: StateFlow<Int> = _unreadable.asStateFlow()
+    private val _stuck = MutableStateFlow<Set<String>>(emptySet())
+    /** Entries whose waiting change no key of their vault opens: it is not sent, and stays until the person gives it up ([dropStuck]). */
+    val stuck: StateFlow<Set<String>> = _stuck.asStateFlow()
 
     /** Short notices for the screen (a conflict copy was made, a save was refused, …). */
     private val _notices = MutableStateFlow<List<String>>(emptyList())
@@ -587,6 +590,7 @@ class VaultRepository @Inject constructor(
             _entries.value = emptyList()
             _vaults.value = emptyList()
             _unreadable.value = 0
+            _stuck.value = emptySet()
             return@synchronized
         }
         val s = _state.value
@@ -628,9 +632,11 @@ class VaultRepository @Inject constructor(
             _entries.value = emptyList()
             _vaults.value = emptyList()
             _unreadable.value = 0
+            _stuck.value = emptySet()
             return@synchronized
         }
         decrypted.keys.retainAll(out.map { it.id }.toSet())
+        _stuck.value = if (s.gone != null) emptySet() else s.outbox.filter { stuck(it) }.map { it.id }.toSet()
         _vaults.value = views.sortedWith(compareBy({ !it.vault.personal }, { it.name.lowercase() }))
         _entries.value = out.sortedBy { it.data.title.lowercase() }
         _unreadable.value = unreadable
@@ -643,6 +649,19 @@ class VaultRepository @Inject constructor(
     fun vaultView(id: String): VaultView? = _vaults.value.firstOrNull { it.id == id }
 
     // ─── sync ───────────────────────────────────────────────────────
+
+    private fun stuck(p: VaultJson.SaveItem): Boolean {
+        val v = _state.value.vault(p.vaultId)?.takeIf { !it.missing } ?: return false
+        // (not while the vault's key is still to be looked at: then it waits for that)
+        return session.writeKey(v) != null && plainOf(v, p) == null
+    }
+
+    /** „Verwerfen“: the waiting changes of [ids] go, as long as nothing opens them. What the server has stays. */
+    suspend fun dropStuck(ids: Set<String>) = mutex.withLock {
+        val s = _state.value
+        setState(s.copy(outbox = s.outbox.filterNot { it.id in ids && session.open && stuck(it) }))
+        rebuild()
+    }
 
     /** Starts a sync in the background (no-op while one runs). */
     fun syncNow() {
@@ -772,10 +791,6 @@ class VaultRepository @Inject constructor(
     }
 
     /**
-     * POST items for the outbox in requests ≤ ~48 KB; null when done (or nothing to do), else why not. Only while
-     * unlocked: a conflict copy or a re-encryption needs the keys, a locked sync only fetches.
-     */
-    /**
      * Before something waiting goes out: the vaults' keys as the server has them now. It compares only their generation, and
      * another key can have the same one. (Only the keys: the entries come after the saves, as always.)
      */
@@ -795,6 +810,10 @@ class VaultRepository @Inject constructor(
         }
     }
 
+    /**
+     * POST items for the outbox in requests ≤ ~48 KB; null when done (or nothing to do), else why not. Only while
+     * unlocked: a conflict copy or a re-encryption needs the keys, a locked sync only fetches.
+     */
     private suspend fun flushLocked(): Sync? {
         if (!session.open) return null
         refreshKeys()

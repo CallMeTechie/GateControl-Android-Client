@@ -80,7 +80,8 @@ class DriveVaultLocalJobsTest {
             session = object : DriveVaultLocalJobs.Session {
                 override fun deviceId() = this@DriveVaultLocalJobsTest.deviceId
                 override fun vaultKey(vaultId: String, version: Int) = if (version == 1) tk else null
-                override fun keyVersion(vaultId: String) = 1
+                override suspend fun writeKey(vaultId: String) = DResult.Ok(DriveVaultSession.WriteKey(1, tk))
+                override suspend fun stillCurrent(vaultId: String, k: DriveVaultSession.WriteKey) = DResult.Ok(Unit)
                 override suspend fun <T> busy(block: suspend () -> T): T = block()
             },
             offline = object : DriveVaultLocalJobs.Offline {

@@ -65,7 +65,7 @@ class DriveVaultLocalBackupTest {
         runBlocking { edit.add(10, sub, b, "Notiz.txt") }
         val api = mockk<DriveApi>(relaxed = true)
         val mem = Mem()
-        val backup = DriveVaultLocalBackup(api, store, { v, k -> if (v == vaultId && k == 2) tk else null }, { 2 }, mem, { File(dir, "tmp") }, { 9000 })
+        val backup = DriveVaultLocalBackup(api, store, { v -> if (v == vaultId) DResult.Ok(DriveVaultSession.WriteKey(2, tk)) else DResult.Failed("locked", 0) }, { _, _ -> DResult.Ok(Unit) }, mem, { File(dir, "tmp") }, { 9000 })
         return Env(store, api, mem, backup, lk)
     }
 
@@ -147,7 +147,7 @@ class DriveVaultLocalBackupTest {
         val store = DriveVaultLocalStore(File(dir, "data"), File(dir, "keys"))
         store.put(DriveVaultLocalFolder("srv", vaultId, 10, 1, "mine:1", null, "dev", DriveVaultLocalFolder.State.LOCAL, since = 1000))
         store.newKey(vaultId, 10, device.publicKey, null)
-        val backup = DriveVaultLocalBackup(mockk(relaxed = true), store, { _, _ -> null }, { null }, Mem(), { File(dir, "tmp") })
+        val backup = DriveVaultLocalBackup(mockk(relaxed = true), store, { DResult.Failed("locked", 0) }, { _, _ -> DResult.Ok(Unit) }, Mem(), { File(dir, "tmp") })
         assertEquals("no_recovery", (runBlocking { backup.export(10, "x", uri) } as DResult.Failed).code)
     }
 }

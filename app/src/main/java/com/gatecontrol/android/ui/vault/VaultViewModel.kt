@@ -207,6 +207,10 @@ class VaultViewModel @Inject constructor(
     }
 
     /** "Kopie entfernen", confirmed: of the whole account ([vaultId] null) or of one vault the server does not list. */
+    val stuck = repository.stuck
+
+    fun dropStuck(ids: Set<String>) { viewModelScope.launch { repository.dropStuck(ids) } }
+
     fun dropCopy(vaultId: String? = null) {
         viewModelScope.launch {
             if (vaultId != null) {

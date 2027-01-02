@@ -527,4 +527,39 @@
     </plurals>
     <string name="vault_key_own_part_text">If you do not know these titles, do not agree and tell the administrator. Nothing is deleted.</string>
     <string name="vault_key_own_part_sure">These are my entries</string>
+    <string name="vault_key_files_ask_text">Ask in person or by phone, not through GateControl. Until you agree, everything so far stays readable. Until then you cannot save anything new on this phone.</string>
+    <string name="vault_key_files_back_sub">That is normal when someone restored an older backup on the server. A device you removed still knows this key.</string>
+    <string name="vault_key_files_back_after">Check afterwards which devices are approved.</string>
+    <string name="vault_key_files_first">This vault has a new key. Check it first.</string>
+    <string name="vault_key_files_hold">The app cannot read the keys it remembers at the moment. Lock the vault, unlock it and try again.</string>
+    <string name="vault_key_files_leave">This note is not saved yet, because the vault has a new key. Check it first.</string>
+    <string name="vault_key_files_stay">Back to the note</string>
+    <string name="vault_key_devices_title">Create a new key</string>
+    <string name="vault_key_devices_sub">New files in the vault “%1$s” get it.</string>
+    <string name="vault_key_devices_sub_notes">New notes in “%1$s” get it.</string>
+    <string name="vault_key_devices_ask">You have not confirmed these devices here yet.</string>
+    <string name="vault_key_devices_unnamed">Device without a name</string>
+    <string name="vault_key_devices_same">The numbers on both devices are the same</string>
+    <string name="vault_key_devices_where">On the other device, the number is in the Drive settings under “Safety number”.</string>
+    <string name="vault_key_devices_where_notes">On the other phone: in the notebook\'s menu under “Safety number”. On a PC: in the open vault, gear “Vault lock”. In the browser: in the open vault under “Edit notebook”.</string>
+    <string name="vault_key_devices_recovery">Recovery key</string>
+    <string name="vault_key_devices_recovery_hint">Type it once so that it stays valid. Lost it?</string>
+    <string name="vault_key_devices_fresh">Create a new recovery key</string>
+    <string name="vault_key_devices_fresh_hint">You will get a new recovery key in a moment. The one so far then no longer works.</string>
+    <string name="vault_key_devices_keep">Type the one so far after all</string>
+    <string name="vault_key_devices_ok">Create</string>
+    <plurals name="vault_stuck">
+        <item quantity="one">%1$d change can no longer be opened and is not sent. It stays on this phone.</item>
+        <item quantity="other">%1$d changes can no longer be opened and are not sent. They stay on this phone.</item>
+    </plurals>
+    <plurals name="vault_stuck_title">
+        <item quantity="one">Discard %1$d change?</item>
+        <item quantity="other">Discard %1$d changes?</item>
+    </plurals>
+    <plurals name="vault_stuck_text">
+        <item quantity="one">It is deleted on this phone. What is stored on the server stays.</item>
+        <item quantity="other">They are deleted on this phone. What is stored on the server stays.</item>
+    </plurals>
+    <string name="vault_stuck_drop">Discard</string>
+    <string name="vault_stuck_keep">Keep</string>
 </resources>

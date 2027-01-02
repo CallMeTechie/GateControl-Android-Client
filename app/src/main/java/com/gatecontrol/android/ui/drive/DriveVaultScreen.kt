@@ -106,6 +106,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import com.gatecontrol.android.drive.vault.DriveVaultLock
 import com.gatecontrol.android.drive.DriveSettings
 import com.gatecontrol.android.drive.DriveUploadNetwork
+import com.gatecontrol.android.drive.vault.VaultKeyQuestion
+import com.gatecontrol.android.drive.vault.VaultRotateQuestion
+import com.gatecontrol.android.ui.vault.FilesKeyNotice
+import com.gatecontrol.android.ui.vault.VaultDevicesDialog
 import com.gatecontrol.android.ui.components.GcBanner
 import com.gatecontrol.android.ui.components.DeviceAuthResult
 import com.gatecontrol.android.ui.components.rememberGcDeviceAuth
@@ -130,6 +134,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
@@ -969,9 +974,41 @@ class DriveVaultViewModel @Inject constructor(
 
     fun recoveryKeyNoted() { _recoveryKey.value = null }
 
-    /** "Tresor-Schlüssel wechseln": a new key for the devices approved now (and, if needed, a new recovery key). */
-    fun rotate() = act("done_rotated") {
-        session.rotate(vaultId).also { r ->
+    /** The vault's key a person has to look at first. */
+    val keyQuestion: StateFlow<VaultKeyQuestion?> = session.keysSeen.map { session.keyQuestion(vaultId) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun answerKey(q: VaultKeyQuestion, deny: Boolean, done: (Boolean) -> Unit) {
+        lock.touch()
+        done(session.confirmKey(vaultId, q.code, deny))
+    }
+
+    /** Before a new key: what to compare first; [wrong]: the recovery key typed is not the vault's. */
+    data class RotateAsk(val q: VaultRotateQuestion, val wrong: Boolean = false)
+
+    private val _rotateAsk = MutableStateFlow<RotateAsk?>(null)
+    val rotateAsk: StateFlow<RotateAsk?> = _rotateAsk.asStateFlow()
+
+    fun closeRotate() { _rotateAsk.value = null }
+
+    /**
+     * "Tresor-Schlüssel wechseln": a new key for the devices approved now. [compared]: device → the number a person compared;
+     * [recovery]: the recovery key there is, typed once; [fresh]: a new one instead.
+     */
+    fun rotate(compared: Map<String, String> = emptyMap(), recovery: String? = null, fresh: Boolean = false) {
+        if (_busy.value) return
+        lock.touch()
+        viewModelScope.launch {
+            _busy.value = true
+            if (recovery != null && !session.sawRecovery(vaultId, recovery)) {
+                _busy.value = false
+                _rotateAsk.update { it?.copy(wrong = true) }
+                return@launch
+            }
+            val r = session.rotate(vaultId, compared, fresh)
+            _busy.value = false
+            _rotateAsk.value = if (r.errorCode() == DriveVaultSession.CODE_DEVICES_CHECK) session.rotateAsked(vaultId)?.let { RotateAsk(it) } else null
+            if (_rotateAsk.value != null) return@launch
+            _message.value = r.errorCode() ?: "done_rotated"
             if (r is DResult.Ok) {
                 r.value.recoveryKey?.let { _recoveryKey.value = it }
                 // the new key version's wrap for the offline files (nothing unwrapped is kept)
@@ -1202,6 +1239,8 @@ fun DriveVaultScreen(
     val conflict by viewModel.conflict.collectAsStateWithLifecycle()
     val move by viewModel.move.collectAsStateWithLifecycle()
     val recoveryKey by viewModel.recoveryKey.collectAsStateWithLifecycle()
+    val keyQuestion by viewModel.keyQuestion.collectAsStateWithLifecycle()
+    val rotateAsk by viewModel.rotateAsk.collectAsStateWithLifecycle()
     val marks by viewModel.offlineMarks.collectAsStateWithLifecycle()
     val canOffline by viewModel.canOffline.collectAsStateWithLifecycle()
     // "Nur auf diesem Gerät" (Drive 1.32)
@@ -1450,6 +1489,7 @@ fun DriveVaultScreen(
                             }
                         }
                     } else {
+                        FilesKeyNotice(s.title, keyQuestion, onAnswer = viewModel::answerKey)
                         if (s.vault.pending > 0) {
                             GcBanner(tone = GcTone.Warn, icon = GcIcons.Users) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1869,6 +1909,9 @@ fun DriveVaultScreen(
             confirmButton = { TextButton(onClick = { confirmRotate = false; viewModel.rotate() }) { Text(stringResource(R.string.drive_vault_rotate)) } },
             dismissButton = { TextButton(onClick = { confirmRotate = false }) { Text(stringResource(R.string.drive_cancel)) } },
         )
+    }
+    rotateAsk?.let { a ->
+        VaultDevicesDialog(ready?.title.orEmpty(), a.q, notes = false, busy = busy, wrongRecovery = a.wrong, onDismiss = viewModel::closeRotate) { compared, key, fresh -> viewModel.rotate(compared, key, fresh) }
     }
     if (confirmRecovery) {
         AlertDialog(

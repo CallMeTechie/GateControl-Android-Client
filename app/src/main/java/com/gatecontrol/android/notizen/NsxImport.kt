@@ -100,6 +100,8 @@ class NsxImport(
     }
 
     private suspend fun send(job: Long, notebookId: Long, list: List<Nsx.Note>, vaultId: String?, password: String?, stats: Stats, progress: (Stats) -> Unit): NResult<Stats>? {
+        // a person has yet to look at the Tresor's key: nothing is imported half
+        if (vaultId != null) vault.ready(vaultId).let { if (it is NResult.Failed) return it }
         for (batch in list.chunked(10)) {
             val payload = JsonArray()
             for (n in batch) {

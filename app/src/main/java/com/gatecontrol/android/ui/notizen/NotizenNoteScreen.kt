@@ -95,6 +95,7 @@ import com.gatecontrol.android.ui.components.GcIcons
 import com.gatecontrol.android.ui.components.GcOutlineButton
 import com.gatecontrol.android.ui.components.SecureScreenEffect
 import com.gatecontrol.android.ui.components.GcSubpageBar
+import com.gatecontrol.android.ui.vault.FilesKeyNotice
 import com.gatecontrol.android.ui.theme.GateControlTheme
 import com.gatecontrol.android.ui.theme.MonoFontFamily
 import kotlinx.coroutines.Dispatchers
@@ -159,9 +160,19 @@ fun NotizenNoteScreen(nav: NotizenNav, vm: NotizenNoteViewModel = hiltViewModel(
     }
     // typed before the Tresor locked and not saved: asked before the page closes
     var leaving by remember { mutableStateOf(false) }
-    val unsafe = ui.locked && (ui.waiting || ui.dirty)
+    val keyQuestion = vm.keyQuestion()
+    val blocked = !ui.locked && ui.dirty && keyQuestion != null
+    val unsafe = ui.locked && (ui.waiting || ui.dirty) || blocked
     BackHandler(unsafe) { leaving = true }
-    if (leaving && unsafe) {
+    if (leaving && blocked) {
+        AlertDialog(
+            onDismissRequest = { leaving = false },
+            title = { Text(stringResource(R.string.notizen_waiting_title)) },
+            text = { Text(stringResource(R.string.vault_key_files_leave)) },
+            confirmButton = { TextButton(onClick = { leaving = false }) { Text(stringResource(R.string.vault_key_files_stay)) } },
+            dismissButton = { TextButton(onClick = { leaving = false; vm.discardWaiting(); nav.back() }) { Text(stringResource(R.string.notizen_waiting_discard), color = MaterialTheme.colorScheme.error) } },
+        )
+    } else if (leaving && unsafe) {
         NotizenWaitingDialog(
             onUnlock = { leaving = false; ui.vaultId?.let { nav.vault(it) } },
             onDiscard = { leaving = false; vm.discardWaiting(); nav.back() },
@@ -230,6 +241,7 @@ fun NotizenNoteScreen(nav: NotizenNav, vm: NotizenNoteViewModel = hiltViewModel(
                 }
             }
             NOfflineHint(ui.offline, 0, ui.offlineEdits)
+            FilesKeyNotice(vm.tresorName(), keyQuestion, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onAnswer = vm::answerKey)
             note?.summary?.let { if (it.pending) Box(Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) { NSyncMark(true, false) } }
             if (ui.locked) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

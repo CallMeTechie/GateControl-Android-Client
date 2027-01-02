@@ -15,7 +15,7 @@ internal object DriveVaultRotation {
     /**
      * The new key [tk] of version [keyVersion] wrapped for exactly every approved device of [devices] (`deviceId` →
      * wrap, by id). A device whose id is not the one of its public key is refused (`invalid`): nothing is wrapped for a
-     * key the server swapped. [ephemeral] gives the tests their fixed HPKE key (by the device's place in the list).
+     * key the server swapped. [before]: the vault's key until now, so the devices see that the new one follows it. [ephemeral] gives the tests their fixed HPKE key (by the device's place in the list).
      */
     fun deviceWraps(
         tk: ByteArray,
@@ -24,11 +24,12 @@ internal object DriveVaultRotation {
         devices: List<DVaultDevice>,
         ephemeral: (Int) -> DriveVaultCrypto.KeyPair? = { null },
         prefix: String = DriveVaultCrypto.PREFIX_DRIVE,
+        before: ByteArray? = null,
     ): List<Pair<String, String>> =
         devices.filter { it.state == "approved" }.sortedBy { it.deviceId }.mapIndexed { i, d ->
             val pub = DriveVaultCrypto.unb64u(d.publicKey)
             if (DriveVaultCrypto.deviceId(pub, prefix) != d.deviceId) throw DriveVaultException("invalid", "device id")
-            d.deviceId to DriveVaultCrypto.wrapKey(tk, pub, vaultId, keyVersion, ephemeral(i), prefix)
+            d.deviceId to if (before != null) DriveVaultCrypto.wrapNext(tk, pub, before, vaultId, keyVersion, prefix) else DriveVaultCrypto.wrapKey(tk, pub, vaultId, keyVersion, ephemeral(i), prefix)
         }
 
     /**
@@ -70,8 +71,9 @@ internal object DriveVaultRotation {
         ephemeral: (Int) -> DriveVaultCrypto.KeyPair? = { null },
         recoveryEphemeral: DriveVaultCrypto.KeyPair? = null,
         prefix: String = DriveVaultCrypto.PREFIX_DRIVE,
+        before: ByteArray? = null,
     ): JsonObject {
-        val wraps = deviceWraps(tk, vaultId, keyVersion, devices, ephemeral, prefix)
+        val wraps = deviceWraps(tk, vaultId, keyVersion, devices, ephemeral, prefix, before)
         val recoveryWrap = if (recovery == null) {
             val pub = recoveryPub ?: throw DriveVaultException("recovery_required")
             DriveVaultCrypto.wrapKey(tk, DriveVaultCrypto.unb64u(pub), vaultId, keyVersion, recoveryEphemeral, prefix)

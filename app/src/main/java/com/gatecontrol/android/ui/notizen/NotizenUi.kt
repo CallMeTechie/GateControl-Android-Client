@@ -542,6 +542,8 @@ internal fun messageText(code: String): String = when (code) {
     "note_conflict", "conflict" -> stringResource(R.string.notizen_msg_conflict)
     "locked" -> stringResource(R.string.notizen_msg_locked)
     "encrypted" -> stringResource(R.string.notizen_msg_locked)
+    "vault_key_check", "vault_devices_check" -> stringResource(R.string.vault_key_files_first)
+    "vault_key_hold" -> stringResource(R.string.vault_key_files_hold)
     "stale_key" -> stringResource(R.string.notizen_msg_stale_key)
     "vault_no_task" -> stringResource(R.string.notizen_msg_vault_no_task)
     "line_empty" -> stringResource(R.string.notizen_msg_line_empty)

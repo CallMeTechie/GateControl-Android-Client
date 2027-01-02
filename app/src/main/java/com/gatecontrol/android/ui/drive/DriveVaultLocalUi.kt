@@ -445,6 +445,7 @@ internal fun localJobText(context: Context, code: String, file: String?): String
     "auth", "proof" -> context.getString(R.string.drive_vault_local_job_auth)
     "count" -> context.getString(R.string.drive_vault_local_job_count)
     "no_space" -> context.getString(R.string.drive_vault_local_msg_no_space)
+    "vault_key_check", "vault_key_hold", "vault_key_changed" -> driveText(context, code)
     else -> vaultLocalText(context, code) ?: context.getString(R.string.drive_vault_local_job_failed, code)
 }
 

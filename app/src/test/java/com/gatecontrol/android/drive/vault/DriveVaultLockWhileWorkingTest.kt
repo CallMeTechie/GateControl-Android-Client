@@ -148,6 +148,7 @@ class DriveVaultLockWhileWorkingTest {
             coEvery { api.vaultRecovery(id) } answers { here("recovery"); DResult.Ok(DVaultRecovery(pub, 1, listOf(DVaultWrap(1, DriveVaultCrypto.wrapKey(DriveVaultCrypto.newVaultKey(), pair.publicKey, id, 1))))) }
             coEvery { api.vaultAsk(id, any()) } answers { here("ask"); DResult.Ok(device(deviceKey.publicKey(), "pending")) }
             coEvery { api.vaultApprove(id, any(), any(), any()) } answers { here("approve"); DResult.Ok(device(deviceKey.publicKey(), "approved")) }
+            coEvery { api.vaultKeys(id, any()) } returns DResult.Offline
             val r = session.recover(vault(id, pub), DriveVaultCrypto.formatRecoveryKey(recovery))
             assertEquals(at, if (at == "never") DResult.Ok(DriveVaultSession.Access.Open) else DResult.Failed("locked", 0), r)
             assertEquals(at, at == "never", session.unlocked(id))

@@ -182,8 +182,9 @@ object DriveVaultBackupFormat {
 class DriveVaultLocalBackup internal constructor(
     private val api: DriveApi,
     private val store: DriveVaultLocalStore,
-    private val keys: (String, Int) -> ByteArray?,
-    private val currentVersion: (String) -> Int?,
+    /** The vault's key to write with, as it is now ([DriveVaultSession.ready], [DriveVaultSession.writeKey]). */
+    private val writeKey: suspend (String) -> DResult<DriveVaultSession.WriteKey>,
+    private val stillCurrent: suspend (String, DriveVaultSession.WriteKey) -> DResult<Unit>,
     private val streams: Streams,
     private val tmpDir: () -> File,
     private val now: () -> Long = System::currentTimeMillis,
@@ -191,8 +192,8 @@ class DriveVaultLocalBackup internal constructor(
     @Inject constructor(@ApplicationContext context: Context, api: DriveApi, store: DriveVaultLocalStore, session: DriveVaultSession) : this(
         api = api,
         store = store,
-        keys = { v, k -> session.vaultKey(v, k) },
-        currentVersion = { session.keyVersion(it) },
+        writeKey = { v -> session.ready(v).let { if (it is DResult.Ok) session.writeKey(v) else it.notOk() } },
+        stillCurrent = session::stillCurrent,
         streams = object : Streams {
             override fun output(uri: Uri): OutputStream? = context.contentResolver.openOutputStream(uri, "w")
             override fun input(uri: Uri): InputStream? = context.contentResolver.openInputStream(uri)
@@ -277,8 +278,8 @@ class DriveVaultLocalBackup internal constructor(
                 lk = k
                 if (!opened.check(k)) return@withContext DResult.Failed("backup_damaged", 0)
                 val lkKeys: (Int) -> ByteArray? = { v -> if (v == DriveVaultCrypto.LOCAL_KEY_VERSION) k else null }
-                val v = currentVersion(vault.id) ?: return@withContext DResult.Failed("locked", 0)
-                val tk = keys(vault.id, v) ?: return@withContext DResult.Failed("locked", 0)
+                val key = writeKey(vault.id).let { if (it is DResult.Ok) it.value else return@withContext it.notOk() }
+                val (v, tk) = key.version to key.tk
                 val folderName = runCatching { DriveVaultCrypto.decryptName(lkKeys, vault.id, h.name) }.getOrNull() ?: return@withContext DResult.Failed("backup_damaged", 0)
                 val top = DriveLogic.freeName(folderName, taken)
                 val made = api.createVaultFolder(parentId, DriveVaultCrypto.encryptName(tk, vault.id, v, top), v)
@@ -296,7 +297,7 @@ class DriveVaultLocalBackup internal constructor(
                         continue
                     }
                     onProgress(plainName, if (files > 0) done.toFloat() / files else 0f)
-                    val r = uploadOne(vault.id, inp, e, plainName, parent, lkKeys, tk, v)
+                    val r = uploadOne(vault.id, inp, e, plainName, parent, lkKeys, key)
                     if (r !is DResult.Ok) return@withContext r.notOk()
                     done++
                 }
@@ -321,9 +322,9 @@ class DriveVaultLocalBackup internal constructor(
         name: String,
         parent: Long,
         lkKeys: (Int) -> ByteArray?,
-        tk: ByteArray,
-        v: Int,
+        key: DriveVaultSession.WriteKey,
     ): DResult<Unit> {
+        val (v, tk) = key.version to key.tk
         val dir = tmpDir().apply { mkdirs() }
         val raw = File.createTempFile("backup", ".gcdv", dir)
         val up = File.createTempFile("backup", ".gcdv", dir)
@@ -347,6 +348,7 @@ class DriveVaultLocalBackup internal constructor(
             val sha = DriveVaultBackupFormat.sha256(up)
             val media = api.upload(up, "application/octet-stream")
             if (media !is DResult.Ok) return media.notOk()
+            stillCurrent(vaultId, key).let { if (it !is DResult.Ok) return it.notOk() }
             val c = api.commitVault(media.value, parent, DriveVaultCrypto.encryptName(tk, vaultId, v, name), v, e.mtime.takeIf { it > 0 })
             if (c !is DResult.Ok) return c.notOk()
             if (!DriveVaultMove.verified(c.value.first, up.length(), sha)) return DResult.Failed(DriveVaultSession.CODE_VERIFY, 0)

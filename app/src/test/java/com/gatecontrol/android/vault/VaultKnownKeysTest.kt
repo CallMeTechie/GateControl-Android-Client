@@ -706,11 +706,19 @@ class VaultKnownKeysTest {
             )
             val repo = opened()
             val q = repo.question(own.id)
+            assertTrue("it waits for the question first", repo.stuck.value.isEmpty())
             assertEquals(VaultRepository.Own(2, if (both) listOf("Bank neu", "E-Mail") else listOf("E-Mail")), q.own)
             assertTrue(repo.answer(own.id, q))
             repo.synced()
             assertEquals(if (both) 1 else 0, saved.size)
             assertEquals(if (both) 0 else 1, repo.unsent())
+            assertEquals(if (both) emptySet() else setOf(id), repo.stuck.value)
+            // given up by the person: the entry shows as the server has it, nothing waits any more
+            repo.dropStuck(setOf("another"))
+            assertEquals(if (both) 0 else 1, repo.unsent())
+            repo.dropStuck(repo.stuck.value)
+            assertEquals(0 to emptySet<String>(), repo.unsent() to repo.stuck.value)
+            if (!both) assertEquals(setOf("Bank", "E-Mail"), repo.entries.value.map { it.data.title }.toSet())
             File(context.filesDir, "vault").listFiles()!!.forEach { it.delete() }
         }
     }
