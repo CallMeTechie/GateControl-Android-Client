@@ -61,6 +61,9 @@ class ChatExtrasRepository @Inject constructor(
 
     private val features: ChatFeatures? get() = repository.profile.value?.features
 
+    private val _pickPlaces = MutableStateFlow<List<com.gatecontrol.android.places.PlaceOption>?>(null)
+    private val cardImages = android.util.LruCache<Long, String>(8)
+
     init {
         scope.launch {
             repository.statusEvents.collect { refreshFeedSoon() }
@@ -362,7 +365,6 @@ class ChatExtrasRepository @Inject constructor(
         r
     }
 
-    private val _pickPlaces = MutableStateFlow<List<com.gatecontrol.android.places.PlaceOption>?>(null)
     /**
      * The places of the choice in the Messenger's forms (Ortsnachricht, Ankunft): with Messenger 1.28 `GET places`
      * (Meine Orte + Familie, sorted by use), before that the Familie places as choices. null until loaded.
@@ -479,8 +481,6 @@ class ChatExtrasRepository @Inject constructor(
     suspend fun actionApprove(m: ChatMessage) = signedIn { afterRun(m.conversationId, api.actionApprove(m.id)) }
 
     suspend fun actionDeny(m: ChatMessage) = signedIn { afterRun(m.conversationId, api.actionDeny(m.id)) }
-
-    private val cardImages = android.util.LruCache<Long, String>(8)
 
     /** A plugin card's picture (base64), cached in memory. */
     suspend fun cardImage(messageId: Long): String? {

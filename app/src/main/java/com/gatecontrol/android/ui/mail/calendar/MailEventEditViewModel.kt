@@ -145,6 +145,8 @@ class MailEventEditViewModel @Inject constructor(
 
     val isNew: Boolean get() = id == null
 
+    private var lastSuggest: Pair<List<Any>, MSuggestions>? = null
+
     init {
         if (pim.calendars.value == null) input.launch { pim.refreshCalendars() }
         if (id != null) load() else newForm(saved)
@@ -158,8 +160,6 @@ class MailEventEditViewModel @Inject constructor(
 
     /** What „Frei/Gebucht“ depends on: the day, the time, all-day, the people and resources. */
     private data class PlanKey(val day: LocalDate, val start: Long, val end: Long, val allDay: Boolean, val zone: String, val people: List<String>, val resources: List<Long>)
-
-    private var lastSuggest: Pair<List<Any>, MSuggestions>? = null
 
     /** Loads „Frei/Gebucht“ again (250 ms after the last change) while the form changes; never kept offline. */
     @OptIn(kotlinx.coroutines.FlowPreview::class)

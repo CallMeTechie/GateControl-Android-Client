@@ -81,6 +81,8 @@ class NotizenOutboxTest {
         assertTrue(O.conflictOf(patch(O.NOTE, 5, "{}"), 409, "stale_key"))
         assertFalse(O.conflictOf(sub, 409, "unknown_client_id"), "a create is never a conflict")
         assertFalse(O.conflictOf(patch(O.TASK, 5, "{}"), 404, "not_found"))
+        // a Tresor note made here waits to be sealed with the new key: it is not given up
+        assertTrue(O.conflictOf(sub.copy(what = O.NOTE), 409, "stale_key"))
         val mine = O.keepMine(patch(O.NOTE, 5, """{"body":"x","rev":3,"base":{}}""").copy(conflict = true))
         assertFalse(mine.conflict)
         assertFalse(mine.body!!.has("rev"))

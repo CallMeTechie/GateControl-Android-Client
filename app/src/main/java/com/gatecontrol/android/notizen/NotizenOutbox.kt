@@ -235,7 +235,21 @@ object NotizenOutbox {
 
     /** What a refusal of the server means for [op]: a conflict waits for the person, anything else is given up. */
     fun conflictOf(op: Op, http: Int, code: String?): Boolean =
-        op.kind == PATCH && http == 409 && (code == "conflict" || code == "stale_key")
+        http == 409 && (op.kind == PATCH && (code == "conflict" || code == "stale_key") || op.kind == CREATE && op.what == NOTE && code == "stale_key")
+
+    /** What stays on the phone of a Tresor note's body: which key of this device it was sealed with ([NotizenVaultSession.sealedWith]). */
+    const val SEALED = "_sealed"
+
+    /** [body] as it is sent. */
+    fun sent(body: JsonObject): JsonObject = if (body.has(SEALED)) body.deepCopy().apply { remove(SEALED) } else body
+
+    /** The Tresor, the device and the wrap of the key [body] is sealed with. */
+    data class SealedWith(val vaultId: String, val device: String, val wrap: String, val version: Int)
+
+    fun sealedWith(body: JsonObject?): SealedWith? {
+        val o = body?.get(SEALED)?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        return SealedWith(o.strOf("id") ?: return null, o.strOf("device") ?: return null, o.strOf("wrap") ?: return null, body.longOf("keyVersion")?.toInt() ?: return null)
+    }
 
     /** „Meine behalten“: the change without `base` and `rev` (the phone's version wins); [body] instead (a Tresor note sealed again). */
     fun keepMine(op: Op, body: JsonObject? = null): Op =

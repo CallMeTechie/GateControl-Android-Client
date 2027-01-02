@@ -38,6 +38,7 @@ class SignInGuardTest {
         "DriveVaultLocalJobs" to "each job runs under the sign-in it was asked for (`signIn`), ended with `changed`",
         "MediaServerSources" to "told of every switch (MediaServerSwitch) and asks anew; an access counts only for the person the list names",
         // Nothing of a person:
+        "DriveVaultSession" to "which keys of a vault this phone knows, by the vault's own random id; the keys themselves go with every lock. Two people on one phone with the same vault share which devices were compared",
         "TrustedNetworkMonitor" to "the phone's own networks",
         "ApkUpdater" to "the app's own update",
     )

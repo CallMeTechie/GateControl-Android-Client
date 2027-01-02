@@ -159,6 +159,8 @@ class ChatRepository @Inject constructor(
     private var outboxJob: Job? = null
     private val lastTypingSent = ConcurrentHashMap<Long, Long>()
 
+    private val _activeWays = MutableStateFlow<Set<Long>>(emptySet())
+
     init {
         // Another server or token: the cache belongs to the old login.
         scope.launch {
@@ -850,7 +852,6 @@ class ChatRepository @Inject constructor(
      */
     fun setActivePerson(id: Long, ways: List<Long>) = activate(id, ways.filter { it != id })
 
-    private val _activeWays = MutableStateFlow<Set<Long>>(emptySet())
     /** Messenger 1.21: the other ways of the person open right now (no notification for them either). */
     val activeWays: StateFlow<Set<Long>> = _activeWays.asStateFlow()
 

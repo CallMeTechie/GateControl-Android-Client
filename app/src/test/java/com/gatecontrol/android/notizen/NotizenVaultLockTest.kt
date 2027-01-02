@@ -42,7 +42,7 @@ class NotizenVaultLockTest {
     private fun session(idleMs: Long = 15 * 60_000L, clock: () -> Long = { now }, during: () -> Unit = {}): NotizenVaultSession {
         val wrap = DVaultWrap(1, DriveVaultCrypto.wrapKey(tk, deviceKey.publicKey(), id, 1, prefix = NotesVault.PREFIX))
         coEvery { api.vaultKeys(id, any()) } answers { fetched.incrementAndGet(); during(); NResult.Ok(DVaultKeys(secondArg(), "approved", 1, listOf(wrap))) }
-        return NotizenVaultSession(api, deviceKey, clock, idleMs)
+        return NotizenVaultSession(api, deviceKey, clock, idleMs, com.gatecontrol.android.drive.vault.KnownVaultKeys(java.io.File.createTempFile("known", ".bin").apply { delete() }, com.gatecontrol.android.notizen.NotesVault.PREFIX, { it }, { it }))
     }
 
     @Test

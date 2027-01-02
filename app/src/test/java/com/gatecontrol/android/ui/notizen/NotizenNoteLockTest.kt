@@ -40,6 +40,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -64,7 +65,8 @@ class NotizenNoteLockTest {
     private val setup = SetupRepository(secure, object : LastOwner { override var owner: String? = null }).apply { save("https://one.example", "gc_one", 1) }
 
     private val cipher = AesGcmCipher { SecretKeySpec(ByteArray(32) { 9 }, "AES") }
-    private val tk = DriveVaultCrypto.newVaultKey()
+    private var tk = DriveVaultCrypto.newVaultKey()
+    private var time = 0L
     private val vid = DriveVaultCrypto.newVaultId()
     private val vault = NVault(vid, 5, "private", null, 1, null, false, emptyList(), 0)
     private val api = mockk<NotizenApi>(relaxed = true)
@@ -73,7 +75,8 @@ class NotizenNoteLockTest {
         coEvery { api.vaultKeys(vid, any()) } answers {
             NResult.Ok(DVaultKeys(secondArg(), "approved", 1, listOf(DVaultWrap(1, DriveVaultCrypto.wrapKey(tk, key.publicKey(), vid, 1, prefix = NotesVault.PREFIX)))))
         }
-        NotizenVaultSession(api, key, System::currentTimeMillis, 15 * 60_000L)
+        coEvery { api.vault(vid) } returns NResult.Ok(vault)
+        NotizenVaultSession(api, key, { time }, 15 * 60_000L, com.gatecontrol.android.drive.vault.KnownVaultKeys(java.io.File.createTempFile("known", ".bin").apply { delete() }, com.gatecontrol.android.notizen.NotesVault.PREFIX, { it }, { it }))
     }
 
     private val ref = mockk<NVaultRef> { every { id } returns vid; every { nameCipher } returns null }
@@ -146,6 +149,57 @@ class NotizenNoteLockTest {
         assertFalse(vm.ui.value.waiting || vm.ui.value.dirty)
         store.clear()
         assertEquals(1, saved.size)
+    }
+
+    @Test
+    fun `another key with the same version - what is typed stays on the page, or sealed while it locks, and is saved once confirmed`() = runBlocking {
+        val vm = opened()
+        val first = tk
+        // (the server names another key, this phone cannot tell who made it)
+        tk = DriveVaultCrypto.newVaultKey()
+        time += 31_000
+        vm.setBody("Getippt")
+        vm.saveNow()
+        kotlinx.coroutines.withTimeout(5_000) { while (vm.message.value == null || vm.ui.value.saving) kotlinx.coroutines.delay(10) }
+        assertTrue(saved.isEmpty())
+        assertEquals(NotizenVaultSession.CODE_KEY_CHECK, vm.message.value)
+        assertEquals("Getippt" to true, vm.ui.value.body to vm.ui.value.dirty)
+        session.lock()
+        assertTrue(vm.isEmpty() && vm.ui.value.waiting && saved.isEmpty())
+        session.open(vault)
+        vm.unlocked()
+        assertEquals("Getippt" to true, vm.ui.value.body to vm.ui.value.dirty)
+        assertTrue(saved.isEmpty())
+        val q = vm.keyQuestion()!!
+        var ok: Boolean? = null
+        vm.answerKey(q.copy(code = "x"), false) { ok = it }
+        assertEquals(false, ok)
+        vm.answerKey(q, false) { ok = it }
+        assertEquals(true, ok)
+        assertEquals(listOf("Titel" to "Getippt"), saved.toList())
+        assertFalse(vm.ui.value.dirty || first.contentEquals(tk))
+        assertNull(vm.keyQuestion())
+    }
+
+    @Test
+    fun `other keys are seen but do not come - the text stays on the page, however soon it is tried again`() = runBlocking {
+        val vm = opened()
+        tk = DriveVaultCrypto.newVaultKey()
+        coEvery { api.vault(vid) } returns NResult.Offline
+        time += 31_000
+        vm.setBody("Getippt")
+        repeat(3) {
+            vm.consumeMessage()
+            vm.saveNow()
+            kotlinx.coroutines.withTimeout(5_000) { while (vm.message.value == null || vm.ui.value.saving) kotlinx.coroutines.delay(10) }
+            assertEquals("stale_key", vm.message.value)
+        }
+        assertTrue(saved.isEmpty() && vm.ui.value.dirty)
+        coEvery { api.vault(vid) } returns NResult.Ok(vault)
+        vm.consumeMessage()
+        vm.saveNow()
+        kotlinx.coroutines.withTimeout(5_000) { while (vm.message.value == null || vm.ui.value.saving) kotlinx.coroutines.delay(10) }
+        assertEquals(NotizenVaultSession.CODE_KEY_CHECK, vm.message.value)
     }
 
     @Test

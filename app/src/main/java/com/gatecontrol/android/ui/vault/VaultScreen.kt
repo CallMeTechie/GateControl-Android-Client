@@ -471,6 +471,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
     val notices by viewModel.notices.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val unreadable by viewModel.unreadable.collectAsStateWithLifecycle()
+    val stuck by viewModel.stuck.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     // one tag or „Ohne Tag“ (plugin 1.7.0): kept while unlocked; the detail's chips and „Tags verwalten“ set it too
@@ -633,6 +634,7 @@ private fun VaultList(viewModel: VaultViewModel, nav: VaultNav) {
                         }
                     }
                     VaultKeyNotices(vaults, viewModel)
+                    VaultStuckNotice(stuck, viewModel::dropStuck)
                     VaultMissingNotices(state.gone, if (state.gone == null) vaults else emptyList(), entries.filter { it.pending }, onOpen = nav.entry, onDrop = viewModel::dropCopy)
                     notices.lastOrNull()?.let { n ->
                         GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) {

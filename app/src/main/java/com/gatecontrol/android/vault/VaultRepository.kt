@@ -68,6 +68,11 @@ class VaultRepository @Inject constructor(
     /** Entries that could not be decrypted (wrong key, damaged): counted, never shown as garbage. */
     private val _unreadable = MutableStateFlow(0)
     val unreadable: StateFlow<Int> = _unreadable.asStateFlow()
+    /** Waiting changes none of the keys there were opens ([waiting]). */
+    private val unopened = java.util.concurrent.ConcurrentHashMap<String, Pair<VaultJson.SaveItem, List<Int>>>()
+    private val _stuck = MutableStateFlow<Set<String>>(emptySet())
+    /** Entries whose waiting change no key of their vault opens: it is not sent, and stays until the person gives it up ([dropStuck]). */
+    val stuck: StateFlow<Set<String>> = _stuck.asStateFlow()
 
     /** Short notices for the screen (a conflict copy was made, a save was refused, …). */
     private val _notices = MutableStateFlow<List<String>>(emptyList())
@@ -100,6 +105,9 @@ class VaultRepository @Inject constructor(
 
     /** Saves of „Tags verwalten“ by entry id: a conflict changes the newer version once more instead of a copy. */
     private val retagging = HashMap<String, Retag>()
+
+    @Volatile private var askable = false
+    private val asks = java.util.concurrent.ConcurrentHashMap<String, List<Member>>()
 
     init {
         scope.launch {
@@ -587,6 +595,7 @@ class VaultRepository @Inject constructor(
             _entries.value = emptyList()
             _vaults.value = emptyList()
             _unreadable.value = 0
+            _stuck.value = emptySet()
             return@synchronized
         }
         val s = _state.value
@@ -607,7 +616,7 @@ class VaultRepository @Inject constructor(
             val (blob, rev, keyRev, vid) = if (p != null) Quad(p.blob, p.baseRev + 1, p.keyRev, p.vaultId) else Quad(item.blob ?: continue, item.rev, item.keyRev, item.vaultId)
             val v = vaultById[vid] ?: vault
             val data = decrypted[item.id]?.takeIf { it.first == blob }?.second
-                ?: decryptBlob(v, item.id, rev, keyRev, blob)?.also { decrypted[item.id] = blob to it }
+                ?: (if (p != null) waiting(v, p) else decryptBlob(v, item.id, rev, keyRev, blob))?.also { decrypted[item.id] = blob to it }
             if (data == null) {
                 unreadable++
                 continue
@@ -618,7 +627,7 @@ class VaultRepository @Inject constructor(
             if (p.id in seen) continue
             val v = vaultById[p.vaultId] ?: continue
             val data = decrypted[p.id]?.takeIf { it.first == p.blob }?.second
-                ?: decryptBlob(v, p.id, p.baseRev + 1, p.keyRev, p.blob)?.also { decrypted[p.id] = p.blob to it }
+                ?: waiting(v, p)?.also { decrypted[p.id] = p.blob to it }
                 ?: continue
             out += Entry(p.id, p.vaultId, p.baseRev, false, null, null, myUserId(), deviceName, data, pending = true)
         }
@@ -628,9 +637,12 @@ class VaultRepository @Inject constructor(
             _entries.value = emptyList()
             _vaults.value = emptyList()
             _unreadable.value = 0
+            _stuck.value = emptySet()
             return@synchronized
         }
         decrypted.keys.retainAll(out.map { it.id }.toSet())
+        unopened.keys.retainAll(pending.keys)
+        _stuck.value = if (s.gone != null) emptySet() else s.outbox.filter { stuck(it) }.map { it.id }.toSet()
         _vaults.value = views.sortedWith(compareBy({ !it.vault.personal }, { it.name.lowercase() }))
         _entries.value = out.sortedBy { it.data.title.lowercase() }
         _unreadable.value = unreadable
@@ -643,6 +655,26 @@ class VaultRepository @Inject constructor(
     fun vaultView(id: String): VaultView? = _vaults.value.firstOrNull { it.id == id }
 
     // ─── sync ───────────────────────────────────────────────────────
+
+    private fun stuck(p: VaultJson.SaveItem): Boolean {
+        val v = _state.value.vault(p.vaultId)?.takeIf { !it.missing } ?: return false
+        // (not while the vault's key is still to be looked at: then it waits for that)
+        return session.writeKey(v) != null && decrypted[p.id]?.first != p.blob && waiting(v, p) == null
+    }
+
+    /** A waiting change as it is, or null when no key here opens it: that is found out once for each change and the keys there are. */
+    private fun waiting(v: VVault, p: VaultJson.SaveItem): EntryData? {
+        val keys = session.keysOf(v)[p.keyRev].orEmpty().map { it.contentHashCode() }
+        if (unopened[p.id] == p to keys) return null
+        return plainOf(v, p).also { if (it == null) unopened[p.id] = p to keys else unopened.remove(p.id) }
+    }
+
+    /** „Verwerfen“: the waiting changes of [ids] go, as long as nothing opens them. What the server has stays. */
+    suspend fun dropStuck(ids: Set<String>) = mutex.withLock {
+        val s = _state.value
+        setState(s.copy(outbox = s.outbox.filterNot { it.id in ids && session.open && stuck(it) }))
+        rebuild()
+    }
 
     /** Starts a sync in the background (no-op while one runs). */
     fun syncNow() {
@@ -772,10 +804,6 @@ class VaultRepository @Inject constructor(
     }
 
     /**
-     * POST items for the outbox in requests ≤ ~48 KB; null when done (or nothing to do), else why not. Only while
-     * unlocked: a conflict copy or a re-encryption needs the keys, a locked sync only fetches.
-     */
-    /**
      * Before something waiting goes out: the vaults' keys as the server has them now. It compares only their generation, and
      * another key can have the same one. (Only the keys: the entries come after the saves, as always.)
      */
@@ -795,6 +823,10 @@ class VaultRepository @Inject constructor(
         }
     }
 
+    /**
+     * POST items for the outbox in requests ≤ ~48 KB; null when done (or nothing to do), else why not. Only while
+     * unlocked: a conflict copy or a re-encryption needs the keys, a locked sync only fetches.
+     */
     private suspend fun flushLocked(): Sync? {
         if (!session.open) return null
         refreshKeys()
@@ -1263,10 +1295,6 @@ class VaultRepository @Inject constructor(
 
     /** A member whose number was never compared here, or ([changed]) has another key than then. */
     data class Member(val userId: Int, val name: String, val safetyNumber: String, val changed: Boolean, internal val publicKey: String)
-
-    @Volatile private var askable = false
-
-    private val asks = java.util.concurrent.ConcurrentHashMap<String, List<Member>>()
 
     private fun checkOf(v: VVault): VaultCheck? = when {
         // (what lies here may be behind the server: nothing is asked before the first sync since it was opened is through)

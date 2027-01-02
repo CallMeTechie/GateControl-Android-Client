@@ -90,6 +90,12 @@ class PhoneCast internal constructor(
     var title: MediaTitle? = null
         private set
 
+    /** The volume the receiver was sent last in [sentSession]. */
+    private var volumeSent: Pair<Int?, Boolean>? = null
+
+    private var sentSession: String? = null
+    private var volumeJob: Job? = null
+
     init {
         scope.launch { channel.incoming.collect { onMessage(it) } }
         scope.launch { for (f in volumeChanges) applyVolume(f) }
@@ -221,12 +227,6 @@ class PhoneCast internal constructor(
         }
         if (changed) sendVolumeSoon()
     }
-
-    private var volumeJob: Job? = null
-
-    /** The volume the receiver was sent last in [sentSession]. */
-    private var volumeSent: Pair<Int?, Boolean>? = null
-    private var sentSession: String? = null
 
     private suspend fun sendVolumeSoon() {
         lock.withLock {

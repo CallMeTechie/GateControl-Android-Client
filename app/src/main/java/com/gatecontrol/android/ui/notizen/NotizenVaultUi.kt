@@ -56,6 +56,8 @@ import com.gatecontrol.android.ui.components.GcTone
 import com.gatecontrol.android.ui.components.SecureScreenEffect
 import com.gatecontrol.android.ui.components.rememberGcDeviceAuth
 import com.gatecontrol.android.ui.theme.GateControlTheme
+import com.gatecontrol.android.ui.vault.FilesKeyNotice
+import com.gatecontrol.android.ui.vault.VaultDevicesDialog
 import com.gatecontrol.android.ui.theme.MonoFontFamily
 import kotlinx.coroutines.launch
 
@@ -169,10 +171,11 @@ fun NotizenVaultScreen(onBack: () -> Unit, onOpened: () -> Unit, stayAfterUnlock
                 when (val a = ui.access) {
                     NotizenVaultSession.Access.Open -> {
                         GcBanner(tone = GcTone.Ok, icon = GcIcons.LockOpen) { Text(stringResource(R.string.notizen_tresor_open), style = MaterialTheme.typography.bodyMedium) }
+                        FilesKeyNotice(ui.name.orEmpty(), vm.session.keyQuestion(vm.vaultId), onAnswer = vm::answerKey)
                         if (ui.vault?.needsRotation == true) {
                             GcCard {
                                 Text(stringResource(R.string.notizen_tresor_rotate_hint), style = MaterialTheme.typography.bodyMedium)
-                                GcPrimaryButton(stringResource(R.string.notizen_tresor_rotate), vm::rotate, loading = ui.busy)
+                                GcPrimaryButton(stringResource(R.string.notizen_tresor_rotate), { vm.rotate() }, loading = ui.busy)
                             }
                         }
                         if (ui.requests.isNotEmpty()) {
@@ -215,4 +218,8 @@ fun NotizenVaultScreen(onBack: () -> Unit, onOpened: () -> Unit, stayAfterUnlock
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(16.dp)) { Snackbar(it) }
     }
+    ui.rotateAsk?.let { q ->
+        VaultDevicesDialog(ui.name.orEmpty(), q, notes = true, busy = ui.busy, wrongRecovery = ui.wrongRecovery, onDismiss = vm::closeRotate) { compared, key, fresh -> vm.rotate(compared, key, fresh) }
+    }
+    ui.recoveryKey?.let { key -> RecoveryKeyDialog(listOf(ui.name.orEmpty() to key), onConfirm = vm::recoveryNoted, onDismiss = null) }
 }

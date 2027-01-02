@@ -73,8 +73,8 @@
     <string name="drive_vault_revoked">Dieses Gerät wurde aus dem Tresor entfernt. Frag die Freigabe erneut an.</string>
     <string name="drive_vault_ask">Freigabe anfragen</string>
     <string name="drive_vault_pending_title">Warte auf Freigabe</string>
-    <string name="drive_vault_pending_text">Öffne den Tresor auf einem freigegebenen Gerät. Dort erscheint diese Anfrage mit einer Sicherheitszahl; gib nur frei, wenn sie mit dieser übereinstimmt:</string>
-    <string name="drive_vault_safety">Sicherheitszahl</string>
+    <string name="drive_vault_pending_text">Öffne den Tresor auf einem freigegebenen Gerät. Dort erscheint diese Anfrage mit einer Sicherheitsnummer; gib nur frei, wenn sie mit dieser übereinstimmt:</string>
+    <string name="drive_vault_safety">Sicherheitsnummer</string>
     <string name="drive_vault_check_again">Erneut prüfen</string>
     <string name="drive_vault_recover">Mit Wiederherstellungsschlüssel freischalten</string>
     <string name="drive_vault_recover_hint">56 Zeichen, z. B. R30W-5GY4-…</string>
@@ -82,11 +82,11 @@
     <string name="drive_code_recovery_key">Dieser Wiederherstellungsschlüssel passt nicht zu diesem Tresor.</string>
     <string name="drive_vault_requests">Freigabe-Anfragen</string>
     <string name="drive_vault_requests_none">Keine offenen Anfragen.</string>
-    <string name="drive_vault_request_hint">Vergleiche die Sicherheitszahl mit der, die das neue Gerät anzeigt. Gib nur frei, wenn alle vier Blöcke übereinstimmen.</string>
+    <string name="drive_vault_request_hint">Vergleiche die Sicherheitsnummer mit der, die das neue Gerät anzeigt. Gib nur frei, wenn alle vier Blöcke übereinstimmen.</string>
     <string name="drive_vault_approve">Freigeben</string>
     <string name="drive_vault_decline">Ablehnen</string>
     <string name="drive_vault_approve_title">„%1$s“ freigeben?</string>
-    <string name="drive_vault_approve_text">Zeigt das neue Gerät genau diese Sicherheitszahl?\n\n%1$s</string>
+    <string name="drive_vault_approve_text">Zeigt das neue Gerät genau diese Sicherheitsnummer?\n\n%1$s</string>
     <string name="drive_vault_approve_yes">Stimmt überein, freigeben</string>
     <string name="drive_done_approved">Gerät freigegeben.</string>
     <string name="drive_done_declined">Anfrage abgelehnt.</string>

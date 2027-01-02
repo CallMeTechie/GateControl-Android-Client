@@ -69,6 +69,10 @@ class RemoteFiles @Inject constructor(
     private var awaySince = 0L
     private var away: Job? = null
 
+    private var shared: List<Uri> = emptyList()
+
+    private var watch: Job? = null
+
     init {
         // signed out, the access withdrawn, another server or another account: area, text and transfers end now
         scope.launch { api.accessRevision.collect { mine() } }
@@ -81,9 +85,7 @@ class RemoteFiles @Inject constructor(
         return false
     }
 
-    private var watch: Job? = null
     private var preparing = 0
-    private var shared: List<Uri> = emptyList()
 
     /** Opens [t] or goes back to it; [ofTerminal]: beside the running terminal, with its ticket. Then start the page. */
     fun open(t: FilesTarget, ofTerminal: Boolean = false, share: List<Uri> = emptyList()) {

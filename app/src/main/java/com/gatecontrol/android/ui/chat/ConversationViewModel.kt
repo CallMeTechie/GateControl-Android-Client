@@ -262,6 +262,8 @@ class ConversationViewModel @Inject constructor(
 
     private fun Flow<ChatConversation?>.stateInNull(): StateFlow<ChatConversation?> = stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    @Volatile private var visible = false
+
     init {
         viewModelScope.launch(signIn) {
             while (isActive) {
@@ -284,8 +286,6 @@ class ConversationViewModel @Inject constructor(
             }
         }
     }
-
-    @Volatile private var visible = false
 
     /** Messenger 1.21: a source chip — only the messages of one kind of way (null: „Alle“). */
     fun setSource(way: String?) {

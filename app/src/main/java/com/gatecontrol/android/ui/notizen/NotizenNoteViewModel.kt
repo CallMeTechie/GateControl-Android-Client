@@ -1,5 +1,7 @@
 package com.gatecontrol.android.ui.notizen
 
+import com.gatecontrol.android.drive.vault.VaultKeyQuestion
+import com.gatecontrol.android.drive.vault.VaultRotateQuestion
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -88,7 +90,7 @@ class NotizenNoteViewModel @Inject constructor(
     private var started = false
 
     /** What was typed when the Tresor locked, as ciphertext, and which state of the text it is ([Ui.typed]). */
-    private class Sealed(val cipher: Triple<String, String, Int>, val typed: Int)
+    private class Sealed(val cipher: Triple<String, String, Int>, val typed: Int, /** Sealed with a key that may be written with. */ val mayGo: Boolean)
 
     @Volatile private var sealed: Sealed? = null
     private val closing = vault.onClosing(::close)
@@ -123,7 +125,10 @@ class NotizenNoteViewModel @Inject constructor(
                 is NResult.Ok -> {
                     show(r.value.value, r.value.offline)
                     // a change of this phone refused in the background: the person decides now
-                    if (repo.conflictFor(NotizenOutbox.NOTE, id) != null) _ui.update { it.copy(conflict = true) }
+                    repo.conflictFor(NotizenOutbox.NOTE, id)?.let { w ->
+                        // (made on this phone and never sent: there is no other text, it is only sealed again)
+                        if (w.kind == NotizenOutbox.CREATE) { if (!_ui.value.locked) keepMine() } else _ui.update { it.copy(conflict = true) }
+                    }
                 }
                 is NResult.Failed -> {
                     _ui.update { it.copy(loading = false, gone = r.http == 404) }
@@ -145,7 +150,7 @@ class NotizenNoteViewModel @Inject constructor(
             val u = _ui.value
             val vid = u.vaultId ?: return
             val unsaved = u.dirty && (u.title.isNotBlank() || u.body.isNotBlank())
-            val s = if (unsaved) Sealed(runCatching { vault.seal(vid, u.title, u.body) }.getOrNull() ?: return, u.typed) else sealed
+            val s = if (unsaved) (runCatching { vault.sealHere(vid, u.title, u.body) }.getOrNull() ?: return).let { Sealed(it.first, u.typed, it.second) } else sealed
             val before = sealed
             sealed = s
             if (!_ui.compareAndSet(u, u.copy(title = "", body = "", pictures = emptyMap(), editing = false, dirty = false, locked = true, waiting = s != null))) {
@@ -161,6 +166,8 @@ class NotizenNoteViewModel @Inject constructor(
     /** Sends what [close] sealed. While something else is being saved, that one goes on with it. */
     private suspend fun sendSealed() {
         val s = sealed ?: return
+        // a person has yet to look at the Tresor's key: it waits here until it is opened again
+        if (!s.mayGo) return
         if (_ui.value.saving) return
         if (input.changed) {
             _message.value = BoundInput.CHANGED
@@ -190,11 +197,13 @@ class NotizenNoteViewModel @Inject constructor(
     /** Title and text of a Tresor note as ciphertext: a new note, or its next version. */
     private suspend fun store(cipher: Triple<String, String, Int>): NResult<NWritten<NNote>> {
         val nbId = notebookArg
-        if (id == 0L && nbId != null) return repo.createNote(NotizenJson.vaultNoteBody(nbId, cipher.first, cipher.second, cipher.third))
+        val with = _ui.value.vaultId?.let { vault.sealedWith(it, cipher.third) }
+        if (id == 0L && nbId != null) return repo.createNote(NotizenJson.vaultNoteBody(nbId, cipher.first, cipher.second, cipher.third).apply { with?.let { add(NotizenOutbox.SEALED, it) } })
         return repo.patchNote(id, withRev().apply {
             addProperty("titleCipher", cipher.first)
             addProperty("cipher", cipher.second)
             addProperty("keyVersion", cipher.third)
+            with?.let { add(NotizenOutbox.SEALED, it) }
         })
     }
 
@@ -252,6 +261,21 @@ class NotizenNoteViewModel @Inject constructor(
             saveNow()
         } else {
             u.note?.let { show(it, u.offline) } ?: load()
+        }
+    }
+
+    /** The Tresor's key a person has to look at before anything of this note is saved. */
+    fun keyQuestion(): VaultKeyQuestion? = _ui.value.vaultId?.let { vault.keyQuestion(it) }
+
+    fun tresorName(): String = _ui.value.vaultId?.let { v -> _ui.value.notebooks.firstOrNull { it.vault?.id == v }?.vault?.let { vault.name(v, it.nameCipher) } }.orEmpty()
+
+    /** [done]: was it the answer to the key that is there now? What waited on the page is saved. */
+    fun answerKey(q: VaultKeyQuestion, deny: Boolean, done: (Boolean) -> Unit) {
+        val vid = _ui.value.vaultId ?: return
+        input.launch {
+            val ok = vault.confirmKey(vid, q.code, deny)
+            done(ok)
+            if (ok && !deny && _ui.value.dirty) save()
         }
     }
 
@@ -323,7 +347,11 @@ class NotizenNoteViewModel @Inject constructor(
     private suspend fun send(u: Ui): NResult<NWritten<NNote>>? {
         val vid = u.vaultId
         // a Tresor: only ciphertext leaves the screen (also into the outbox)
-        if (vid != null) return store(vault.seal(vid, u.title, u.body) ?: return null)
+        if (vid != null) {
+            val ready = vault.ready(vid)
+            if (ready is NResult.Failed && ready.code != "locked") return ready
+            return store(vault.seal(vid, u.title, u.body) ?: return null)
+        }
         if (id == 0L) return repo.createNote(NotizenJson.noteBody(notebookArg, repo.currentArea(), u.title.trim(), u.body))
         return repo.patchNote(id, withRev().apply { addProperty("title", u.title.trim()); addProperty("body", u.body) })
     }
@@ -380,9 +408,10 @@ class NotizenNoteViewModel @Inject constructor(
                 // (its version may be older: a new key meanwhile, `stale_key`)
                 val vid = _ui.value.vaultId
                 val body = if (vid != null) {
+                    vault.ready(vid).let { if (it is NResult.Failed && it.code != "locked") return@launch run { _message.value = it.code() } }
                     val u = _ui.value
                     val sealed = (if (u.locked) null else vault.seal(vid, u.title, u.body)) ?: return@launch locked()
-                    waiting.body?.deepCopy()?.apply { addProperty("titleCipher", sealed.first); addProperty("cipher", sealed.second); addProperty("keyVersion", sealed.third) }
+                    waiting.body?.deepCopy()?.apply { addProperty("titleCipher", sealed.first); addProperty("cipher", sealed.second); addProperty("keyVersion", sealed.third); add(NotizenOutbox.SEALED, vault.sealedWith(vid, sealed.third)) }
                 } else {
                     null
                 }
@@ -486,6 +515,7 @@ class NotizenNoteViewModel @Inject constructor(
             val up: NResult<String>
             var nameCipher: String? = null
             if (vid != null) {
+                vault.ready(vid).let { if (it is NResult.Failed && it.code != "locked") return run { _ui.update { u -> u.copy(saving = false) }; _message.value = it.code() } }
                 val sealed = vault.sealFile(vid, bytes, name) ?: run { _ui.update { it.copy(saving = false) }; locked(); return }
                 nameCipher = sealed.second
                 up = repo.api.upload(sealed.first, "application/octet-stream")
@@ -569,6 +599,11 @@ class NotizenVaultViewModel @Inject constructor(
         val busy: Boolean = false,
         val name: String? = null,
         val loading: Boolean = true,
+        /** Before a new key: what to compare first. */
+        val rotateAsk: VaultRotateQuestion? = null,
+        val wrongRecovery: Boolean = false,
+        /** A new recovery key to write down (shown once). */
+        val recoveryKey: String? = null,
     )
 
     private val _ui = MutableStateFlow(Ui())
@@ -644,11 +679,25 @@ class NotizenVaultViewModel @Inject constructor(
         }
     }
 
-    fun rotate() {
+    fun answerKey(q: VaultKeyQuestion, deny: Boolean, done: (Boolean) -> Unit) = done(session.confirmKey(vaultId, q.code, deny))
+
+    fun closeRotate() = _ui.update { it.copy(rotateAsk = null, wrongRecovery = false) }
+
+    fun recoveryNoted() = _ui.update { it.copy(recoveryKey = null) }
+
+    /** [compared]: device → the number a person compared; [recovery]: the recovery key there is, typed once; [fresh]: a new one instead. */
+    fun rotate(compared: Map<String, String> = emptyMap(), recovery: String? = null, fresh: Boolean = false) {
+        if (_ui.value.busy) return
         viewModelScope.launch {
-            _ui.update { it.copy(busy = true) }
-            val r = session.rotate(vaultId)
-            _ui.update { it.copy(busy = false) }
+            _ui.update { it.copy(busy = true, wrongRecovery = false) }
+            if (recovery != null && !session.sawRecovery(vaultId, recovery)) {
+                _ui.update { it.copy(busy = false, wrongRecovery = true) }
+                return@launch
+            }
+            val r = session.rotate(vaultId, compared, fresh)
+            val ask = if (r.code() == NotizenVaultSession.CODE_DEVICES_CHECK) session.rotateAsked(vaultId) else null
+            _ui.update { it.copy(busy = false, rotateAsk = ask, recoveryKey = r.valueOrNull()?.recoveryKey ?: it.recoveryKey) }
+            if (ask != null) return@launch
             _message.value = r.code() ?: "rotated"
             repo.touched("notebooks")
             load()

@@ -16,9 +16,15 @@ import com.gatecontrol.android.drive.DriveOfflineStore
 import com.gatecontrol.android.drive.DFolder
 import com.gatecontrol.android.drive.notOk
 import com.gatecontrol.android.drive.vault.DriveVaultCrypto.DriveVaultException
+import com.gatecontrol.android.familie.emergency.AesGcmCipher
+import com.gatecontrol.android.vault.VaultCheck
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -60,6 +66,16 @@ class DriveVaultSession @Inject constructor(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 2_000
     }
 
+    /** Which keys of the vaults this phone knows: only with those anything new is encrypted. */
+    internal var known = AesGcmCipher { AesGcmCipher.keystoreKey(KNOWN_ALIAS) }.let { c ->
+        KnownVaultKeys(File(File(context.noBackupFilesDir, "drive-vault"), "known.bin"), DriveVaultCrypto.PREFIX_DRIVE, c::encrypt, c::decrypt)
+    }
+
+    /** vault id → key version → the wrap this device's key came in, as the server named them last, and when that was. */
+    private val wraps = ConcurrentHashMap<String, Map<Int, String>>()
+    private val askedAt = ConcurrentHashMap<String, Long>()
+    internal var clock: () -> Long = android.os.SystemClock::elapsedRealtime
+
     init {
         // decrypted copies of an earlier version of the app (before Drive 1.22 there were some) and ciphertexts go
         runCatching { openDir().deleteRecursively() }
@@ -94,6 +110,94 @@ class DriveVaultSession @Inject constructor(
     }
 
     private fun tk(vaultId: String, version: Int): ByteArray? = keys.get(vaultId, version)
+
+    // ─── which key may be written with ──────────────────────────────
+
+    /** A key of the vault to encrypt with, and the wrap it came in (null: not known yet). */
+    class WriteKey internal constructor(val version: Int, val tk: ByteArray, internal val wrap: String? = null)
+
+    /** The vault's present key, when this phone knows it; else why not: `locked`, [CODE_KEY_CHECK], [CODE_KEY_HOLD]. */
+    fun writeKey(vaultId: String): DResult<WriteKey> {
+        val v = keyVersion(vaultId) ?: return DResult.Failed(CODE_LOCKED, 0)
+        // (read before the key: keys that come in meanwhile never stand beside a key of before)
+        val wrap = wraps[vaultId]?.get(v)
+        val tk = tk(vaultId, v) ?: return DResult.Failed(CODE_LOCKED, 0)
+        return when {
+            known.writable(vaultId, v, tk) -> DResult.Ok(WriteKey(v, tk, wrap))
+            known.onHold -> DResult.Failed(CODE_KEY_HOLD, 0)
+            // opened without a connection, its keys never seen from the server
+            !known.learned(vaultId) -> DResult.Offline
+            else -> DResult.Failed(CODE_KEY_CHECK, 0)
+        }
+    }
+
+    /** What a person has to look at first ([confirmKey]); null: nothing, or it is locked. */
+    fun keyQuestion(vaultId: String): VaultKeyQuestion? {
+        val v = keyVersion(vaultId) ?: return null
+        val tk = tk(vaultId, v) ?: return null
+        val check = known.check(vaultId, v, tk) ?: return null
+        return VaultKeyQuestion(check, known.code(v, tk), known.denied(vaultId, v, tk))
+    }
+
+    /** The person's answer to exactly the key that was shown; false: it is another one by now. */
+    fun confirmKey(vaultId: String, code: String, deny: Boolean = false): Boolean {
+        val v = keyVersion(vaultId) ?: return false
+        return known.confirm(vaultId, v, tk(vaultId, v) ?: return false, code, deny).also { _keysSeen.update { it + 1 } }
+    }
+
+    private val _keysSeen = MutableStateFlow(0)
+    /** Counts up whenever [keyQuestion] may answer differently. */
+    val keysSeen: StateFlow<Int> = _keysSeen.asStateFlow()
+
+    private fun learn(vaultId: String, l: List<DVaultWrap>) {
+        wraps[vaultId] = l.associate { it.keyVersion to it.wrap }
+        askedAt[vaultId] = clock()
+        val now = current[vaultId] ?: return
+        val open = l.mapNotNull { w -> tk(vaultId, w.keyVersion)?.let { KnownVaultKeys.Opened(w.keyVersion, w.wrap, it) } }
+        known.opened(vaultId, open, now, deviceKey.publicKey())
+        open.forEach { it.tk.fill(0) }
+        _keysSeen.update { it + 1 }
+    }
+
+    /**
+     * The server compares only the version of a key, and another key can have the same one: before something is written, and
+     * before a file that took its time is made one of the vault, the keys are asked for again (not more often than [KEYS_MS]).
+     */
+    private suspend fun keysNow(vaultId: String): DResult<Unit> {
+        if (!unlocked(vaultId) || known.learned(vaultId) && askedAt[vaultId]?.let { clock() - it < KEYS_MS } == true) return DResult.Ok(Unit)
+        val r = api.vaultKeys(vaultId, deviceId())
+        if (r !is DResult.Ok) return r.notOk()
+        val same = r.value.state == "approved" && r.value.keyVersion.let { it == null || it == current[vaultId] } && r.value.keys.associate { it.keyVersion to it.wrap } == wraps[vaultId]
+        // (other keys count as asked for only once they are here: [learn])
+        if (same && known.learned(vaultId)) {
+            askedAt[vaultId] = clock()
+            return DResult.Ok(Unit)
+        }
+        val again = reload(vaultId)
+        return if (again is DResult.Ok && again.value == Access.Open) DResult.Ok(Unit) else if (again is DResult.Ok) DResult.Failed(CODE_LOCKED, 0) else again.notOk()
+    }
+
+    /** The keys of [vaultId] as the server names them now ([keysNow]), before something is written. */
+    suspend fun ready(vaultId: String): DResult<Unit> = keysNow(vaultId)
+
+    /**
+     * Is [k] still the vault's key? Asked right before a file encrypted with it becomes one of the vault. What the server names is
+     * compared with the wrap [k] itself came in, so it is told also when the vault locked meanwhile or has other keys by now.
+     */
+    suspend fun stillCurrent(vaultId: String, k: WriteKey): DResult<Unit> {
+        fun same(version: Int?, wrap: String?) = (version ?: k.version) == k.version && wrap != null && wrap == k.wrap
+        if (askedAt[vaultId]?.let { clock() - it < KEYS_MS } == true && same(current[vaultId], wraps[vaultId]?.get(k.version))) return DResult.Ok(Unit)
+        val r = api.vaultKeys(vaultId, deviceId())
+        if (r !is DResult.Ok) return r.notOk()
+        if (r.value.state == "approved" && same(r.value.keyVersion, r.value.keys.firstOrNull { it.keyVersion == k.version }?.wrap)) return DResult.Ok(Unit)
+        val changed = DResult.Failed(CODE_KEY_CHANGED, 0)
+        if (!unlocked(vaultId)) return changed
+        // (the same key can come in another wrap)
+        reload(vaultId).let { if (it !is DResult.Ok) return it.notOk() }
+        val key = writeKey(vaultId)
+        if (key !is DResult.Ok) return key.notOk()
+        return if (key.value.version == k.version && key.value.tk.contentEquals(k.tk)) DResult.Ok(Unit) else changed
+    }
 
     /** Vaults that locked since they were open (or while they were being opened): only the person opens them again ([allow]). */
     private val shut = ConcurrentHashMap.newKeySet<String>()
@@ -226,6 +330,7 @@ class DriveVaultSession @Inject constructor(
                 } catch (e: DriveVaultDeviceKey.Unavailable) {
                     return@withContext DResult.Failed("decrypt", 0)
                 }
+                learn(vault.id, k.keys)
                 if (unlocked(vault.id)) DResult.Ok(Access.Open) else DResult.Failed("decrypt", 0)
             }
             is DResult.Failed -> {
@@ -358,7 +463,13 @@ class DriveVaultSession @Inject constructor(
                 val ok = api.vaultApprove(vault.id, deviceId(), wraps, recoveryAuth = auth)
                 if (ok !is DResult.Ok) return@withContext ok.notOk()
             }
-            if (lockCount.get() == at) return@withContext DResult.Ok(Access.Open)
+            known.met(vault.id, listOf(deviceId()), pub)
+            // (the first time all of them are known; else the wraps tell whether the present one follows a known one)
+            current[vault.id]?.let { now -> known.opened(vault.id, tks.map { (v, tk) -> KnownVaultKeys.Opened(v, null, tk) }, now, deviceKey.publicKey()) }
+            if (lockCount.get() == at) {
+                api.vaultKeys(vault.id, deviceId()).valueOrNull()?.let { learn(vault.id, it.keys) }
+                return@withContext DResult.Ok(Access.Open)
+            }
             // it locked meanwhile: this device is the vault's now, but it stays locked
             shut += vault.id
             keys.remove(vault.id)
@@ -377,6 +488,8 @@ class DriveVaultSession @Inject constructor(
      * The person compared [DriveVaultCrypto.safetyNumber] of [DVaultDevice.publicKey] before.
      */
     suspend fun approve(vaultId: String, device: DVaultDevice): DResult<DVaultDevice> = withContext(Dispatchers.IO) {
+        val may = keysNow(vaultId).let { if (it is DResult.Ok) writeKey(vaultId) else it }
+        if (may !is DResult.Ok) return@withContext may.notOk()
         val have = keys.all(vaultId)
         if (have.isEmpty()) return@withContext DResult.Failed("locked", 0)
         val pub = try {
@@ -384,10 +497,13 @@ class DriveVaultSession @Inject constructor(
         } catch (e: DriveVaultException) {
             return@withContext DResult.Failed("invalid", 0)
         }
+        if (DriveVaultCrypto.deviceId(pub) != device.deviceId) return@withContext DResult.Failed("invalid", 0)
         val wraps = have.entries.sortedBy { it.key }.map { (v, tk) -> DVaultWrap(v, DriveVaultCrypto.wrapKey(tk, pub, vaultId, v)).also { tk.fill(0) } }
         val r = api.vaultApprove(vaultId, device.deviceId, wraps)
         // the server wants the current version too: one this device lacks means its keys are old
         if (r is DResult.Failed && r.code == "invalid") reload(vaultId)
+        // the person compared its number: a later key change includes it without asking
+        if (r is DResult.Ok) known.met(vaultId, listOf(device.deviceId))
         r
     }
 
@@ -403,6 +519,37 @@ class DriveVaultSession @Inject constructor(
         return keys.has(vault.id, vault.keyVersion)
     }
 
+    @Volatile private var _rotateAsked: Pair<String, VaultRotateQuestion>? = null
+
+    /** What [rotate] asked for the last time it answered [CODE_DEVICES_CHECK]. */
+    fun rotateAsked(vaultId: String): VaultRotateQuestion? = _rotateAsked?.takeIf { it.first == vaultId }?.second
+
+    /** The recovery key is typed once before a new key, so that it goes on fitting: is [text] the one [rotate] asked about? */
+    suspend fun sawRecovery(vaultId: String, text: String): Boolean = withContext(Dispatchers.IO) {
+        val pub = rotateAsked(vaultId)?.recoveryPub ?: return@withContext false
+        val key = try {
+            DriveVaultCrypto.parseRecoveryKey(text)
+        } catch (e: DriveVaultException) {
+            return@withContext false
+        }
+        val pair = DriveVaultCrypto.recoveryKeyPair(key)
+        key.fill(0)
+        (DriveVaultCrypto.b64u(pair.publicKey) == pub).also { ok ->
+            pair.wipe()
+            if (ok) known.met(vaultId, recoveryPub = pub)
+        }
+    }
+
+    private fun rotateQuestion(vault: DVault, devices: List<DVaultDevice>, compared: Map<String, String>, newRecovery: Boolean): VaultRotateQuestion? {
+        val me = deviceId()
+        val ask = devices.filter { d ->
+            d.state == "approved" && d.deviceId != me && !known.knowsDevice(vault.id, d.deviceId) &&
+                compared[d.deviceId] != runCatching { DriveVaultCrypto.safetyNumber(DriveVaultCrypto.unb64u(d.publicKey)) }.getOrDefault("")
+        }
+        val recovery = vault.recoveryPub?.takeIf { !newRecovery && !known.knowsRecovery(vault.id, it) }
+        return if (ask.isEmpty() && recovery == null) null else VaultRotateQuestion(ask, recovery)
+    }
+
     /** A new vault key is in place; [recoveryKey]: a new recovery key had to be made (shown once). */
     data class Rotated(val vault: DVault, val recoveryKey: String?)
 
@@ -412,8 +559,8 @@ class DriveVaultSession @Inject constructor(
      * recovery_required` (the holder of the recovery key no longer reads the area) makes a new recovery key with the
      * wraps of every version — this device must hold them all (else `old_keys`).
      */
-    suspend fun rotate(vaultId: String): DResult<Rotated> = withContext(Dispatchers.IO) {
-        var newRecovery = false
+    suspend fun rotate(vaultId: String, compared: Map<String, String> = emptyMap(), freshRecovery: Boolean = false): DResult<Rotated> = withContext(Dispatchers.IO) {
+        var newRecovery = freshRecovery
         var last: DResult<Rotated> = DResult.Failed("conflict", 409)
         val at = lockCount.get()
         for (attempt in 0 until ROTATE_TRIES) {
@@ -421,9 +568,13 @@ class DriveVaultSession @Inject constructor(
             if (v !is DResult.Ok) return@withContext v.notOk()
             val vault = v.value
             if (!ensureKeys(vault)) return@withContext DResult.Failed("locked", 0)
+            val before = writeKey(vaultId)
+            if (before !is DResult.Ok) return@withContext before.notOk()
             val have = keys.all(vaultId)
             val devices = api.vaultDevices(vaultId)
             if (devices !is DResult.Ok) return@withContext devices.notOk()
+            // the new key goes only to devices, and for a recovery key, that were compared or seen here
+            rotateQuestion(vault, devices.value, compared, newRecovery)?.let { _rotateAsked = vaultId to it; return@withContext DResult.Failed(CODE_DEVICES_CHECK, 0) }
             val next = vault.keyVersion + 1
             val tk = DriveVaultCrypto.newVaultKey()
             val recoveryKey = if (newRecovery || vault.recoveryPub == null) DriveVaultCrypto.randomBytes(32) else null
@@ -432,14 +583,17 @@ class DriveVaultSession @Inject constructor(
                     val recovery = recoveryKey?.let { key ->
                         DriveVaultRotation.recovery(key, vaultId, have + (next to tk), next)
                     }
-                    DriveVaultRotation.rotateBody(tk, vaultId, next, devices.value, vault.recoveryPub, recovery)
+                    DriveVaultRotation.rotateBody(tk, vaultId, next, devices.value, vault.recoveryPub, recovery, before = before.value.tk)
                 } catch (e: DriveVaultException) {
                     return@withContext DResult.Failed(if (e.code == "old_keys") "old_keys" else "invalid", 0)
                 }
                 when (val r = api.vaultRotate(vaultId, body)) {
                     is DResult.Ok -> {
+                        known.made(vaultId, next, tk)
+                        known.met(vaultId, devices.value.filter { it.state == "approved" }.map { it.deviceId }, recoveryKey?.let { k -> DriveVaultCrypto.recoveryKeyPair(k).let { p -> DriveVaultCrypto.b64u(p.publicKey).also { p.wipe() } } })
                         keepSince(at, vaultId, next, tk)
                         current[vaultId] = r.value.keyVersion
+                        askedAt.remove(vaultId)
                         return@withContext DResult.Ok(Rotated(r.value, recoveryKey?.let(DriveVaultCrypto::formatRecoveryKey)))
                     }
                     is DResult.Failed -> {
@@ -471,6 +625,7 @@ class DriveVaultSession @Inject constructor(
         val v = api.vault(vaultId)
         if (v !is DResult.Ok) return@withContext v.notOk()
         if (!ensureKeys(v.value)) return@withContext DResult.Failed("locked", 0)
+        writeKey(vaultId).let { if (it !is DResult.Ok) return@withContext it.notOk() }
         val key = DriveVaultCrypto.randomBytes(32)
         try {
             val part = try {
@@ -479,7 +634,10 @@ class DriveVaultSession @Inject constructor(
                 return@withContext DResult.Failed(if (e.code == "old_keys") "old_keys" else "invalid", 0)
             }
             when (val r = api.vaultSetRecovery(vaultId, DriveJson.recoveryBody(part))) {
-                is DResult.Ok -> DResult.Ok(DriveVaultCrypto.formatRecoveryKey(key))
+                is DResult.Ok -> {
+                    known.met(vaultId, recoveryPub = part.pub)
+                    DResult.Ok(DriveVaultCrypto.formatRecoveryKey(key))
+                }
                 else -> r.notOk()
             }
         } finally {
@@ -498,6 +656,7 @@ class DriveVaultSession @Inject constructor(
         val recovery = DriveVaultCrypto.randomBytes(32)
         val rec = DriveVaultCrypto.recoveryKeyPair(recovery)
         val at = lockCount.get()
+        var mine = ""
         try {
             val body = DriveJson.vaultBody(
                 id = id,
@@ -507,10 +666,14 @@ class DriveVaultSession @Inject constructor(
                 recoveryAuth = DriveVaultCrypto.recoveryAuth(recovery),
                 recoveryWrap = DriveVaultCrypto.wrapChecked(tk, rec, id, 1),
                 device = deviceBody(),
-                wrap = wrapForMe(tk, deviceKey.publicKey(), id, 1),
+                wrap = wrapForMe(tk, deviceKey.publicKey(), id, 1).also { mine = it },
             )
             when (val r = api.createVault(body)) {
                 is DResult.Ok -> {
+                    known.made(id, 1, tk)
+                    wraps[id] = mapOf(1 to mine)
+                    askedAt[id] = clock()
+                    known.met(id, listOf(deviceId()), DriveVaultCrypto.b64u(rec.publicKey))
                     keepSince(at, id, 1, tk)
                     if (!keys.has(id)) shut += id
                     current[id] = r.value.vault.keyVersion
@@ -607,15 +770,16 @@ class DriveVaultSession @Inject constructor(
             }
     }
 
-    private fun encryptName(vaultId: String, name: String): Pair<String, Int>? {
-        val v = keyVersion(vaultId) ?: return null
-        val tk = tk(vaultId, v) ?: return null
-        return DriveVaultCrypto.encryptName(tk, vaultId, v, name) to v
+    private fun encryptName(vaultId: String, name: String): DResult<Pair<String, Int>> = when (val k = writeKey(vaultId)) {
+        is DResult.Ok -> DResult.Ok(DriveVaultCrypto.encryptName(k.value.tk, vaultId, k.value.version, name) to k.value.version)
+        else -> k.notOk()
     }
 
     /** Tries [block] with the current key; after `409 stale_key` once more with the keys loaded again. */
     private suspend fun <T> fresh(vaultId: String, block: suspend () -> DResult<T>): DResult<T> {
+        keysNow(vaultId).let { if (it !is DResult.Ok) return it.notOk() }
         val r = block()
+        if (r is DResult.Failed && r.code == CODE_KEY_CHANGED) return block()
         if (r is DResult.Failed && r.http == 409 && DriveJson.staleKey(r.body)) {
             DriveJson.staleKeyVersion(r.body)?.let { current[vaultId] = it }
             val again = reload(vaultId)
@@ -626,14 +790,14 @@ class DriveVaultSession @Inject constructor(
     }
 
     suspend fun createFolder(vaultId: String, parentId: Long, name: String): DResult<DNode> = fresh(vaultId) {
-        val (cipher, v) = encryptName(vaultId, name.trim()) ?: return@fresh DResult.Failed("locked", 0)
+        val (cipher, v) = encryptName(vaultId, name.trim()).let { if (it is DResult.Ok) it.value else return@fresh it.notOk() }
         api.createVaultFolder(parentId, cipher, v)
     }
 
     suspend fun rename(node: DNode, name: String): DResult<DNode> {
         val vaultId = node.vaultId ?: return DResult.Failed("invalid", 0)
         return fresh(vaultId) {
-            val (cipher, _) = encryptName(vaultId, name.trim()) ?: return@fresh DResult.Failed("locked", 0)
+            val (cipher, _) = encryptName(vaultId, name.trim()).let { if (it is DResult.Ok) it.value else return@fresh it.notOk() }
             api.renameVault(node.id, cipher)
         }
     }
@@ -666,8 +830,8 @@ class DriveVaultSession @Inject constructor(
         val opaque = version?.takeIf { it.vaultId == vaultId && !it.isDir }?.name?.takeIf { OPAQUE.matches(it) }
         if (version != null && opaque == null) return@withContext DResult.Failed("invalid", 0)
         fresh(vaultId) {
-            val v = keyVersion(vaultId) ?: return@fresh DResult.Failed("locked", 0)
-            val tk = tk(vaultId, v) ?: return@fresh DResult.Failed("locked", 0)
+            val k = writeKey(vaultId).let { if (it is DResult.Ok) it.value else return@fresh it.notOk() }
+            val (v, tk) = k.version to k.tk
             val dir = upDir().apply { mkdirs() }
             val tmp = File.createTempFile("upload", ".gcdv", dir)
             val digest = MessageDigest.getInstance("SHA-256")
@@ -691,6 +855,7 @@ class DriveVaultSession @Inject constructor(
                 val total = length.coerceAtLeast(1)
                 val media = api.upload(tmp, "application/octet-stream") { sent -> onProgress(0.5f + 0.5f * sent / total) }
                 if (media !is DResult.Ok) return@fresh media.notOk()
+                stillCurrent(vaultId, k).let { if (it !is DResult.Ok) return@fresh it.notOk() }
                 val cipher = DriveVaultCrypto.encryptName(tk, vaultId, v, name)
                 when (val r = api.commitVault(media.value, parentId, cipher, v, null, opaqueName = opaque)) {
                     is DResult.Ok -> if (DriveVaultMove.verified(r.value.first, length, sha256)) {
@@ -931,6 +1096,16 @@ class DriveVaultSession @Inject constructor(
         const val CODE_NO_LOCK = "no_screen_lock"
         /** `upload`: the vault's answer is not the file sent (size or SHA-256) — the original stays. */
         const val CODE_VERIFY = "verify"
+        /** The vault has a key a person has to look at first ([keyQuestion]). */
+        const val CODE_KEY_CHECK = "vault_key_check"
+        /** What this phone knows of the keys cannot be read at the moment. */
+        const val CODE_KEY_HOLD = "vault_key_hold"
+        /** Before a new key: devices or a recovery key to confirm ([rotateAsked]). */
+        const val CODE_DEVICES_CHECK = "vault_devices_check"
+        /** The vault got another key while a file was on its way. */
+        const val CODE_KEY_CHANGED = "vault_key_changed"
+        private const val KNOWN_ALIAS = "gatecontrol_drive_vault_known"
+        private const val KEYS_MS = 30_000L
         private const val PLATFORM = "android"
         private const val ROTATE_TRIES = 3
         /** The opaque name of a vault node (32 hex characters, plugin `vault.js` OPAQUE_RE). */
