@@ -314,10 +314,10 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
     @Synchronized
     fun askedCode(v: VVault): String? = if (check(v) != null) asked(v)?.let(VaultTrust::codeOf) else null
 
-    /** Does the key asked about ([askedCode]), and no other one, open this? */
+    /** An entry as the key asked about ([askedCode]), and no other one, opens it; null when it does not. */
     @Synchronized
-    fun askedOpens(v: VVault, id: String, rev: Int, blob: String): Boolean =
-        asked(v)?.let { key -> runCatching { VaultCrypto.decryptItemJson(key, v.id, id, rev, blob) }.isSuccess } == true
+    fun openAsked(v: VVault, id: String, rev: Int, blob: String): EntryData? =
+        asked(v)?.let { key -> runCatching { EntryData.fromJson(VaultCrypto.decryptItemJson(key, v.id, id, rev, blob)) }.getOrNull() }
 
     /** A person said who made the key that was shown as [code] — or, [deny], that nobody did. False: it is another one by now. */
     @Synchronized

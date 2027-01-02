@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -72,7 +75,8 @@ internal fun VaultKeyDialog(name: String, q: VaultRepository.Question, onLater: 
     var changed by remember(q) { mutableStateOf(false) }
     val members = q.check == VaultCheck.MEMBERS
     val back = q.check == VaultCheck.EARLIER
-    val wrong = q.own == VaultRepository.Own.OPENS_NOT
+    val wrong = q.own?.none == true
+    val part = q.own?.takeIf { !it.all && !it.none }
     val asked = if (members) q.members.map { it.userId } else listOf(0)
     fun answer(deny: Boolean) {
         busy = true
@@ -100,12 +104,26 @@ internal fun VaultKeyDialog(name: String, q: VaultRepository.Question, onLater: 
                             Text(stringResource(R.string.vault_key_own_not_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                             Text(stringResource(R.string.vault_key_own_not_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         }
+                    } else if (part != null) {
+                        GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(R.string.vault_key_own_part_title, part.titles.size, part.total), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                                Text(stringResource(R.string.vault_key_own_part_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                        // all of them: only so one sees whether something is missing
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(max = 200.dp).border(1.dp, x.border, RoundedCornerShape(12.dp)).verticalScroll(rememberScrollState()).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            part.titles.forEach { Text("•  $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface) }
+                        }
                     } else {
-                        Text(stringResource(if (q.own == VaultRepository.Own.EMPTY) R.string.vault_key_own_empty_title else if (q.own != null) R.string.vault_key_own_ask_title else if (back) R.string.vault_key_back_ask_title else R.string.vault_key_ask_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                        Text(stringResource(if (q.own == VaultRepository.Own.EMPTY) R.string.vault_key_own_empty_text else if (q.own != null) R.string.vault_key_own_ask_text else R.string.vault_key_ask_text))
+                        Text(stringResource(if (q.own?.empty == true) R.string.vault_key_own_empty_title else if (q.own != null) R.string.vault_key_own_ask_title else if (back) R.string.vault_key_back_ask_title else R.string.vault_key_ask_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(stringResource(if (q.own?.empty == true) R.string.vault_key_own_empty_text else if (q.own != null) R.string.vault_key_own_ask_text else R.string.vault_key_ask_text))
                     }
                     if (back) Text(stringResource(R.string.vault_key_back_after))
-                    if (!wrong) Sure(stringResource(if (q.own == VaultRepository.Own.EMPTY) R.string.vault_key_own_empty_sure else if (q.own != null) R.string.vault_key_own_sure else if (back) R.string.vault_key_back_sure else R.string.vault_key_sure), 0 in sure) { sure = if (it) setOf(0) else emptySet() }
+                    if (!wrong) Sure(stringResource(if (q.own?.empty == true) R.string.vault_key_own_empty_sure else if (part != null) R.string.vault_key_own_part_sure else if (q.own != null) R.string.vault_key_own_sure else if (back) R.string.vault_key_back_sure else R.string.vault_key_sure), 0 in sure) { sure = if (it) setOf(0) else emptySet() }
                 }
                 if (changed) Text(stringResource(R.string.vault_key_changed), color = MaterialTheme.colorScheme.error)
             }

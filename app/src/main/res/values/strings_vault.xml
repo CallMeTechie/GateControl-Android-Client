@@ -519,5 +519,8 @@
     <string name="vault_key_own_empty_text">So the app cannot check the key against your entries. If you already had entries here, do not agree and tell the administrator.</string>
     <string name="vault_key_own_empty_sure">I had no entries here yet</string>
     <string name="vault_key_own_not_title">The key does not fit your entries</string>
-    <string name="vault_key_own_not_text">It does not open all entries on this phone. So the app does not accept it. Do not enter anything new for now and tell the administrator.</string>
+    <string name="vault_key_own_not_text">It does not open any of the entries on this phone. So the app does not accept it. Do not enter anything new for now and tell the administrator.</string>
+    <string name="vault_key_own_part_title">The key opens %1$d of %2$d entries</string>
+    <string name="vault_key_own_part_text">The others may be damaged. But it can also be somebody else’s key. Go through the titles: if something is missing or you do not know them, do not agree and tell the administrator. Nothing is deleted.</string>
+    <string name="vault_key_own_part_sure">These are my entries</string>
 </resources>

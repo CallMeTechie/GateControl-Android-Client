@@ -519,5 +519,8 @@
     <string name="vault_key_own_empty_text">Deshalb kann die App den Schlüssel nicht an deinen Einträgen prüfen. Hattest du hier schon Einträge, stimm nicht zu und sag dem Administrator Bescheid.</string>
     <string name="vault_key_own_empty_sure">Ich hatte hier noch keine Einträge</string>
     <string name="vault_key_own_not_title">Der Schlüssel passt nicht zu deinen Einträgen</string>
-    <string name="vault_key_own_not_text">Er öffnet nicht alle Einträge, die auf diesem Handy liegen. Die App nimmt ihn deshalb nicht. Gib vorerst nichts Neues ein und sag dem Administrator Bescheid.</string>
+    <string name="vault_key_own_not_text">Er öffnet keinen der Einträge, die auf diesem Handy liegen. Die App nimmt ihn deshalb nicht. Gib vorerst nichts Neues ein und sag dem Administrator Bescheid.</string>
+    <string name="vault_key_own_part_title">Der Schlüssel öffnet %1$d von %2$d Einträgen</string>
+    <string name="vault_key_own_part_text">Die übrigen sind vielleicht beschädigt. Es kann aber auch ein fremder Schlüssel sein. Sieh die Titel durch: Fehlt etwas oder kennst du sie nicht, stimm nicht zu und sag dem Administrator Bescheid. Gelöscht wird nichts.</string>
+    <string name="vault_key_own_part_sure">Das sind meine Einträge</string>
 </resources>

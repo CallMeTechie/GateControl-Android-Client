@@ -807,7 +807,9 @@ class VaultRepository @Inject constructor(
             for (p in _state.value.sendable()) {
                 if (p.id in held || p in refusedNow) continue
                 // a person has yet to look at the vault's new key: it waits here
-                if (_state.value.vault(p.vaultId)?.let { session.writeKey(it) == null } == true) continue
+                // (and what could not be encrypted with that key stays here: nobody there could open it)
+                val v = _state.value.vault(p.vaultId)
+                if (v != null && session.writeKey(v).let { it == null || p.keyRev != it.rev || !opens(it.key, v.id, p.id, p.baseRev + 1, p.blob) }) continue
                 val b = VaultJson.saveItemBytes(p)
                 if (batch.isNotEmpty() && (bytes + b > BATCH_BYTES || batch.size >= BATCH_ITEMS)) break
                 batch += p
@@ -1277,16 +1279,27 @@ class VaultRepository @Inject constructor(
     /** What is asked about vault [id]: [code] names the new key that is shown, [members] whose numbers are to be compared. */
     data class Question(val check: VaultCheck?, val code: String? = null, val denied: Boolean = false, val members: List<Member> = emptyList(), val own: Own? = null)
 
-    /** The personal vault: nobody else can be asked, its entries tell. Its key never changes, so the right one opens all of them. */
-    enum class Own { OPENS, OPENS_NOT, EMPTY }
+    /**
+     * The personal vault: nobody else can be asked, its entries tell. [total] of them lie here, [titles] are those the key asked
+     * about opens, and no other key. Its key never changes, so the right one opens all but damaged ones.
+     */
+    data class Own(val total: Int, val titles: List<String>) {
+        val empty get() = total == 0
+        val all get() = titles.size == total
+        val none get() = titles.isEmpty() && total > 0
+    }
 
     private fun ownOf(v: VVault): Own? {
         if (!v.personal) return null
         val s = _state.value
-        // as they lie here, with this key only: what the list shows may come from another one
-        val all = s.items.values.filter { it.vaultId == v.id && !it.purged && it.blob != null }.map { session.askedOpens(v, it.id, it.rev, it.blob!!) } +
-            s.outbox.filter { it.vaultId == v.id }.map { session.askedOpens(v, it.id, it.baseRev + 1, it.blob) }
-        return if (all.isEmpty()) Own.EMPTY else if (all.all { it }) Own.OPENS else Own.OPENS_NOT
+        // as they lie here; an entry with a change that waits counts once, and only when both open
+        val opened = HashMap<String, EntryData?>()
+        for (i in s.items.values) if (i.vaultId == v.id && !i.purged && i.blob != null) opened[i.id] = session.openAsked(v, i.id, i.rev, i.blob)
+        for (p in s.outbox) if (p.vaultId == v.id) {
+            val d = session.openAsked(v, p.id, p.baseRev + 1, p.blob)
+            opened[p.id] = if (p.id in opened && opened[p.id] == null) null else d
+        }
+        return Own(opened.size, opened.values.mapNotNull { it?.title }.sortedBy { it.lowercase() })
     }
 
     fun question(id: String): Question {
@@ -1303,7 +1316,7 @@ class VaultRepository @Inject constructor(
         val done = mutex.withLock {
             val v = _state.value.vault(id) ?: return@withLock false
             when (q.check) {
-                VaultCheck.KEY, VaultCheck.EARLIER -> (deny || ownOf(v).let { it == q.own && it != Own.OPENS_NOT }) && session.confirm(v, q.code ?: return@withLock false, deny)
+                VaultCheck.KEY, VaultCheck.EARLIER -> (deny || ownOf(v).let { it == q.own && it?.none != true }) && session.confirm(v, q.code ?: return@withLock false, deny)
                 VaultCheck.MEMBERS -> (checkOf(v) == VaultCheck.MEMBERS && asks[id] == q.members).also { same ->
                     if (same) {
                         q.members.forEach { session.compared(id, it.userId, it.publicKey) }

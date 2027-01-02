@@ -637,13 +637,21 @@ class VaultKnownKeysTest {
         }
     }
 
+    private fun mineItem(key: ByteArray, title: String) = VaultCrypto.newId().let { VItem(it, own.id, 1, 1, VaultCrypto.encryptItemJson(key, own.id, it, 1, EntryData("note", title).toJson()), "live", null, null, 7, null, 9) }
+
     @Test
-    fun `the personal vault, its record is gone - accepted only when the key that is named opens all entries here`() = runBlocking {
-        fun mineItem(key: ByteArray, title: String) = VaultCrypto.newId().let { VItem(it, own.id, 1, 1, VaultCrypto.encryptItemJson(key, own.id, it, 1, EntryData("note", title).toJson()), "live", null, null, 7, null, 9) }
+    fun `the personal vault, its record is gone - the key that is named has to open entries here, a part of them is said`() = runBlocking {
         val bank = mineItem(mine.personalKey, "Bank")
-        for ((how, want) in listOf("right" to VaultRepository.Own.OPENS, "another" to VaultRepository.Own.OPENS_NOT, "another with entries of its own" to VaultRepository.Own.OPENS_NOT, "empty" to VaultRepository.Own.EMPTY)) {
+        val damaged = mineItem(mine.personalKey, "x").let { it.copy(blob = it.blob!!.reversed()) }
+        for ((how, want) in listOf(
+            "right" to VaultRepository.Own(1, listOf("Bank")),
+            "right, one is damaged" to VaultRepository.Own(2, listOf("Bank")),
+            "another" to VaultRepository.Own(1, emptyList()),
+            "another with an entry of its own" to VaultRepository.Own(2, listOf("Untergeschoben")),
+            "empty" to VaultRepository.Own(0, emptyList()),
+        )) {
             vaults = listOf(own, family)
-            items = if (how == "empty") emptyList() else listOf(bank)
+            items = when (how) { "empty" -> emptyList(); "right, one is damaged" -> listOf(bank, damaged); else -> listOf(bank) }
             opened()
             File(context.filesDir, "vault").listFiles()!!.single { it.name.startsWith("known-") }.delete()
             val repo = opened()
@@ -656,10 +664,35 @@ class VaultKnownKeysTest {
             }
             val q = repo.question(own.id)
             assertEquals(how, VaultCheck.KEY to want, q.check to q.own)
-            assertEquals(how, want != VaultRepository.Own.OPENS_NOT, repo.answer(own.id, q))
-            // … nor by claiming something else than what is the case
-            if (want == VaultRepository.Own.OPENS_NOT) assertFalse(how, repo.answer(own.id, q.copy(own = VaultRepository.Own.OPENS)))
-            assertEquals(how, want != VaultRepository.Own.OPENS_NOT, repo.vaultView(own.id)!!.check == null)
+            // claiming something else than what is the case does not help
+            assertFalse(how, repo.answer(own.id, q.copy(own = VaultRepository.Own(1, listOf("Bank", "x")))))
+            assertEquals(how, !want.none, repo.answer(own.id, q))
+            assertEquals(how, want.none, repo.vaultView(own.id)!!.check != null)
+            repo.background?.join()
+            assertEquals("nothing is deleted: $how", items.size, repo.state.value.items.values.count { it.vaultId == own.id })
+            File(context.filesDir, "vault").listFiles()!!.forEach { it.delete() }
+        }
+    }
+
+    @Test
+    fun `the personal vault - an entry with a change that waits counts once and only when both open, one the key does not open stays here`() = runBlocking {
+        val id = VaultCrypto.newId()
+        fun blob(key: ByteArray, rev: Int, title: String) = VaultCrypto.encryptItemJson(key, own.id, id, rev, EntryData("note", title).toJson())
+        for (both in listOf(true, false)) {
+            val item = VItem(id, own.id, 1, 1, blob(mine.personalKey, 1, "Bank"), "live", null, null, 7, null, 9)
+            vaults = listOf(own)
+            items = listOf(item, mineItem(mine.personalKey, "E-Mail"))
+            saved.clear()
+            VaultStore(context, setup).save(
+                VaultState(mine.record(), true, 50, listOf(own), items.associateBy { it.id }, listOf(VaultJson.SaveItem(id, own.id, blob(if (both) mine.personalKey else next, 2, "Bank neu"), 1, 1)), 1, hadKeys = true), setup.signIn().owner,
+            )
+            val repo = opened()
+            val q = repo.question(own.id)
+            assertEquals(VaultRepository.Own(2, if (both) listOf("Bank neu", "E-Mail") else listOf("E-Mail")), q.own)
+            assertTrue(repo.answer(own.id, q))
+            repo.synced()
+            assertEquals(if (both) 1 else 0, saved.size)
+            assertEquals(if (both) 0 else 1, repo.unsent())
             File(context.filesDir, "vault").listFiles()!!.forEach { it.delete() }
         }
     }
