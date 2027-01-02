@@ -458,6 +458,9 @@ fun VaultBackupImportSheet(
     val msgReadOnly = stringResource(R.string.vault_save_readonly)
     val msgTooLarge = stringResource(R.string.vault_save_too_large)
     val msgLocked = stringResource(R.string.vault_save_locked)
+    val msgKeyFirst = stringResource(R.string.vault_key_first)
+    val msgOnHold = stringResource(R.string.vault_key_on_hold)
+    val msgUnknownKey = stringResource(R.string.vault_key_unknown)
     val msgSaved = stringResource(R.string.vault_bk_saved)
     val msgDeleted = stringResource(R.string.vault_bk_deleted)
     val msgDeleteFailed = stringResource(R.string.vault_bk_delete_failed)
@@ -533,9 +536,9 @@ fun VaultBackupImportSheet(
                 VaultRepository.Save.ReadOnly -> error = msgReadOnly
                 VaultRepository.Save.TooLarge -> error = msgTooLarge
                 VaultRepository.Save.Locked -> error = msgLocked
-                VaultRepository.Save.KeyCheck -> error = context.getString(R.string.vault_key_first)
-                VaultRepository.Save.OnHold -> error = context.getString(R.string.vault_key_on_hold)
-                VaultRepository.Save.UnknownKey -> error = context.getString(R.string.vault_key_unknown)
+                VaultRepository.Save.KeyCheck -> error = msgKeyFirst
+                VaultRepository.Save.OnHold -> error = msgOnHold
+                VaultRepository.Save.UnknownKey -> error = msgUnknownKey
                 is VaultRepository.Save.Changed -> error = null
             }
         }
