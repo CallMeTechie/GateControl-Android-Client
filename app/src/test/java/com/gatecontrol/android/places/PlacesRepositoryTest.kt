@@ -70,6 +70,16 @@ class PlacesRepositoryTest {
     }
 
     @Test
+    fun `a refusal nobody knows leaves the copy`() = runTest {
+        stored["profile_places_v1"] = MyPlaces.encodeCache(MyPlaces.list(json(list))!!, owner)
+        for (body in listOf("""{"ok":false,"error":"Gerade nicht"}""", """{"ok":false,"code":"something_new"}""")) {
+            coEvery { api.getMyPlaces() } returns error(403, body)
+            assertEquals(listOf("Arbeit"), repo().refresh().places.map { it.name })
+        }
+        assertTrue(stored.isNotEmpty())
+    }
+
+    @Test
     fun `an older server hides the page, a token without a user too`() = runTest {
         coEvery { api.getMyPlaces() } returns error(404, "{}")
         assertEquals(PlacesSupport.UNSUPPORTED, repo().refresh().support)

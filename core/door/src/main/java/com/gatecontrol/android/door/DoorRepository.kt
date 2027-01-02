@@ -76,7 +76,7 @@ class DoorRepository @Inject constructor(
             }
             is DoorResult.Failed -> {
                 // No right any more, plugin gone or licence ended: forget what the device kept.
-                if (r.http == 403 || r.http == 404) clear()
+                if (r.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(r.http, r.code)) clear()
                 r
             }
             DoorResult.Offline -> {

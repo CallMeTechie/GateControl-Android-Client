@@ -70,6 +70,14 @@ class ProfileRepositoryTest {
     }
 
     @Test
+    fun `a refusal nobody knows forgets nothing`() = runTest {
+        cache.value = "x"
+        coEvery { api.getMyProfile() } returns Response.error(403, """{"ok":false,"error":"Gerade nicht"}""".toResponseBody("application/json".toMediaType()))
+        repo().refresh()
+        assertEquals("x", cache.value)
+    }
+
+    @Test
     fun `machine tokens have no profile`() = runTest {
         coEvery { api.getMyProfile() } returns Response.error(403, """{"ok":false,"code":"NO_USER"}""".toResponseBody("application/json".toMediaType()))
         assertEquals(ProfileSupport.NO_USER, repo().refresh().support)

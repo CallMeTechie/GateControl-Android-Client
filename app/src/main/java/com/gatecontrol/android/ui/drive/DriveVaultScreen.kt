@@ -699,7 +699,7 @@ class DriveVaultViewModel @Inject constructor(
             val kept = if (v is DResult.Offline) withContext(Dispatchers.IO) { session.offlineVault(vaultId) } else null
             if (v !is DResult.Ok && kept == null) {
                 // the vault gone or no longer mine: what this phone kept of it offline goes
-                if (v is DResult.Failed && (v.http == 403 || v.http == 404)) withContext(Dispatchers.IO) { offlineStore.vaultRevoked(vaultId) }
+                if (v is DResult.Failed && (v.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(v.http, v.code))) withContext(Dispatchers.IO) { offlineStore.vaultRevoked(vaultId) }
                 _ui.value = Ui.Error(v.errorCode() ?: "failed")
                 return@launch
             }

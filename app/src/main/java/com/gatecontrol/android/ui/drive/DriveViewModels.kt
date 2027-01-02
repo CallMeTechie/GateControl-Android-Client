@@ -216,7 +216,7 @@ class DriveHomeViewModel @Inject constructor(
                 when (val r = api.dirs(id, apart)) {
                     is DResult.Ok -> _children.update { it + (id to r.value) }
                     // gone or no longer readable: closed for good
-                    is DResult.Failed -> if (r.http == 404 || r.http == 403) {
+                    is DResult.Failed -> if (r.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(r.http, r.code)) {
                         _children.update { it + (id to emptyList()) }
                         _expanded.update { it - id }
                         prefs.edit().putStringSet(KEY_TREE, DriveTree.encode(_expanded.value)).apply()

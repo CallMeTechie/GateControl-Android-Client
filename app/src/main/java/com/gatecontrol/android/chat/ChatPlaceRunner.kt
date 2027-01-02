@@ -199,7 +199,7 @@ class ChatPlaceMessagesRepository @Inject constructor(
         if (r is ChatResult.Ok) kept { store(r.value) }
         // 404/403 while the profile still says `placeMessages` (the messenger restarting, a proxy in between): the copy
         // on the phone stays and keeps watching — only a profile without the feature (or another login) clears it
-        else if (r is ChatResult.Failed && (r.http == 404 || r.http == 403) && featureOn() != true) kept { clear() }
+        else if (r is ChatResult.Failed && (r.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(r.http, r.code)) && featureOn() != true) kept { clear() }
         r
     }
 

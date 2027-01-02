@@ -210,7 +210,7 @@ class PluginDirectory @Inject constructor(
             val next = when {
                 response.isSuccessful -> PluginAvailability.from(response.body()?.plugins.orEmpty())
                 // Older server, no owner or scope: no plugins for this app.
-                response.code() == 404 || response.code() == 401 || response.code() == 403 -> PluginAvailability.NONE
+                response.code() == 404 || com.gatecontrol.android.network.ServerAnswers.refused(response) -> PluginAvailability.NONE
                 else -> return false
             }
             setupRepository.keep(signIn) {

@@ -146,6 +146,9 @@ class ChatLogicTest {
         assertEquals(OutboxStep.Retry(10_000), ChatOutboxLogic.step(ChatResult.Failed("http_503", 503), 2, false, 0))
         assertEquals(OutboxStep.Retry(20_000), ChatOutboxLogic.step(ChatResult.Failed("rate_limited", 429), 3, false, 0))
         assertEquals(OutboxStep.GiveUp("readonly"), ChatOutboxLogic.step(ChatResult.Failed("readonly", 403), 1, false, 0))
+        // a refusal without a code is shown, one of the sign-in waits for the next sign-in
+        assertEquals(OutboxStep.GiveUp("http_403"), ChatOutboxLogic.step(ChatResult.Failed("http_403", 403), 1, false, 0))
+        assertTrue(ChatOutboxLogic.step(ChatResult.Failed("account_disabled", 403), 1, false, 0).let { it is OutboxStep.Retry && !it.counts })
         assertEquals(OutboxStep.GiveUp("not_found"), ChatOutboxLogic.step(ChatResult.Failed("not_found", 404), 1, false, 0))
         assertEquals(OutboxStep.GiveUp("http_413"), ChatOutboxLogic.step(ChatResult.Failed("http_413", 413), 1, false, 0))
         assertEquals(OutboxStep.Reupload, ChatOutboxLogic.step(ChatResult.Failed("media_invalid", 409), 1, true, 0))

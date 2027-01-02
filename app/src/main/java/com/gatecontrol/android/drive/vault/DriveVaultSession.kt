@@ -219,7 +219,7 @@ class DriveVaultSession @Inject constructor(
             }
             is DResult.Failed -> {
                 // the device or the vault unknown, or the vault no longer mine: nothing of it stays offline
-                if (r.code == "not_found" || r.http == 404 || r.http == 403) offline.vaultRevoked(vault.id)
+                if (r.code == "not_found" || r.http == 404 || com.gatecontrol.android.network.ServerAnswers.refused(r.http, r.code)) offline.vaultRevoked(vault.id)
                 if (r.code == "not_found") DResult.Ok(Access.Unknown(revoked = false)) else r
             }
             DResult.Offline -> openOffline(vault.id)
