@@ -365,7 +365,7 @@ fun NotizenTaskScreen(nav: NotizenNav, vm: NotizenTaskViewModel = hiltViewModel(
                         NCheck(d.task.done, stringResource(R.string.notizen_mark_done), if (d.task.canComplete) vm::complete else null)
                         androidx.compose.foundation.text.BasicTextField(
                             title,
-                            { title = it.take(500) },
+                            { title = it.take(500); vm.typing("title", title) },
                             readOnly = ro,
                             textStyle = MaterialTheme.typography.headlineSmall.copy(
                                 fontWeight = FontWeight.Bold,
@@ -507,7 +507,7 @@ fun NotizenTaskScreen(nav: NotizenNav, vm: NotizenTaskViewModel = hiltViewModel(
                 item {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.notizen_note), style = MaterialTheme.typography.titleSmall)
-                        OutlinedTextField(note, { note = it.take(20_000) }, readOnly = ro, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).onFocusLost { vm.setNote(note) }, placeholder = { Text(stringResource(R.string.notizen_note_hint)) })
+                        OutlinedTextField(note, { note = it.take(20_000); vm.typing("note", note) }, readOnly = ro, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).onFocusLost { vm.setNote(note) }, placeholder = { Text(stringResource(R.string.notizen_note_hint)) })
                         val src = d.sourceItem
                         if (src != null && d.task.deadline == null) Text(stringResource(R.string.notizen_done_there, src.sourceLabel), style = MaterialTheme.typography.bodySmall, color = x.muted)
                     }

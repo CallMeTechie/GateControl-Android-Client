@@ -106,7 +106,8 @@ class NotizenNoteLockTest {
         every { r.saveLater(any(), any()) } answers { val block = secondArg<suspend () -> Unit>(); CoroutineScope(Dispatchers.Unconfined).launch { block() }; Unit }
     }
 
-    @BeforeEach fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    private val main = UnconfinedTestDispatcher()
+    @BeforeEach fun setUp() = Dispatchers.setMain(main)
     @AfterEach fun tearDown() = Dispatchers.resetMain()
 
     private val store = ViewModelStore()
@@ -215,5 +216,128 @@ class NotizenNoteLockTest {
             assertEquals("Ganz neu", vm.ui.value.body)
             store.clear()
         }
+    }
+
+    // ── saved by itself, a pause after typing ───────────────
+
+    /** An ordinary note, or one of a Tresor. */
+    private suspend fun note(tresor: Boolean): NotizenNoteViewModel {
+        if (!tresor) {
+            coEvery { repo.note(7) } answers {
+                NResult.Ok(NCached(note("", "", 1).let { n -> n.copy(summary = n.summary.copy(encrypted = false, title = "Titel", titleCipher = null), body = "Text", cipher = null) }, false))
+            }
+            coEvery { repo.patchNote(7, any()) } coAnswers {
+                val b = secondArg<JsonObject>()
+                saved += b.get("title").asString to b.get("body").asString
+                // (a request can be broken off, as a real one)
+                kotlinx.coroutines.yield()
+                if (answer(saved.size)) NResult.Ok(NWritten(7, null, false)) else NResult.Offline
+            }
+        }
+        return opened()
+    }
+
+    private fun pause(ms: Long = 1_501) {
+        main.scheduler.advanceTimeBy(ms)
+        main.scheduler.runCurrent()
+    }
+
+    @Test
+    fun `typed on while it is being saved by itself - all of it is saved`() = runBlocking {
+        for (tresor in listOf(false, true)) {
+            saved.clear()
+            val going = CompletableDeferred<Unit>()
+            answer = { if (it == 1) going.await(); true }
+            val vm = note(tresor)
+            vm.setBody("Eins")
+            pause()
+            vm.setBody("Eins Zwei")
+            pause()
+            assertEquals(1, saved.size, "one request at a time")
+            going.complete(Unit)
+            pause()
+            assertEquals(listOf("Eins", "Eins Zwei"), saved.map { it.second }, "Tresor: $tresor")
+            assertFalse(vm.ui.value.saving || vm.ui.value.dirty)
+            vm.setBody("Drei")
+            pause()
+            assertEquals("Drei", saved.last().second)
+            store.clear()
+        }
+    }
+
+    @Test
+    fun `the page closes while it is being saved - what is not there yet goes out after it`() = runBlocking {
+        for (tresor in listOf(false, true)) for (since in listOf(false, true)) for (arrives in listOf(true, false)) {
+            saved.clear()
+            val going = CompletableDeferred<Unit>()
+            answer = { n -> if (n == 1) { going.await(); arrives } else true }
+            val vm = note(tresor)
+            vm.setBody("Eins")
+            pause()
+            if (since) vm.setBody("Eins Zwei")
+            store.clear()
+            going.complete(Unit)
+            pause()
+            val want = listOf("Eins") + listOfNotNull(if (since) "Eins Zwei" else "Eins".takeIf { !arrives })
+            assertEquals(want, saved.map { it.second }, "Tresor: $tresor, since: $since, arrives: $arrives")
+        }
+    }
+
+    @Test
+    fun `it locks while it is being saved by itself - opened again the rest is saved too`() = runBlocking {
+        val going = CompletableDeferred<Unit>()
+        answer = { if (it == 1) going.await(); true }
+        val vm = note(tresor = true)
+        vm.setBody("Eins")
+        pause()
+        session.lock()
+        assertTrue(vm.isEmpty())
+        session.open(vault)
+        vm.unlocked()
+        vm.setBody("Eins Zwei")
+        going.complete(Unit)
+        pause()
+        assertEquals("Eins Zwei", saved.last().second)
+        assertFalse(vm.ui.value.saving || vm.ui.value.dirty || vm.ui.value.waiting)
+    }
+
+    @Test
+    fun `without a connection - it is kept on the page and tried again with the next change`() = runBlocking {
+        answer = { it > 1 }
+        val vm = note(tresor = false)
+        vm.setBody("Eins")
+        pause()
+        assertTrue(vm.ui.value.dirty && !vm.ui.value.saving)
+        vm.setBody("Eins Zwei")
+        pause()
+        assertEquals(listOf("Eins", "Eins Zwei"), saved.map { it.second })
+        assertFalse(vm.ui.value.dirty)
+    }
+
+    @Test
+    fun `locked - nothing is put into the empty page`() = runBlocking {
+        val vm = note(tresor = true)
+        session.lock()
+        vm.setTitle("x")
+        vm.setBody("x")
+        vm.keepMine()
+        pause()
+        assertTrue(vm.isEmpty())
+        assertTrue(saved.isEmpty())
+    }
+
+    @Test
+    fun `a text shared into a new note does not come back after it locked`() = runBlocking {
+        session.open(vault)
+        answer = { false }
+        val vm = NotizenNoteViewModel(repo, session, SavedStateHandle(mapOf("id" to "0", "notebook" to "5", "text" to "Geteilt")))
+        store.put("vm", vm)
+        session.lock()
+        vm.load()
+        assertTrue(vm.isEmpty())
+        answer = { true }
+        session.open(vault)
+        vm.unlocked()
+        assertEquals("Geteilt", saved.last().let { (it.first + " " + it.second).trim() })
     }
 }

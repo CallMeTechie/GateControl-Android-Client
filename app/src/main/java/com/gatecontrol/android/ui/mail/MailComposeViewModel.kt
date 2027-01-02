@@ -30,6 +30,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -453,15 +454,20 @@ class MailComposeViewModel @Inject constructor(
         },
     )
 
-    /** The draft on the server now (made the first time). */
-    suspend fun save(): MResult<MDraft> = saveMutex.withLock {
+    /**
+     * The draft on the server now (made the first time). Carried through once begun: [autosave] is only the wait before it —
+     * it runs in that very job, and writing on cancels the job, neither may break off the request.
+     */
+    suspend fun save(): MResult<MDraft> = withContext(NonCancellable) { saveMutex.withLock { saveNow() } }
+
+    private suspend fun saveNow(): MResult<MDraft> {
         autosave?.cancel()
         // what is still typed in a recipient field counts
         RecipientField.entries.forEach { f -> if (MailLogic.parseRecipients(_state.value.inputs[f].orEmpty()).addresses.isNotEmpty()) commit(f) }
         val s = _state.value
         if (input.changed) {
             _state.update { it.copy(error = BoundInput.CHANGED) }
-            return@withLock input.told { MResult.Offline }
+            return input.told { MResult.Offline }
         }
         _state.update { it.copy(saving = true) }
         dirty = false
@@ -484,7 +490,7 @@ class MailComposeViewModel @Inject constructor(
                 _state.update { it.copy(saving = false, error = MailHomeViewModel.code(r)) }
             }
         }
-        r
+        return r
     }
 
     /** Sends now (with the undo window) or at [sendAt]. */
@@ -591,7 +597,16 @@ class MailComposeViewModel @Inject constructor(
                 _event.value = ComposeEvent.Discarded
                 return@launch
             }
-            if (dirty || s.draftId == null) save()
+            // a save under way first: what it could not save is still to be saved
+            saveMutex.withLock { }
+            if (dirty || _state.value.draftId == null) {
+                val r = save()
+                if (r !is MResult.Ok) {
+                    // it stays open: only here is what was written ("Verwerfen" gives it up)
+                    _event.value = ComposeEvent.Toast(context.getString(R.string.mail_draft_not_saved, failText(r)))
+                    return@launch
+                }
+            }
             _event.value = ComposeEvent.Saved
         }
     }
