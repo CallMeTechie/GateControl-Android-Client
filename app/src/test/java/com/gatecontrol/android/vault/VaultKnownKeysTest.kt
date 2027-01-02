@@ -617,22 +617,40 @@ class VaultKnownKeysTest {
     }
 
     @Test
-    fun `a tag is changed, and a version came in that a key not known here made - it is not written anew`() = runBlocking {
-        val was = wifi.copy(blob = VaultCrypto.encryptItemJson(familyKey, family.id, wifi.id, 1, EntryData("note", "WLAN", tags = listOf("alt")).toJson()))
-        for (known in listOf(true, false)) {
+    fun `a tag or the used mark of a code is changed, and a version came in that may only be read here - it is not written anew`() = runBlocking {
+        // (both are put together with the version that came in)
+        for (what in listOf("tag", "code")) for (known in listOf(true, false)) {
+            fun codes(a: String?, b: String?) = com.google.gson.JsonParser.parseString(
+                """{"codes":[{"c":"AAAA-1111"${a?.let { ",\"used\":\"$it\"" }.orEmpty()}},{"c":"BBBB-2222"${b?.let { ",\"used\":\"$it\"" }.orEmpty()}}]}""",
+            )
             vaults = listOf(own, family)
-            items = listOf(was)
+            items = listOf(wifi)
+            online()
+            opened()
+            // the record is gone: the key of then may only be read with, the person confirms the one that came after it
+            File(context.filesDir, "vault").listFiles()!!.single { it.name.startsWith("known-") }.delete()
             val repo = opened()
-            // it comes with a change of the vault that the server names together with the answer
-            val theirs = was.copy(rev = 2, seq = 70, keyRev = if (known) 1 else 2, blob = VaultCrypto.encryptItemJson(if (known) familyKey else next, family.id, was.id, 2, EntryData("note", "WLAN 2", tags = listOf("alt")).toJson()))
+            newKey(next, null)
+            fun data(title: String, a: String? = null, b: String? = null) = if (what == "tag") EntryData("note", title, tags = listOf("alt")) else EntryData("login", "WLAN", backup = codes(a, b))
+            fun version(rev: Int, key: ByteArray, keyRev: Int, data: EntryData) =
+                wifi.copy(rev = rev, keyRev = keyRev, seq = 60L + rev, blob = VaultCrypto.encryptItemJson(key, family.id, wifi.id, rev, data.toJson()))
+            items = listOf(version(2, next, 2, data("WLAN")))
+            repo.synced()
+            assertTrue(repo.answer(family.id, repo.question(family.id)))
+            repo.synced()
+            val theirs = data("WLAN 2", b = "2026-12-02").let { if (known) version(3, next, 2, it) else version(3, familyKey, 1, it) }
             coEvery { api.save(any(), any()) } answers {
                 saved += firstArg<List<VaultJson.SaveItem>>()
-                VResult.Ok(firstArg<List<VaultJson.SaveItem>>().map { if (it.baseRev == 1) VSaveResult(it.id, false, null, null, "conflict", theirs) else VSaveResult(it.id, true, it.baseRev + 1, 80, null, null) })
+                VResult.Ok(firstArg<List<VaultJson.SaveItem>>().map { if (it.baseRev == 2) VSaveResult(it.id, false, null, null, "conflict", theirs) else VSaveResult(it.id, true, it.baseRev + 1, 80, null, null) })
             }
             saved.clear()
-            repo.retag(repo.entries.value.mapNotNull { e -> VaultTags.retag(e.data, "alt", "neu")?.let { e to it } }, "alt", "neu")
+            if (what == "tag") repo.retag(repo.entries.value.mapNotNull { e -> VaultTags.retag(e.data, "alt", "neu")?.let { e to it } }, "alt", "neu")
+            else repo.save(wifi.id, family.id, data("WLAN", a = "2026-12-01"))
             repo.synced()
-            assertEquals(known, saved.any { it.baseRev == 2 })
+            assertEquals("the first try: $what", 1, saved.count { it.baseRev == 2 })
+            assertEquals("$what $known", known, saved.any { it.id == wifi.id && it.baseRev == 3 })
+            assertTrue("it can be read: $what", repo.entries.value.any { it.id == wifi.id })
+            repo.background?.join()
             File(context.filesDir, "vault").listFiles()!!.forEach { it.delete() }
         }
     }
