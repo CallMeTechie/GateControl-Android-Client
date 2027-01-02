@@ -11,6 +11,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import timber.log.Timber
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,8 +30,14 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
     private val lockTask = Runnable { lock() }
 
     @Volatile private var keys: VaultCrypto.Keys? = null
-    /** vault id → key generation → key; old generations stay until locked (an unsent save may still use one). */
-    private val vaultKeys = HashMap<String, HashMap<Int, ByteArray>>()
+    /** Sealed key → key (null: not ours); opened once per unlock. */
+    private val opened = HashMap<String, ByteArray?>()
+
+    /** While unlocked: the keys this app knows. */
+    private var trust = VaultTrust()
+    /** The record of the known keys is there, but not readable now: nothing is learned or written until it is. */
+    private var hold = false
+    private val dir = File(context.filesDir, "vault")
 
     private val _unlocked = MutableStateFlow(false)
     val unlocked: StateFlow<Boolean> = _unlocked.asStateFlow()
@@ -57,13 +67,18 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
         })
     }
 
-    /** Keeps a copy of [k]: what the caller does with theirs (overwriting it) does not touch the keys here. */
+    /**
+     * Keeps a copy of [k]: what the caller does with theirs (overwriting it) does not touch the keys here. [s]: the copy on this
+     * device, for the record of the known keys → the copy as it goes on ([settled]).
+     */
     @Synchronized
-    fun open(k: VaultCrypto.Keys) {
+    fun open(k: VaultCrypto.Keys, s: VaultState = VaultState()): VaultState {
         val own = VaultCrypto.Keys(k.userKey.copyOf(), k.publicKey, k.secretKey.copyOf())
-        keys?.wipe()
+        wipe()
         keys = own
+        val now = settled(load(own, s))
         _unlocked.value = true
+        return now
     }
 
     /** The account keys, a copy of one's own: locking overwrites the keys here, never those somebody is working with. */
@@ -75,28 +90,236 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
     @Synchronized
     fun lock() {
         handler.removeCallbacks(lockTask)
-        keys?.wipe()
-        keys = null
-        vaultKeys.values.forEach { m -> m.values.forEach { it.fill(0) } }
-        vaultKeys.clear()
+        wipe()
         _unlocked.value = false
     }
 
-    /** The vault's keys (current and, during a key change, the new one), opened once per session; copies as with [keys]. */
-    @Synchronized
-    fun keysOf(vault: VVault): Map<Int, ByteArray> {
-        val k = keys ?: return emptyMap()
-        val m = vaultKeys.getOrPut(vault.id) { HashMap() }
-        if (vault.keyRev !in m) runCatching { m[vault.keyRev] = VaultCrypto.openSealed(vault.sealedKey, k.publicKey, k.secretKey) }
-        val p = vault.pending
-        if (p?.sealedKey != null && p.keyRev !in m) runCatching { m[p.keyRev] = VaultCrypto.openSealed(p.sealedKey, k.publicKey, k.secretKey) }
-        return m.mapValues { it.value.copyOf() }
+    private fun wipe() {
+        keys?.wipe()
+        keys = null
+        opened.values.forEach { it?.fill(0) }
+        opened.clear()
+        trust.wipe()
+        trust = VaultTrust()
+        hold = false
     }
 
+    private fun unseal(sealed: String?): ByteArray? {
+        val k = keys ?: return null
+        if (sealed.isNullOrEmpty()) return null
+        return opened.getOrPut(sealed) { runCatching { VaultCrypto.openSealed(sealed, k.publicKey, k.secretKey) }.getOrNull()?.takeIf(VaultCrypto::usable) }
+    }
+
+    // ── known keys ──
+    //
+    // Everything is readable with whatever key opens it. Written is only with a key this app knows: made here, there when the
+    // vault came to this device, handed on by a holder of the key before ([VaultCrypto.follows]), or confirmed by a person
+    // ([confirm]). The personal vault keeps the key and the kind it has.
+
+    private fun file(k: VaultCrypto.Keys) = File(dir, VaultTrust.fileName(k.publicKey))
+
+    private fun load(k: VaultCrypto.Keys, s: VaultState): VaultState {
+        val f = file(k)
+        val text = try {
+            if (f.exists()) f.readText() else null
+        } catch (e: IOException) {
+            Timber.w("Vault: known keys not readable now (%s), reading only", e.javaClass.simpleName)
+            hold = true
+            return s
+        }
+        VaultTrust.open(text.orEmpty(), k.userKey)?.let {
+            trust = it
+            return s.noted()
+        }
+        // damaged, or gone although there was one: nothing is taken for known, a person is asked
+        val lost = text != null || s.hadKeys
+        if (lost) Timber.w("Vault: known keys damaged or gone, asked again")
+        if (lost) s.vaults.forEach { learn(it, doubt = true) } else s.before.orEmpty().forEach { learn(it, s.items.values) }
+        save()
+        return s.noted()
+    }
+
+    private fun VaultState.noted() = if (hadKeys && before == null) this else copy(hadKeys = true, before = null)
+
+    /** Written at once: before anything is encrypted with a new key. False: it could not be. */
+    private fun save(): Boolean {
+        val k = keys ?: return false
+        if (hold) return false
+        return try {
+            dir.mkdirs()
+            val tmp = File(dir, file(k).name + ".tmp")
+            FileOutputStream(tmp).use {
+                it.write(trust.seal(k.userKey).toByteArray())
+                it.fd.sync()
+            }
+            if (!tmp.renameTo(file(k))) throw IOException("rename")
+            true
+        } catch (e: IOException) {
+            Timber.w("Vault: known keys not written (%s)", e.javaClass.simpleName)
+            false
+        }
+    }
+
+    /**
+     * A vault this app sees for the first time: its key of now is remembered, to write with unless the entries here say
+     * otherwise (none of them opens with it) or [doubt]. True: something was added.
+     */
+    private fun learn(v: VVault, items: Collection<VItem> = emptyList(), doubt: Boolean = false): Boolean {
+        if (hold || trust.knows(v.id)) return false
+        val key = unseal(v.sealedKey) ?: return false
+        val mine = items.filter { it.vaultId == v.id && it.blob != null }
+        val fits = mine.isEmpty() || mine.any { i -> runCatching { VaultCrypto.decryptItemJson(key, v.id, i.id, i.rev, i.blob!!) }.isSuccess }
+        trust.add(v.id, v.keyRev, key, if (fits && !doubt) VaultTrust.WRITE else VaultTrust.READ)
+        if (v.personal && trust.personal == null) {
+            trust.personal = v.id
+            trust.me = v.ownerId.takeIf { it > 0 }
+        }
+        return true
+    }
+
+    /** A key handed on by a holder of the one before is remembered. */
+    private fun proven(id: String, rev: Int, sealed: String?): Boolean {
+        val k = keys ?: return false
+        if (hold || sealed == null) return false
+        val key = unseal(sealed) ?: return false
+        val known = trust.keysOf(id)
+        if (known.any { it.rev == rev && VaultTrust.same(it.key, key) }) return false
+        return known.any { it.writes && it.rev == rev - 1 && VaultCrypto.follows(sealed, key, k.publicKey, it.key, id, rev) } && trust.add(id, rev, key)
+    }
+
+    /** The copy with every vault as this app knows it; new vaults and keys that follow a known one are remembered. */
     @Synchronized
-    fun putKey(vaultId: String, keyRev: Int, key: ByteArray) {
-        if (keys == null || !VaultCrypto.usable(key)) return
-        vaultKeys.getOrPut(vaultId) { HashMap() }[keyRev] = key.copyOf()
+    fun settled(s: VaultState): VaultState {
+        if (keys == null || hold) return s
+        var dirty = false
+        // the personal vault first: another one that calls itself personal is then a shared one
+        for (v in s.vaults) if (v.personal && trust.personal == null && !trust.knows(v.id)) dirty = learn(v, s.items.values) || dirty
+        val vaults = s.vaults.map { v ->
+            if (v.id == trust.personal) {
+                val rev = trust.latest(v.id)?.rev ?: v.keyRev
+                if (trust.me == null && v.ownerId > 0) {
+                    trust.me = v.ownerId
+                    dirty = true
+                }
+                val me = trust.me ?: v.ownerId
+                v.copy(kind = "personal", role = "manage", ownerId = me, keyRev = rev, pending = null, needsRekey = false, members = v.members.filter { it.userId == me })
+            } else {
+                val x = if (v.personal) v.copy(kind = "shared") else v
+                dirty = learn(x, s.items.values) || dirty
+                dirty = proven(x.id, x.keyRev, x.sealedKey) || dirty
+                x.pending?.let { p -> dirty = proven(x.id, p.keyRev, p.sealedKey) || dirty }
+                x
+            }
+        }
+        if (dirty) save()
+        return s.copy(vaults = vaults).noted()
+    }
+
+    class Key(val rev: Int, val key: ByteArray)
+
+    /** The keys to read with, by generation: those remembered first, and what the server hands out now. Copies. */
+    @Synchronized
+    fun keysOf(vault: VVault): Map<Int, List<ByteArray>> {
+        if (keys == null) return emptyMap()
+        val m = LinkedHashMap<Int, ArrayList<ByteArray>>()
+        fun put(rev: Int, key: ByteArray?) {
+            val l = m.getOrPut(rev) { ArrayList() }
+            if (key != null && l.none { VaultTrust.same(it, key) }) l += key.copyOf()
+        }
+        trust.keysOf(vault.id).asReversed().forEach { put(it.rev, it.key) }
+        // the personal vault has the one key its owner made: nothing else is ever used for it
+        if (vault.personal && m.isNotEmpty()) return m
+        put(vault.keyRev, unseal(vault.sealedKey))
+        vault.pending?.let { put(it.keyRev, unseal(it.sealedKey)) }
+        return m.filterValues { it.isNotEmpty() }
+    }
+
+    /** Of [keysOf] those whose entries may be encrypted anew with another key. */
+    @Synchronized
+    fun sourcesOf(vault: VVault): Map<Int, List<ByteArray>> =
+        keysOf(vault).mapValues { (rev, l) -> l.filter { trust.source(vault.id, rev, it) } }
+
+    private fun asked(v: VVault): ByteArray? = unseal(if (v.pending != null) v.pending.sealedKey else v.sealedKey)
+
+    /** The key a save must use now; null while this app does not know it (a person is asked: [check]). */
+    @Synchronized
+    fun writeKey(v: VVault): Key? {
+        if (keys == null || hold) return null
+        if (v.personal) return trust.latest(v.id)?.let { Key(it.rev, it.key.copyOf()) }
+        val key = asked(v) ?: return null
+        return if (trust.usable(v.id, v.wantedKeyRev, key)) Key(v.wantedKeyRev, key.copyOf()) else null
+    }
+
+    /** The newest key known here: what waits is encrypted with it until [writeKey] is known. */
+    @Synchronized
+    fun latestKey(v: VVault): Key? = trust.latest(v.id)?.let { Key(it.rev, it.key.copyOf()) }
+
+    /** The vault has a key this app cannot place: a person has to look at it. */
+    @Synchronized
+    fun check(v: VVault): Boolean = keys != null && !hold && asked(v) != null && writeKey(v) == null
+
+    @Synchronized
+    fun denied(v: VVault): Boolean = check(v) && asked(v)?.let { trust.isDenied(v.id, it) } == true
+
+    /** Which key is asked about ([confirm]); nothing of the key itself. */
+    @Synchronized
+    fun askedCode(v: VVault): String? = if (check(v)) asked(v)?.let(VaultTrust::codeOf) else null
+
+    /** A person said who made the key that was shown as [code] — or, [deny], that nobody did. False: it is another one by now. */
+    @Synchronized
+    fun confirm(v: VVault, code: String, deny: Boolean = false): Boolean {
+        if (askedCode(v) != code) return false
+        val key = asked(v) ?: return false
+        if (deny) trust.deny(v.id, key) else trust.confirm(v.id, v.wantedKeyRev, key, v.pending?.let { unseal(v.sealedKey) })
+        return save()
+    }
+
+    /** May the change to the new key of [v] go on here: it follows the present one, or a person confirmed it. */
+    @Synchronized
+    fun mayGoOn(v: VVault): Key? {
+        val k = keys ?: return null
+        val p = v.pending ?: return null
+        val cur = unseal(v.sealedKey) ?: return null
+        val w = writeKey(v) ?: return null
+        if (!trust.source(v.id, v.keyRev, cur)) return null
+        return w.takeIf { trust.confirmed(v.id, w.rev, w.key) || VaultCrypto.follows(p.sealedKey.orEmpty(), w.key, k.publicKey, cur, v.id, w.rev) }
+    }
+
+    /** Remembers a key made here, before it is sent; false when that is not possible now. */
+    @Synchronized
+    fun remember(vaultId: String, rev: Int, key: ByteArray, personalOf: Int? = null): Boolean {
+        if (keys == null || hold || !VaultCrypto.usable(key)) return false
+        trust.add(vaultId, rev, key)
+        if (personalOf != null) {
+            trust.personal = vaultId
+            trust.me = personalOf.takeIf { it > 0 }
+        }
+        return save()
+    }
+
+    /** … and the server refused it. */
+    @Synchronized
+    fun forget(vaultId: String, rev: Int, key: ByteArray) {
+        if (keys == null) return
+        trust.remove(vaultId, rev, key)
+        save()
+    }
+
+    /** The public key of a member a person here compared for this vault. */
+    @Synchronized
+    fun comparedKey(vaultId: String, userId: Int): String? = trust.personOf(vaultId, userId)
+
+    @Synchronized
+    fun compared(vaultId: String, userId: Int, publicKey: String) {
+        if (keys == null) return
+        trust.setPerson(vaultId, userId, publicKey)
+        save()
+    }
+
+    /** The account was deleted: the record goes as well. */
+    @Synchronized
+    fun dropRecord() {
+        keys?.let { file(it).delete() }
     }
 
     companion object {

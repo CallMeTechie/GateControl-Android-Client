@@ -55,7 +55,9 @@ class VaultUnknownSignInTest {
             every { unlocked } returns MutableStateFlow(true)
             every { keys() } returns mockk(relaxed = true)
             every { open } returns true
-            every { keysOf(any()) } returns mapOf(1 to ByteArray(32) { 1 })
+            every { settled(any()) } answers { firstArg() }
+            every { writeKey(any()) } returns VaultSession.Key(1, ByteArray(32) { 1 })
+            every { keysOf(any()) } returns mapOf(1 to listOf(ByteArray(32) { 1 }))
         }
         return VaultRepository(context, api, VaultStore(context, setup), session)
     }

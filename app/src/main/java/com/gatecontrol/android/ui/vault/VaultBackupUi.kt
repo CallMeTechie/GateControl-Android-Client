@@ -533,6 +533,7 @@ fun VaultBackupImportSheet(
                 VaultRepository.Save.ReadOnly -> error = msgReadOnly
                 VaultRepository.Save.TooLarge -> error = msgTooLarge
                 VaultRepository.Save.Locked -> error = msgLocked
+                VaultRepository.Save.KeyCheck -> error = context.getString(R.string.vault_key_first)
                 is VaultRepository.Save.Changed -> error = null
             }
         }

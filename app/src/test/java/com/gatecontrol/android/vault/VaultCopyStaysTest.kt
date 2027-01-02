@@ -526,7 +526,7 @@ class VaultCopyStaysTest {
     fun `a new key while a change on top of an older version waits - the version in between is not overwritten`() = runBlocking {
         fill()
         val newKey = VaultCrypto.newVaultKey()
-        val changing = family.copy(pending = VPending(2, VaultCrypto.sealKey(newKey, mine.keys.publicKey)))
+        val changing = family.copy(pending = VPending(2, VaultCrypto.sealNext(newKey, mine.keys.publicKey, familyKey, family.id, 2)))
         fun there(key: ByteArray, rev: Int, keyRev: Int, title: String, seq: Long) =
             wifi.copy(rev = rev, keyRev = keyRev, blob = VaultCrypto.encryptItemJson(key, family.id, wifi.id, rev, EntryData("note", title).toJson()), seq = seq)
         // what the server holds of the entry: changed on the PC meanwhile

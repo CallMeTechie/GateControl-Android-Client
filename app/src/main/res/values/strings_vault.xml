@@ -476,4 +476,28 @@
     <string name="vault_changed_type">Type</string>
     <string name="vault_changed_fav">Favourite</string>
     <string name="vault_changed_backup">Backup codes</string>
+    <!-- a vault's new key -->
+    <string name="vault_key_bar">The vault “%1$s” has a new key. Please check it briefly.</string>
+    <string name="vault_key_bar_check">Check</string>
+    <string name="vault_key_bar_denied">The vault “%1$s” has a key that none of you changed. Do not enter anything new for now and tell the administrator.</string>
+    <string name="vault_key_bar_show">View</string>
+    <string name="vault_key_bar_members">The vault “%1$s” needs a new key. Compare the safety numbers first.</string>
+    <string name="vault_key_bar_compare">Compare</string>
+    <string name="vault_key_title">New key for “%1$s”</string>
+    <string name="vault_key_sub">This app cannot tell who it comes from. That happens when someone still uses an older app.</string>
+    <string name="vault_key_ask_title">Ask everyone in the vault who it was</string>
+    <string name="vault_key_ask_text">Ask in person or by phone, not through GateControl. Until you agree, everything so far stays readable. Your changes wait on this phone.</string>
+    <string name="vault_key_sure">I have asked and know who changed the key</string>
+    <string name="vault_key_nobody">It was nobody</string>
+    <string name="vault_key_ok">Accept key</string>
+    <string name="vault_key_changed">The key has changed once more in the meantime. Close this window and check it again.</string>
+    <string name="vault_key_later">Later</string>
+    <string name="vault_key_first">The vault has a new key. Check it on the Vault page first.</string>
+    <string name="vault_key_members_title">Change the key of “%1$s”</string>
+    <string name="vault_key_members_sub">Someone has left the vault. Only these people get the new key.</string>
+    <string name="vault_key_members_number">Safety number of %1$s</string>
+    <string name="vault_key_members_changed">This number is different from the last comparison. Ask %1$s whether Vault was set up again.</string>
+    <string name="vault_key_members_same">Matches the number on the device of %1$s</string>
+    <string name="vault_key_members_hint">On the other device the number is under Vault › Settings. The app asks this only once per person.</string>
+    <string name="vault_key_members_ok">Change key</string>
 </resources>

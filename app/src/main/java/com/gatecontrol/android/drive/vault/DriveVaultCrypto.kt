@@ -244,6 +244,40 @@ object DriveVaultCrypto {
         if (!same) throw DriveVaultException("invalid", "wrap")
     }
 
+    /**
+     * The ephemeral key of a wrap that says which key it follows: HMAC-SHA256(key before, "<prefix>:next:<vaultId>:<version>:" ‖
+     * recipient's public key ‖ new key). An HPKE wrap like any other, every app opens it.
+     */
+    private fun nextEphemeral(before: ByteArray, tk: ByteArray, publicKey: ByteArray, vaultId: String, keyVersion: Int, prefix: String): KeyPair {
+        needUsable(before)
+        needUsable(tk)
+        if (publicKey.size != KEY_BYTES) throw DriveVaultException("invalid", "public key")
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(before, "HmacSHA256")) }
+        mac.update(utf8("$prefix:next:$vaultId:$keyVersion:"))
+        mac.update(publicKey)
+        val seed = mac.doFinal(tk)
+        return keyFromSeed(seed).also { seed.fill(0) }
+    }
+
+    /** The new key [tk] wrapped by a holder of the key before it. */
+    fun wrapNext(tk: ByteArray, publicKey: ByteArray, before: ByteArray, vaultId: String, keyVersion: Int, prefix: String = PREFIX_DRIVE): String {
+        val e = nextEphemeral(before, tk, publicKey, vaultId, keyVersion, prefix)
+        try {
+            return wrapKey(tk, publicKey, vaultId, keyVersion, e, prefix)
+        } finally {
+            e.wipe()
+        }
+    }
+
+    /** Does [wrap] (opened: [tk]) come from a holder of [before]? */
+    fun follows(wrap: String, tk: ByteArray, publicKey: ByteArray, before: ByteArray, vaultId: String, keyVersion: Int, prefix: String = PREFIX_DRIVE): Boolean = try {
+        val e = nextEphemeral(before, tk, publicKey, vaultId, keyVersion, prefix)
+        e.wipe()
+        java.security.MessageDigest.isEqual(e.publicKey, unb64u(wrap).copyOfRange(1, 33))
+    } catch (e: DriveVaultException) {
+        false
+    }
+
     /** A wrap → TK, with the device's (or the recovery key's) key pair. */
     fun unwrapKey(wrap: String, recipient: KeyPair, vaultId: String, keyVersion: Int, prefix: String = PREFIX_DRIVE): ByteArray {
         val b = unb64u(wrap)

@@ -229,8 +229,9 @@ object VaultCrypto {
     }
 
     /** crypto_box_seal: epk ‖ secretbox; only the holder of the recipient's secret key opens it. */
-    fun seal(message: ByteArray, publicKey: ByteArray): ByteArray {
-        val e = newKeyPair()
+    fun seal(message: ByteArray, publicKey: ByteArray): ByteArray = seal(message, publicKey, newKeyPair())
+
+    private fun seal(message: ByteArray, publicKey: ByteArray, e: KeyPair): ByteArray {
         val k = beforenm(e.secretKey, key(publicKey, "publicKey"))
         try {
             return e.publicKey + secretbox(true, k, sealNonce(e.publicKey, publicKey), message)!!
@@ -500,6 +501,32 @@ object VaultCrypto {
     fun sealKey(vaultKey: ByteArray, publicKey: ByteArray): String {
         if (!usable(vaultKey)) throw VaultCryptoException("invalid", "key")
         return b64(seal(key(vaultKey), publicKey))
+    }
+
+    /**
+     * The one-time key of a seal that says which key the new one follows: HMAC-SHA256(key before, "gcv1:next:<vaultId>:<rev>:" ‖
+     * recipient's public key ‖ new key). The seal is one like any other, every app opens it.
+     */
+    private fun nextPair(before: ByteArray, next: ByteArray, publicKey: ByteArray, vaultId: String, rev: Int): KeyPair {
+        if (!usable(before) || !usable(next)) throw VaultCryptoException("invalid", "key")
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(key(before), "HmacSHA256")) }
+        mac.update("gcv1:next:$vaultId:$rev:".toByteArray())
+        mac.update(key(publicKey, "publicKey"))
+        val sk = mac.doFinal(key(next))
+        return KeyPair(publicKeyOf(sk), sk)
+    }
+
+    /** The vault's new key [next] (generation [rev]) sealed to a public key by a holder of the key before it. */
+    fun sealNext(next: ByteArray, publicKey: ByteArray, before: ByteArray, vaultId: String, rev: Int): String =
+        b64(seal(key(next), publicKey, nextPair(before, next, publicKey, vaultId, rev)))
+
+    /** Does [sealed] (opened: [next]) come from a holder of [before]? */
+    fun follows(sealed: String, next: ByteArray, publicKey: ByteArray, before: ByteArray, vaultId: String, rev: Int): Boolean = try {
+        val e = nextPair(before, next, publicKey, vaultId, rev)
+        e.secretKey.fill(0)
+        MessageDigest.isEqual(e.publicKey, unb64(sealed).copyOf(32))
+    } catch (e: VaultCryptoException) {
+        false
     }
 
     fun encryptName(vaultKey: ByteArray, vaultId: String, name: String, nonce: ByteArray? = null): String {

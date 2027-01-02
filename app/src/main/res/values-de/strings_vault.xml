@@ -476,4 +476,28 @@
     <string name="vault_changed_type">Art</string>
     <string name="vault_changed_fav">Favorit</string>
     <string name="vault_changed_backup">Backup-Codes</string>
+    <!-- a vault's new key -->
+    <string name="vault_key_bar">Der Tresor „%1$s“ hat einen neuen Schlüssel. Bitte kurz prüfen.</string>
+    <string name="vault_key_bar_check">Prüfen</string>
+    <string name="vault_key_bar_denied">Der Tresor „%1$s“ hat einen Schlüssel, den niemand von euch gewechselt hat. Gib vorerst nichts Neues ein und sag dem Administrator Bescheid.</string>
+    <string name="vault_key_bar_show">Ansehen</string>
+    <string name="vault_key_bar_members">Der Tresor „%1$s“ braucht einen neuen Schlüssel. Vergleiche vorher die Sicherheitsnummern.</string>
+    <string name="vault_key_bar_compare">Vergleichen</string>
+    <string name="vault_key_title">Neuer Schlüssel für „%1$s“</string>
+    <string name="vault_key_sub">Diese App kann nicht erkennen, von wem er stammt. Das kommt vor, wenn jemand noch eine ältere App nutzt.</string>
+    <string name="vault_key_ask_title">Frag alle im Tresor, wer es war</string>
+    <string name="vault_key_ask_text">Frag persönlich oder am Telefon, nicht über GateControl. Bis du zustimmst, bleibt alles Bisherige lesbar. Deine Änderungen warten auf diesem Handy.</string>
+    <string name="vault_key_sure">Ich habe nachgefragt und weiß, wer den Schlüssel gewechselt hat</string>
+    <string name="vault_key_nobody">Niemand war es</string>
+    <string name="vault_key_ok">Schlüssel übernehmen</string>
+    <string name="vault_key_changed">Der Schlüssel hat sich inzwischen noch einmal geändert. Schließe das Fenster und prüfe ihn neu.</string>
+    <string name="vault_key_later">Später</string>
+    <string name="vault_key_first">Der Tresor hat einen neuen Schlüssel. Prüfe ihn zuerst auf der Vault-Seite.</string>
+    <string name="vault_key_members_title">Schlüssel von „%1$s“ wechseln</string>
+    <string name="vault_key_members_sub">Jemand hat den Tresor verlassen. Den neuen Schlüssel bekommen nur diese Personen.</string>
+    <string name="vault_key_members_number">Sicherheitsnummer von %1$s</string>
+    <string name="vault_key_members_changed">Diese Nummer ist eine andere als beim letzten Vergleich. Frag %1$s, ob Vault neu eingerichtet wurde.</string>
+    <string name="vault_key_members_same">Stimmt mit der Nummer auf dem Gerät von %1$s überein</string>
+    <string name="vault_key_members_hint">Die Nummer steht auf dem anderen Gerät unter Vault › Einstellungen. Das fragt die App je Person nur einmal.</string>
+    <string name="vault_key_members_ok">Schlüssel wechseln</string>
 </resources>
