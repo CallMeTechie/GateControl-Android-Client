@@ -288,14 +288,34 @@ class LogbookTripViewModel @Inject constructor(
         if (!known) loader.load(spinner = true)
         viewModelScope.launch {
             ui.first { it.trip?.id == id && it.canEdit }
-            unsaved.value[id]?.let { if (tripId.value == id) save(LogbookTripChange(note = it)) }
+            val u = unsaved.value[id] ?: return@launch
+            // somebody else may have written there meanwhile: as the server has it now, not as it was loaded
+            val now = loader.state.value.let { repository.load(it.vehicleId, it.month) }.let { r -> (r as? LogbookResult.Ok)?.value?.trips?.firstOrNull { it.id == id } }
+            if (now != null && u.fits(now) && tripId.value == id && typed == null && unsaved.value[id] == u) save(LogbookTripChange(note = u.note), base = u.base)
         }
     }
 
-    /** By trip: the note the server did not take the last time. It is sent again when the trip is opened. */
-    val unsaved: StateFlow<Map<Long, String>> = repository.unsaved
+    /**
+     * By trip: the note the server did not take the last time. Sent again when the trip is opened, if the note there is still
+     * the one it was typed over; else the person decides ([takeMine], [dropMine]).
+     */
+    val unsaved: StateFlow<Map<Long, LogbookRepository.UnsavedNote>> = repository.unsaved
 
     fun retry() = loader.load(spinner = true)
+
+    fun takeMine() {
+        val trip = ui.value.trip ?: return
+        unsaved.value[trip.id]?.let { save(LogbookTripChange(note = it.note), base = trip.note ?: "") }
+    }
+
+    fun dropMine() {
+        ui.value.trip?.let { repository.dropUnsaved(it.id) }
+    }
+
+    /** Typed back to what the server has: nothing waits any more (but not the one the person is asked about). */
+    private fun same(trip: LogbookTrip) {
+        if (unsaved.value[trip.id]?.fits(trip) == true) repository.dropUnsaved(trip.id)
+    }
 
     fun setPurpose(purpose: String?) = save(LogbookTripChange(purpose = purpose ?: ""), quiet = true)
 
@@ -311,8 +331,8 @@ class LogbookTripViewModel @Inject constructor(
     private fun saveTyped() {
         val (trip, note, signIn) = typed ?: return
         typed = null
-        if (note.trim() != (trip.note ?: "")) repository.updateTripLater(signIn, trip.id, LogbookTripChange(note = note.trim()))
-        else repository.dropUnsaved(trip.id)
+        if (note.trim() != (trip.note ?: "")) repository.updateTripLater(signIn, trip.id, LogbookTripChange(note = note.trim()), trip.note ?: "")
+        else same(trip)
     }
 
     override fun onCleared() = saveTyped()
@@ -321,8 +341,8 @@ class LogbookTripViewModel @Inject constructor(
     fun saveNote(note: String) {
         typed = null
         val trip = ui.value.trip ?: return
-        if (note.trim() == (trip.note ?: "")) return repository.dropUnsaved(trip.id)
-        save(LogbookTripChange(note = note.trim()))
+        if (note.trim() == (trip.note ?: "")) return same(trip)
+        save(LogbookTripChange(note = note.trim()), base = trip.note ?: "")
     }
 
     fun savePlaces(start: String, end: String) {
@@ -335,13 +355,13 @@ class LogbookTripViewModel @Inject constructor(
         save(change)
     }
 
-    private fun save(change: LogbookTripChange, quiet: Boolean = false) {
+    private fun save(change: LogbookTripChange, quiet: Boolean = false, base: String = "") {
         val trip = ui.value.trip ?: return
         if (!ui.value.canEdit) return
         viewModelScope.launch {
             saving.value = true
             // (carried through: the page may close right after it)
-            val r = withContext(NonCancellable) { repository.updateTrip(trip.id, change) }
+            val r = withContext(NonCancellable) { repository.updateTrip(trip.id, change, base) }
             saving.value = false
             when {
                 r !is LogbookResult.Ok -> notices.send(LogbookNotice.SaveFailed(r.errorCode()))

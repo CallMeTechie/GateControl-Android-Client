@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gatecontrol.android.R
+import com.gatecontrol.android.logbook.LogbookRepository
 import com.gatecontrol.android.logbook.LogbookLogic
 import com.gatecontrol.android.logbook.LogbookTrip
 import com.gatecontrol.android.ui.components.GcIconButton
@@ -118,6 +119,8 @@ fun LogbookTripScreen(
                         canEdit = ui.canEdit,
                         onPurpose = viewModel::setPurpose,
                         unsavedNote = unsaved[trip.id],
+                        onMine = viewModel::takeMine,
+                        onDropMine = viewModel::dropMine,
                         onTyping = viewModel::typingNote,
                         onNote = viewModel::saveNote,
                         onPlaces = viewModel::savePlaces,
@@ -212,7 +215,9 @@ private fun Details(
     trip: LogbookTrip,
     canEdit: Boolean,
     onPurpose: (String?) -> Unit,
-    unsavedNote: String?,
+    unsavedNote: LogbookRepository.UnsavedNote?,
+    onMine: () -> Unit,
+    onDropMine: () -> Unit,
     onTyping: (String) -> Unit,
     onNote: (String) -> Unit,
     onPlaces: (String, String) -> Unit,
@@ -248,7 +253,9 @@ private fun Details(
                 }
             }
         }
-        NoteField(trip, canEdit, unsavedNote, onTyping, onNote)
+        // changed by somebody else meanwhile: that stays in the field, and the person decides
+        unsavedNote?.takeIf { !it.fits(trip) }?.let { LogbookUnsavedCard(it.note, onMine, onDropMine) }
+        NoteField(trip, canEdit, unsavedNote?.takeIf { it.fits(trip) }?.note, onTyping, onNote)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InfoBox(stringResource(R.string.logbook_driver), trip.driver?.name ?: "–", Modifier.weight(1f))
             InfoBox(stringResource(R.string.logbook_duration), LogbookLogic.durationMinutes(trip)?.let { durationText(it) } ?: "–", Modifier.weight(1f))
@@ -352,14 +359,33 @@ private fun PurposeChoice(purpose: String?, selected: Boolean, enabled: Boolean,
     }
 }
 
+/** A note the server did not take, and somebody else changed it since. */
+@Composable
+internal fun LogbookUnsavedCard(note: String, onMine: () -> Unit, onDrop: () -> Unit) {
+    com.gatecontrol.android.ui.components.GcCard {
+        Text(stringResource(R.string.logbook_note_mine_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.logbook_note_mine_text), style = MaterialTheme.typography.bodyMedium, color = GateControlTheme.extraColors.muted)
+        androidx.compose.foundation.text.selection.SelectionContainer { Text(note, style = MaterialTheme.typography.bodyMedium) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.TextButton(onClick = onMine) { Text(stringResource(R.string.logbook_note_mine_take)) }
+            androidx.compose.material3.TextButton(onClick = onDrop) { Text(stringResource(R.string.logbook_note_mine_drop), color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
 /** "Anlass / Geschäftspartner": saved when the field is left or on "fertig". */
 @Composable
 private fun NoteField(trip: LogbookTrip, canEdit: Boolean, unsaved: String?, onTyping: (String) -> Unit, onSave: (String) -> Unit) {
     val focus = LocalFocusManager.current
-    var text by rememberSaveable(trip.id, trip.note) { mutableStateOf(unsaved ?: trip.note ?: "") }
+    val shown = unsaved ?: trip.note ?: ""
+    var text by rememberSaveable(trip.id) { mutableStateOf(shown) }
+    var before by rememberSaveable(trip.id) { mutableStateOf(shown) }
     var focused by remember { mutableStateOf(false) }
-    // refused only now, when the trip is open again already
-    LaunchedEffect(unsaved) { if (unsaved != null && !focused && text == (trip.note ?: "")) text = unsaved }
+    // another note now (saved, refused, changed elsewhere): shown, but never over what is being typed
+    LaunchedEffect(shown) {
+        if (shown != before && !focused) text = shown
+        before = shown
+    }
     GcTextField(
         value = text,
         onValueChange = { text = it.take(200); onTyping(text) },

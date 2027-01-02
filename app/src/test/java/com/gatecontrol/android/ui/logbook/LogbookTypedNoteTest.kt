@@ -104,7 +104,7 @@ class LogbookTypedNoteTest {
         open().typingNote("Weber GmbH")
         store.clear()
         arrived(1)
-        assertEquals(mapOf(41L to "Weber GmbH"), repo.unsaved.value)
+        assertEquals(mapOf(41L to LogbookRepository.UnsavedNote("Weber GmbH", "Alt")), repo.unsaved.value)
         // another trip does not send it
         open().show(42, 3, "2026-10")
         val before = arrived(2).size
@@ -112,7 +112,7 @@ class LogbookTypedNoteTest {
         answer = LogbookResult.Ok(month.trips.first().copy(note = "Weber GmbH"))
         open()
         assertEquals(41L to "Weber GmbH", arrived(before + 1).last())
-        assertEquals(emptyMap<Long, String>(), repo.unsaved.value)
+        assertEquals(emptyMap<Long, LogbookRepository.UnsavedNote>(), repo.unsaved.value)
         store.clear()
     }
 
@@ -124,6 +124,54 @@ class LogbookTypedNoteTest {
         arrived(1)
         app.other()
         repo.dropFormer(app.setup.signIn().owner)
-        assertEquals(emptyMap<Long, String>(), repo.unsaved.value)
+        assertEquals(emptyMap<Long, LogbookRepository.UnsavedNote>(), repo.unsaved.value)
+    }
+
+    private fun changedMeanwhile(): LogbookTripViewModel {
+        answer = LogbookResult.Offline
+        open().typingNote("Weber GmbH")
+        store.clear()
+        arrived(1)
+        // the month on the phone still has the old one; on the server somebody else wrote something
+        sent.clear()
+        answer = LogbookResult.Ok(month.trips.first().copy(note = "Weber GmbH"))
+        coEvery { api.month(any(), any()) } returns LogbookResult.Ok(month.copy(trips = month.trips.map { if (it.id == 41L) it.copy(note = "Von Anna") else it }))
+        return LogbookTripViewModel(repo).also { store.put("vm", it); it.show(41, 3, "2026-10") }
+    }
+
+    @Test
+    fun `not taken, and the note was changed meanwhile - nothing is sent by itself, the person decides`() {
+        val vm = changedMeanwhile()
+        assertEquals(0, arrived(0).size)
+        assertEquals("Von Anna", vm.ui.value.trip?.note)
+        // leaving the field as it is gives nothing up
+        vm.saveNote("Von Anna")
+        assertEquals("Weber GmbH", vm.unsaved.value[41L]?.note)
+        vm.takeMine()
+        assertEquals(listOf<Pair<Long, String?>>(41L to "Weber GmbH"), arrived(1))
+        assertEquals(emptyMap<Long, LogbookRepository.UnsavedNote>(), vm.unsaved.value)
+        store.clear()
+    }
+
+    @Test
+    fun `not taken, and the note was changed meanwhile - given up, the other one stays`() {
+        val vm = changedMeanwhile()
+        vm.dropMine()
+        store.clear()
+        assertEquals(0, arrived(0).size)
+        assertEquals(emptyMap<Long, LogbookRepository.UnsavedNote>(), repo.unsaved.value)
+    }
+
+    @Test
+    fun `not taken, and still no connection when the trip is opened - it is not sent, it waits`() {
+        answer = LogbookResult.Offline
+        open().typingNote("Weber GmbH")
+        store.clear()
+        arrived(1)
+        coEvery { api.month(any(), any()) } returns LogbookResult.Offline
+        LogbookTripViewModel(repo).also { store.put("vm", it); it.show(41, 3, "2026-10") }
+        assertEquals(1, arrived(1).size)
+        assertEquals("Weber GmbH", repo.unsaved.value[41L]?.note)
+        store.clear()
     }
 }

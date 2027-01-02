@@ -86,26 +86,44 @@ class LogbookRepository @Inject constructor(
 
     override suspend fun signedOut() = clear()
 
-    /** Saves [change] of [tripId]; the saved trip replaces the old one in every loaded month. */
-    suspend fun updateTrip(tripId: Long, change: LogbookTripChange): LogbookResult<LogbookTrip> = signedIn { signIn ->
+    /**
+     * Saves [change] of [tripId]; the saved trip replaces the old one in every loaded month. A note that is not taken is kept
+     * ([unsaved]); [base]: the note as it was when this one was typed.
+     */
+    suspend fun updateTrip(tripId: Long, change: LogbookTripChange, base: String = ""): LogbookResult<LogbookTrip> = signedIn { signIn ->
         val r = api.updateTrip(tripId, change)
-        if (change.note != null) setupRepository.keep(signIn) { _unsaved.update { if (r is LogbookResult.Ok) it - tripId else it + (tripId to change.note) } }
+        if (change.note != null) setupRepository.keep(signIn) {
+            _unsaved.update { all ->
+                val former = all[tripId]
+                when {
+                    r !is LogbookResult.Ok -> all + (tripId to UnsavedNote(change.note, base))
+                    // (one typed on top of something else is still the person's to decide)
+                    former != null && (former.base == base || former.note == change.note) -> all - tripId
+                    else -> all
+                }
+            }
+        }
         if (r is LogbookResult.Ok) setupRepository.keep(signIn) {
             _months.update { all -> all.mapValues { (_, m) -> LogbookLogic.withTrip(m, r.value) } }
         }
         r
     }
 
-    private val _unsaved = MutableStateFlow<Map<Long, String>>(emptyMap())
+    /** What was typed, and the note as it was then: only over that one it goes by itself. */
+    data class UnsavedNote(val note: String, val base: String) {
+        fun fits(trip: LogbookTrip) = (trip.note ?: "") == base
+    }
+
+    private val _unsaved = MutableStateFlow<Map<Long, UnsavedNote>>(emptyMap())
 
     /** Notes the server did not take, by trip: shown and tried again when the trip is opened (until the app ends, or another sign-in). */
-    val unsaved: StateFlow<Map<Long, String>> = _unsaved.asStateFlow()
+    val unsaved: StateFlow<Map<Long, UnsavedNote>> = _unsaved.asStateFlow()
 
     fun dropUnsaved(tripId: Long) = _unsaved.update { it - tripId }
 
     /** For what was typed when its page closes: goes out on its own, only under the sign-in [signIn] it was typed under. */
-    fun updateTripLater(signIn: SignIn, tripId: Long, change: LogbookTripChange) {
-        scope.launchSignedIn(setupRepository, signIn) { updateTrip(tripId, change) }
+    fun updateTripLater(signIn: SignIn, tripId: Long, change: LogbookTripChange, base: String) {
+        scope.launchSignedIn(setupRepository, signIn) { updateTrip(tripId, change, base) }
     }
 
     fun signIn(): SignIn = setupRepository.signIn()

@@ -70,6 +70,10 @@
     <string name="logbook_purpose">Zweck</string>
     <string name="logbook_note">Anlass / Geschäftspartner</string>
     <string name="logbook_note_unsaved">Noch nicht gespeichert. Die App versucht es beim nächsten Öffnen der Fahrt noch einmal.</string>
+    <string name="logbook_note_mine_title">Nicht gespeichert</string>
+    <string name="logbook_note_mine_text">Die Notiz wurde inzwischen geändert. Dein Text war:</string>
+    <string name="logbook_note_mine_take">Meinen Text nehmen</string>
+    <string name="logbook_note_mine_drop">Verwerfen</string>
     <string name="logbook_note_hint">z. B. Kunde, Termin</string>
     <string name="logbook_driver">Fahrer</string>
     <string name="logbook_duration">Dauer</string>
