@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.185.3] - 2027-01-02
+
+### Fixes
+- Die Kopie auf dem Handy bleibt, wenn der Server das Konto oder einen Tresor nicht kennt, und Mitteilungen kommen nach einer Sperre von selbst wieder (#369)
+
+---
+
 ## [1.185.2] - 2027-01-02
 
 ### Fixes
