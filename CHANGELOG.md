@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.185.2] - 2027-01-02
+
+### Fixes
+- Scans kommen nach einem Ausfall schneller in Drive an, und nach einem Kontowechsel bleibt nichts vom alten Konto hängen (#367)
+
+---
+
 ## [1.185.1] - 2027-01-01
 
 ### Fixes
