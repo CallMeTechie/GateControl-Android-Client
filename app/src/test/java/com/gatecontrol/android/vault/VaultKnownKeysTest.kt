@@ -62,14 +62,7 @@ class VaultKnownKeysTest {
     private val started = CopyOnWriteArrayList<Map<Int, String>>()
     private val api = mockk<VaultApi>(relaxed = true) {
         coEvery { account() } returns VResult.Ok(mine.record())
-        coEvery { sync(any(), any(), any()) } answers { VResult.Ok(VSync(50, null, vaults, items, false, 50)) }
         coEvery { people() } answers { VResult.Ok(listOf(VPerson(7, "Mia", VaultCrypto.b64(mine.keys.publicKey)), VPerson(9, "Ben", VaultCrypto.b64(ben.publicKey)))) }
-        coEvery { save(any(), any()) } answers {
-            val l = firstArg<List<VaultJson.SaveItem>>()
-            saved += l
-            items = items.filter { i -> l.none { it.id == i.id } } + l.map { VItem(it.id, it.vaultId, it.baseRev + 1, it.keyRev, it.blob, "live", null, null, 7, null, 60) }
-            VResult.Ok(l.map { VSaveResult(it.id, true, it.baseRev + 1, 60, null, null) })
-        }
         coEvery { addMember(any(), any(), any(), any()) } answers { VResult.Ok(shared()) }
         coEvery { rekeyStart(any(), any(), any()) } answers {
             started += thirdArg<Map<Int, String>>()
@@ -81,6 +74,18 @@ class VaultKnownKeysTest {
             VResult.Ok(shared())
         }
     }
+
+    private fun online() {
+        coEvery { api.sync(any(), any(), any()) } answers { VResult.Ok(VSync(50, null, vaults, items, false, 50)) }
+        coEvery { api.save(any(), any()) } answers {
+            val l = firstArg<List<VaultJson.SaveItem>>()
+            saved += l
+            items = items.filter { i -> l.none { it.id == i.id } } + l.map { VItem(it.id, it.vaultId, it.baseRev + 1, it.keyRev, it.blob, "live", null, null, 7, null, 60) }
+            VResult.Ok(l.map { VSaveResult(it.id, true, it.baseRev + 1, 60, null, null) })
+        }
+    }
+
+    init { online() }
 
     private fun shared() = vaults.first { it.id == family.id }
     private fun change(f: VVault.() -> VVault) { vaults = vaults.map { if (it.id == family.id) it.f() else it } }
@@ -270,6 +275,113 @@ class VaultKnownKeysTest {
             assertEquals(ok, items.single().keyRev == 2)
             if (!ok) assertEquals(VaultCheck.KEY, repo.family.check)
         }
+    }
+
+    @Test
+    fun `a change to a key known from before, but not handed on by the present one - it does not go on by itself`() = runBlocking {
+        val repo = opened()
+        newKey(next, familyKey)
+        repo.synced()
+        // an older state of the server is back, and a change to the same key as then
+        change { family.copy(needsRekey = true, pending = VPending(2, VaultCrypto.sealKey(next, mine.keys.publicKey))) }
+        repo.synced()
+        assertTrue(shared().pending != null)
+        assertEquals(1, items.single().keyRev)
+    }
+
+    @Test
+    fun `a member's older app changes the key - asked once, also when it is confirmed in the middle of the change`() = runBlocking {
+        for (middle in listOf(true, false)) {
+            vaults = listOf(own, family)
+            items = listOf(wifi)
+            saved.clear()
+            val repo = opened()
+            // (an older app seals it without saying which key it follows)
+            change { copy(needsRekey = true, pending = VPending(2, VaultCrypto.sealKey(next, mine.keys.publicKey)), role = "write") }
+            repo.synced()
+            assertEquals(VaultCheck.KEY, repo.family.check)
+            repo.add("Wartet")
+            assertTrue(saved.isEmpty())
+            if (middle) assertTrue(repo.answer(family.id, repo.question(family.id)))
+            repo.synced()
+            // it goes on, and is done
+            items = items.map { if (it.id == wifi.id) it.copy(rev = 2, keyRev = 2, seq = 70, blob = VaultCrypto.encryptItemJson(next, family.id, it.id, 2, EntryData("note", "WLAN").toJson())) else it }
+            change { copy(keyRev = 2, sealedKey = pending!!.sealedKey!!, pending = null, needsRekey = false, nameEnc = VaultCrypto.encryptName(next, id, "Familie")) }
+            repo.synced()
+            assertEquals(listOf("WLAN", "Wartet"), repo.titles())
+            if (!middle) {
+                assertEquals(VaultCheck.KEY, repo.family.check)
+                assertTrue(repo.answer(family.id, repo.question(family.id)))
+                repo.synced()
+            }
+            assertNull("asked once", repo.family.check)
+            assertEquals(listOf(2), saved.map { it.keyRev })
+            assertTrue(opens(next, saved.single()))
+            assertEquals(0, repo.unsent())
+            // the next round begins with what the phone knew before
+            File(context.filesDir, "vault").listFiles()!!.forEach { it.delete() }
+        }
+    }
+
+    @Test
+    fun `confirmed without a connection - it counts at once and after a start, what waits goes out later`() = runBlocking {
+        val repo = opened()
+        newKey(next, null)
+        repo.synced()
+        repo.add("Wartet")
+        coEvery { api.sync(any(), any(), any()) } returns VResult.Offline
+        coEvery { api.save(any(), any()) } returns VResult.Offline
+        assertTrue(repo.answer(family.id, repo.question(family.id)))
+        repo.background?.join()
+        assertNull(repo.family.check)
+        val later = opened()
+        assertNull(later.family.check)
+        assertEquals(listOf("WLAN", "Wartet"), later.titles())
+        assertEquals(1, later.unsent())
+        online()
+        later.synced()
+        assertEquals(0, later.unsent())
+        assertTrue(opens(next, saved.single()))
+    }
+
+    @Test
+    fun `nobody made it - what waits stays, and goes out when the vault gets another key that is confirmed`() = runBlocking {
+        val repo = opened()
+        newKey(next, null)
+        repo.synced()
+        repo.add("Wartet")
+        assertTrue(repo.answer(family.id, repo.question(family.id), deny = true))
+        val later = opened()
+        later.synced()
+        assertEquals(1, later.unsent())
+        assertEquals(listOf("WLAN", "Wartet"), later.titles())
+        assertTrue(later.add("Wartet auch") is VaultRepository.Save.Ok)
+        assertTrue(saved.isEmpty())
+        // a member changes the key again: this one was not refused, it is asked about anew
+        val third = VaultCrypto.newVaultKey()
+        newKey(third, next)
+        later.synced()
+        assertEquals(VaultCheck.KEY to false, later.family.check to later.family.denied)
+        assertTrue(saved.isEmpty())
+        assertTrue(later.answer(family.id, later.question(family.id)))
+        later.synced()
+        assertEquals(0, later.unsent())
+        assertEquals(2, saved.size)
+        assertTrue(saved.all { opens(third, it) && !opens(next, it) })
+    }
+
+    @Test
+    fun `a new phone - the keys of now are taken without a question, a later one that cannot be placed is asked about`() = runBlocking {
+        newKey(next, null)
+        items = listOf(item(next, "WLAN", 2, 2))
+        val repo = opened()
+        assertNull(repo.family.check)
+        assertEquals(listOf("WLAN"), repo.titles())
+        repo.add("Neu")
+        assertTrue(opens(next, saved.single()))
+        newKey(VaultCrypto.newVaultKey(), null)
+        repo.synced()
+        assertEquals(VaultCheck.KEY, repo.family.check)
     }
 
     private companion object { const val PASSWORD = "das Passwort" }
