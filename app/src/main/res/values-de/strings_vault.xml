@@ -447,4 +447,26 @@
         <item quantity="one">Darunter ist %1$d Änderung, die nie gesendet wurde. Sie ist danach weg.</item>
         <item quantity="other">Darunter sind %1$d Änderungen, die nie gesendet wurden. Sie sind danach weg.</item>
     </plurals>
+    <!-- an entry changed while a form was open -->
+    <string name="vault_changed_title">Inzwischen geändert</string>
+    <string name="vault_changed_by">%1$s hat diesen Eintrag geändert, während du ihn bearbeitet hast.</string>
+    <string name="vault_changed_own">Du hast diesen Eintrag auf „%1$s“ geändert, während er hier offen war.</string>
+    <string name="vault_changed_some">Dieser Eintrag wurde geändert, während du ihn bearbeitet hast.</string>
+    <string name="vault_changed_trash">Der Eintrag liegt inzwischen im Papierkorb. Du kannst deine Fassung als neuen Eintrag sichern.</string>
+    <string name="vault_changed_deleted">Der Eintrag wurde inzwischen endgültig gelöscht. Du kannst deine Fassung als neuen Eintrag sichern.</string>
+    <string name="vault_changed_theirs">Jetzt gespeichert</string>
+    <string name="vault_changed_yours">Deine Eingabe</string>
+    <string name="vault_changed_show">Anzeigen</string>
+    <string name="vault_changed_hide">Verbergen</string>
+    <string name="vault_changed_none">leer</string>
+    <string name="vault_changed_hint">Mit „Meine Eingabe nehmen“ kommen alle übrigen Änderungen zusammen, die andere Fassung bleibt im Verlauf. Mit „Beide behalten“ bleibt der gespeicherte Eintrag, wie er ist, und deine Fassung wird eine Kopie „(Konflikt)“.</string>
+    <string name="vault_changed_later">Weiter bearbeiten</string>
+    <string name="vault_changed_mine">Meine Eingabe nehmen</string>
+    <string name="vault_changed_copy">Beide behalten</string>
+    <string name="vault_changed_as_new">Als neuen Eintrag sichern</string>
+    <string name="vault_changed_merged">Gespeichert. Inzwischen geändert und mit drin: %1$s.</string>
+    <string name="vault_changed_copied">Deine Fassung liegt als Kopie „(Konflikt)“ im Tresor „%1$s“.</string>
+    <string name="vault_changed_type">Art</string>
+    <string name="vault_changed_fav">Favorit</string>
+    <string name="vault_changed_backup">Backup-Codes</string>
 </resources>

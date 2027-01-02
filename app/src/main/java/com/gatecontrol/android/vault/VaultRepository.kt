@@ -764,36 +764,73 @@ class VaultRepository @Inject constructor(
     // ─── entries ────────────────────────────────────────────────────
 
     sealed class Save {
-        data class Ok(val id: String) : Save()
+        /** [kept]: parts somebody else changed meanwhile that are in it as well ([VaultEntryMerge]). */
+        data class Ok(val id: String, val kept: List<String> = emptyList()) : Save()
+
+        /**
+         * Nothing was saved: the entry changed since it was read. [parts] were changed on both sides, [now] is the entry as it
+         * is. Null: it is in the trash ([trashed]) or deleted for good. The person decides: save again with [Keep].
+         */
+        data class Changed(val parts: List<String>, val now: Entry?, val trashed: Boolean = false) : Save()
         data object Locked : Save()
         data object ReadOnly : Save()
         data object TooLarge : Save()
     }
 
+    /** What the person decided about a [Save.Changed]: their input over the other, or both, theirs as a copy "(Konflikt)". */
+    enum class Keep { MINE, COPY }
+
+    /** Saves what was made from [base], the entry as it was read: nothing that came in meanwhile is replaced unseen. */
+    suspend fun saveOnTop(base: Entry, vaultId: String, data: EntryData, keep: Keep? = null, seen: Entry? = null): Save {
+        if (keep == Keep.COPY) {
+            val suffix = context.getString(R.string.vault_conflict_suffix)
+            return save(null, vaultId, if (VaultKeptId.withoutSuffix(data.title) != data.title) data else data.copy(title = (data.title + " " + suffix).trim()))
+        }
+        return save(base.id, vaultId, data, base, if (keep == Keep.MINE) seen else null)
+    }
+
     /**
      * Saves an entry (new when [id] is null) into [vaultId] — a different vault than before moves it. Goes to the
-     * outbox first, so it works offline; the server gets it right away when reachable.
+     * outbox first, so it works offline; the server gets it right away when reachable. [base]: see [saveOnTop]; [seen]: the
+     * entry the person was shown and wants replaced by their input.
      */
-    suspend fun save(id: String?, vaultId: String, data: EntryData): Save {
+    suspend fun save(id: String?, vaultId: String, data: EntryData, base: Entry? = null, seen: Entry? = null): Save {
         // a type this version does not know is never written back: its JSON would lose what was not read
         if (!data.known) return Save.ReadOnly
         val r = mutex.withLock {
             if (!session.open) return Save.Locked
             val s = _state.value
-            val vault = s.vault(vaultId) ?: return Save.ReadOnly
+            var target = vaultId
+            var what = data
+            var kept = emptyList<String>()
+            if (id != null && base != null) {
+                val now = entry(id)
+                if (now == null || now.trashed) return Save.Changed(emptyList(), null, trashed = now != null)
+                // (by content, not by revision: a new key alone changes nothing)
+                if (now.vaultId != base.vaultId || !VaultEntryMerge.same(now.data, base.data)) {
+                    val mine = seen != null && seen.vaultId == now.vaultId && VaultEntryMerge.same(seen.data, now.data)
+                    val r = VaultEntryMerge.merge(base.data, data, now.data, preferMine = mine)
+                    if (r.clashes.isNotEmpty() && !mine) return Save.Changed(r.clashes, now)
+                    what = r.data
+                    kept = r.kept
+                    // moved there meanwhile: it stays there, unless this person moves it
+                    if (vaultId == base.vaultId) target = now.vaultId
+                }
+            }
+            val vault = s.vault(target) ?: return Save.ReadOnly
             if (s.gone != null || !vault.canWrite) return Save.ReadOnly
             val entryId = id ?: VaultCrypto.newId()
             val queued = s.outbox.firstOrNull { it.id == entryId }
             val baseRev = queued?.baseRev ?: s.items[entryId]?.rev ?: 0
             val save = try {
-                encryptSave(vault, entryId, baseRev, data) ?: return Save.Locked
+                encryptSave(vault, entryId, baseRev, what) ?: return Save.Locked
             } catch (e: VaultCrypto.VaultCryptoException) {
                 return Save.TooLarge
             }
             retagging.remove(entryId)
             setState(s.queue(save))
             rebuild()
-            Save.Ok(entryId)
+            Save.Ok(entryId, kept)
         }
         syncNow()
         return r

@@ -746,7 +746,15 @@ private const val SPECIAL_BACKUP = "backup"
 @Composable
 fun VaultLockGate(viewModel: VaultViewModel, onForgot: () -> Unit, content: @Composable () -> Unit) {
     val unlocked by viewModel.unlocked.collectAsStateWithLifecycle()
-    if (unlocked) content() else VaultUnlock(viewModel, onForgot)
+    if (!unlocked) return VaultUnlock(viewModel, onForgot)
+    content()
+    val asked by viewModel.asked.collectAsStateWithLifecycle()
+    asked?.let { a ->
+        VaultChangedDialog(
+            a.changed, a.data, a.changed.now?.let { viewModel.changedBy(it) }.orEmpty(),
+            onLater = { viewModel.decide(null) }, onKeep = { viewModel.decide(it) },
+        )
+    }
 }
 
 /** The name of a vault for the screens ("Persönlich" stays as encrypted at setup). */

@@ -50,6 +50,8 @@ class VaultViewModel @Inject constructor(
     init {
         repository.ensureLoaded()
         session.watchLifecycle()
+        // nothing of a question stays once it is locked
+        viewModelScope.launch { session.unlocked.collect { if (!it) _asked.value = null } }
     }
 
     val state = repository.state
@@ -199,7 +201,44 @@ class VaultViewModel @Inject constructor(
         viewModelScope.launch { done(repository.save(id, vaultId, data)) }
     }
 
-    fun toggleFavorite(e: Entry) = save(e.id, e.vaultId, e.data.copy(fav = !e.data.fav)) { }
+    /** A save that met an entry changed meanwhile: the person decides ([VaultChangedDialog], shown by [VaultLockGate]). */
+    class Asked(val base: Entry, val vaultId: String, val data: EntryData, val changed: VaultRepository.Save.Changed, val done: (VaultRepository.Save) -> Unit)
+
+    private val _asked = MutableStateFlow<Asked?>(null)
+    val asked: StateFlow<Asked?> = _asked.asStateFlow()
+
+    /**
+     * Saves what was made from [base], the entry as the form or button read it. [done] gets [VaultRepository.Save.Changed] when
+     * the person is asked first (nothing is saved yet), and once more when they decided to save.
+     */
+    fun saveOnTop(base: Entry, vaultId: String, data: EntryData, done: (VaultRepository.Save) -> Unit) = saveOnTop(base, vaultId, data, null, null, done)
+
+    private fun saveOnTop(base: Entry, vaultId: String, data: EntryData, keep: VaultRepository.Keep?, seen: Entry?, done: (VaultRepository.Save) -> Unit) {
+        viewModelScope.launch {
+            val r = repository.saveOnTop(base, vaultId, data, keep, seen)
+            if (r is VaultRepository.Save.Changed) _asked.value = Asked(base, vaultId, data, r, done)
+            if (r is VaultRepository.Save.Ok) {
+                when {
+                    keep == VaultRepository.Keep.COPY -> say(context.getString(R.string.vault_changed_copied, vaults.value.firstOrNull { it.id == vaultId }?.name.orEmpty()))
+                    r.kept.isNotEmpty() -> say(context.getString(R.string.vault_changed_merged, r.kept.joinToString(", ") { vaultPartLabel(context, it) }))
+                }
+            }
+            done(r)
+        }
+    }
+
+    private fun say(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+
+    /** The person decided ([keep]), or goes on with the form (null). */
+    fun decide(keep: VaultRepository.Keep?) {
+        val a = _asked.value ?: return
+        _asked.value = null
+        if (keep != null) saveOnTop(a.base, a.vaultId, a.data, keep, a.changed.now, a.done)
+    }
+
+    fun changedBy(now: Entry): String = vaultChangedBy(context, now, vaults.value, repository.myUserId())
+
+    fun toggleFavorite(e: Entry) = saveOnTop(e, e.vaultId, e.data.copy(fav = !e.data.fav)) { }
 
     /**
      * Plugin 1.8.0: one backup code of entry [id] marked used today ([used] false: open again) — on the entry's newest
@@ -208,7 +247,7 @@ class VaultViewModel @Inject constructor(
     fun setBackupUsed(id: String, key: String, used: Boolean, done: (VaultRepository.Save) -> Unit = {}) {
         val e = repository.entry(id) ?: return
         val d = com.gatecontrol.android.vault.VaultBackupCodes.setUsed(e.data, key, if (used) com.gatecontrol.android.vault.VaultBackupCodes.today() else null) ?: return
-        save(e.id, e.vaultId, d, done)
+        saveOnTop(e, e.vaultId, d, done)
     }
 
     fun trash(id: String, done: (VResult<Unit>) -> Unit) = viewModelScope.launch { done(repository.trash(id)) }

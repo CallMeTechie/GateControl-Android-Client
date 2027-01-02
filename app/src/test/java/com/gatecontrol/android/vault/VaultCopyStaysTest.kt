@@ -585,4 +585,74 @@ class VaultCopyStaysTest {
     private companion object {
         const val PASSWORD = "richtig langes Passwort 1"
     }
+
+    /** The entry as it was read, then changed elsewhere and fetched. */
+    private suspend fun VaultRepository.meanwhile(change: EntryData?, state: String = "live"): Entry {
+        val read = entry(bank.id)!!
+        val next = if (change == null) bank.copy(rev = 2, state = state, seq = 80) else bank.copy(rev = 2, state = state, seq = 80, blob = VaultCrypto.encryptItemJson(mine.personalKey, own.id, bank.id, 2, change.toJson()))
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(80, null, listOf(own, family), listOf(next), false, 80).asked(secondArg()) }
+        coEvery { api.save(any(), any()) } returns VResult.Ok(emptyList())
+        synced()
+        coEvery { api.save(any(), any()) } returns VResult.Offline
+        return read
+    }
+
+    private val form = EntryData("note", "Bank", notes = "von hier")
+
+    @Test
+    fun `a form is saved on top of what changed meanwhile - different parts come together`() = runBlocking {
+        fill()
+        val repo = opened()
+        val read = repo.meanwhile(EntryData("note", "Bank neu", tags = listOf("x")))
+        val r = repo.saveOnTop(read, own.id, form) as VaultRepository.Save.Ok
+        repo.background?.join()
+        assertEquals(listOf("tags", "title"), r.kept.sorted())
+        repo.entry(bank.id)!!.data.run { assertEquals(listOf("Bank neu", "von hier", listOf("x")), listOf(title, notes, tags)) }
+        assertEquals(2, repo.state.value.outbox.single { it.id == bank.id }.baseRev)
+    }
+
+    @Test
+    fun `the same part changed on both sides - nothing is saved before the person decides`() = runBlocking {
+        fill()
+        val repo = opened()
+        val read = repo.meanwhile(EntryData("note", "Bank", notes = "vom PC", tags = listOf("x")))
+        val r = repo.saveOnTop(read, own.id, form) as VaultRepository.Save.Changed
+        assertEquals(listOf("notes"), r.parts)
+        assertEquals("vom PC", repo.entry(bank.id)!!.data.notes)
+        // mine, but what was shown is not what is there any more: asked again
+        assertTrue(repo.saveOnTop(read, own.id, form, VaultRepository.Keep.MINE, r.now!!.copy(data = EntryData("note", "Bank", notes = "älter"))) is VaultRepository.Save.Changed)
+        assertTrue(repo.saveOnTop(read, own.id, form, VaultRepository.Keep.MINE, r.now) is VaultRepository.Save.Ok)
+        repo.background?.join()
+        repo.entry(bank.id)!!.data.run { assertEquals("von hier" to listOf("x"), notes to tags) }
+    }
+
+    @Test
+    fun `both are kept - the entry stays, the input is a copy`() = runBlocking {
+        fill()
+        val repo = opened()
+        val read = repo.meanwhile(EntryData("note", "Bank", notes = "vom PC"))
+        assertTrue(repo.saveOnTop(read, own.id, form, VaultRepository.Keep.COPY) is VaultRepository.Save.Ok)
+        repo.background?.join()
+        assertEquals(listOf("Bank" to "vom PC", "Bank (Konflikt)" to "von hier"), repo.entries.value.filter { it.vaultId == own.id }.map { it.data.title to it.data.notes })
+    }
+
+    @Test
+    fun `in the trash or deleted meanwhile - it is not saved there unseen`() = runBlocking {
+        for (state in listOf("trash", "purged")) {
+            fill()
+            val repo = opened()
+            val read = repo.meanwhile(null, state)
+            assertEquals(state, VaultRepository.Save.Changed(emptyList(), null, trashed = state == "trash"), repo.saveOnTop(read, own.id, form))
+            assertEquals(1, repo.unsent())
+        }
+    }
+
+    @Test
+    fun `only the revision changed - saved without a question`() = runBlocking {
+        fill()
+        val repo = opened()
+        val read = repo.meanwhile(EntryData("note", "Bank"))
+        assertEquals(VaultRepository.Save.Ok(bank.id), repo.saveOnTop(read, own.id, form))
+        Unit
+    }
 }

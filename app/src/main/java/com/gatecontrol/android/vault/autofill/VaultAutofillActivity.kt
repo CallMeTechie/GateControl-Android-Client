@@ -164,7 +164,7 @@ class VaultAutofillActivity : FragmentActivity() {
     private fun pick(viewModel: VaultViewModel, form: VaultAutofillForm, e: Entry, rememberApp: Boolean) {
         val ds = VaultAutofillService.dataset(this, form, e) ?: return
         if (rememberApp && !form.web && form.webDomain == null && form.packageName.isNotEmpty() && !VaultMatch.fitsApp(e.data, form.packageName)) {
-            viewModel.save(e.id, e.vaultId, e.data.copy(apps = e.data.apps + form.packageName)) { }
+            viewModel.saveOnTop(e, e.vaultId, e.data.copy(apps = e.data.apps + form.packageName)) { }
         }
         setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, ds))
         finish()
@@ -201,11 +201,14 @@ class VaultAutofillActivity : FragmentActivity() {
                             apps = VaultAutofillRules.appsToRemember(save.packageName, save.webDomain, save.web),
                             fields = mapOf("username" to username, "password" to save.password),
                         )
-                    viewModel.save(existing?.id, target!!, data) { r ->
+                    val done: (VaultRepository.Save) -> Unit = done@{ r ->
                         busy = false
+                        // changed meanwhile: the person is asked first (VaultLockGate)
+                        if (r is VaultRepository.Save.Changed) return@done
                         if (r is VaultRepository.Save.Ok) Toast.makeText(this@VaultAutofillActivity, saved, Toast.LENGTH_SHORT).show()
                         finish()
                     }
+                    if (existing != null) viewModel.saveOnTop(existing, target!!, data, done) else viewModel.save(null, target!!, data, done)
                 })
                 GcSecondaryButton(stringResource(R.string.vault_cancel), onClick = { finish() })
             }
