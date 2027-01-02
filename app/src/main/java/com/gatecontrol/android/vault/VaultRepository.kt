@@ -69,6 +69,8 @@ class VaultRepository @Inject constructor(
     val notices: StateFlow<List<String>> = _notices.asStateFlow()
 
     /** Decrypted entries by id with the blob they came from (only redone when the blob changes). */
+    /** Guards what is decrypted: unlocking, locking and a sync change it from different threads. */
+    private val view = Any()
     private val decrypted = HashMap<String, Pair<String, EntryData>>()
 
     @Volatile private var loadedOwner: String? = null
@@ -93,7 +95,15 @@ class VaultRepository @Inject constructor(
     private val retagging = HashMap<String, Retag>()
 
     init {
-        scope.launch { session.unlocked.collect { if (!it) _tagFilter.value = VaultTags.Filter() } }
+        scope.launch {
+            session.unlocked.collect {
+                if (!it) {
+                    _tagFilter.value = VaultTags.Filter()
+                    // locked by itself (the app in the background): nothing decrypted stays
+                    forgetDecrypted()
+                }
+            }
+        }
     }
 
     /** Loads this login's copy (once per login; again after another server or token). */
@@ -103,7 +113,7 @@ class VaultRepository @Inject constructor(
         if (owner == loadedOwner) return
         loadedOwner = owner
         session.lock()
-        decrypted.clear()
+        synchronized(view) { decrypted.clear() }
         _state.value = store.load(owner)
         rebuild()
     }
@@ -239,30 +249,41 @@ class VaultRepository @Inject constructor(
     }
 
     private suspend fun updateAccount(make: (VaultCrypto.Account, VaultCrypto.Keys) -> Pair<VaultCrypto.AccountUpdate, String>): VResult<String> {
+        // our own copy: locking meanwhile does not touch it, what was begun is carried through
         val keys = session.keys() ?: return VResult.Failed("locked", 0)
         if (_state.value.gone != null) return NOT_THERE
-        repeat(2) {
-            val account = _state.value.account ?: return VResult.Failed("no_account", 0)
-            val (update, extra) = withContext(Dispatchers.Default) { make(account, keys) }
-            when (val r = api.updateAccount(update)) {
-                is VResult.Ok -> {
-                    mutex.withLock { setState(_state.value.copy(account = r.value)) }
-                    return VResult.Ok(extra)
+        try {
+            repeat(2) {
+                val account = _state.value.account ?: return VResult.Failed("no_account", 0)
+                val (update, extra) = try {
+                    withContext(Dispatchers.Default) { make(account, keys) }
+                } catch (e: VaultCrypto.VaultCryptoException) {
+                    // it would not open again: nothing is sent, all stays as it was
+                    Timber.w("Vault: account not changed (%s)", e.code)
+                    return VResult.Failed(e.code, 0)
                 }
-                is VResult.Failed -> {
-                    // another device changed it meanwhile: take theirs and do it again on top
-                    val current = VaultJson.account(r.body?.obj("account"))
-                    if (r.code == "conflict" && current != null) {
-                        mutex.withLock { setState(_state.value.withAccount(current)) }
-                        if (_state.value.gone != null) return NOT_THERE
-                    } else {
-                        return r
+                when (val r = api.updateAccount(update)) {
+                    is VResult.Ok -> {
+                        mutex.withLock { setState(_state.value.copy(account = r.value)) }
+                        return VResult.Ok(extra)
                     }
+                    is VResult.Failed -> {
+                        // another device changed it meanwhile: take theirs and do it again on top
+                        val current = VaultJson.account(r.body?.obj("account"))
+                        if (r.code == "conflict" && current != null) {
+                            mutex.withLock { setState(_state.value.withAccount(current)) }
+                            if (_state.value.gone != null) return NOT_THERE
+                        } else {
+                            return r
+                        }
+                    }
+                    else -> return r.notOk()
                 }
-                else -> return r.notOk()
             }
+            return VResult.Failed("conflict", 409)
+        } finally {
+            keys.wipe()
         }
-        return VResult.Failed("conflict", 409)
     }
 
     /** Deletes the account and everything only this person had (needs the server). */
@@ -275,7 +296,7 @@ class VaultRepository @Inject constructor(
 
     private fun forgetCopy() {
         session.lock()
-        decrypted.clear()
+        synchronized(view) { decrypted.clear() }
         store.clear()
         setState(VaultState(known = true))
         rebuild()
@@ -298,6 +319,11 @@ class VaultRepository @Inject constructor(
 
     fun lock() {
         session.lock()
+        forgetDecrypted()
+    }
+
+    private fun forgetDecrypted() = synchronized(view) {
+        if (session.open) return@synchronized
         decrypted.clear()
         rebuild()
     }
@@ -314,12 +340,12 @@ class VaultRepository @Inject constructor(
     }
 
     /** Redoes the decrypted lists from the copy (cheap: unchanged blobs are not decrypted again). */
-    private fun rebuild() {
-        if (session.keys() == null) {
+    private fun rebuild() = synchronized(view) {
+        if (!session.open) {
             _entries.value = emptyList()
             _vaults.value = emptyList()
             _unreadable.value = 0
-            return
+            return@synchronized
         }
         val s = _state.value
         val vaultById = s.vaults.associateBy { it.id }
@@ -354,6 +380,14 @@ class VaultRepository @Inject constructor(
                 ?: decryptBlob(v, p.id, p.baseRev + 1, p.keyRev, p.blob)?.also { decrypted[p.id] = p.blob to it }
                 ?: continue
             out += Entry(p.id, p.vaultId, p.baseRev, false, null, null, myUserId(), deviceName, data, pending = true)
+        }
+        // locked while this was decrypted: nothing of it is shown or kept
+        if (!session.open) {
+            decrypted.clear()
+            _entries.value = emptyList()
+            _vaults.value = emptyList()
+            _unreadable.value = 0
+            return@synchronized
         }
         decrypted.keys.retainAll(out.map { it.id }.toSet())
         _vaults.value = views.sortedWith(compareBy({ !it.vault.personal }, { it.name.lowercase() }))
@@ -398,7 +432,7 @@ class VaultRepository @Inject constructor(
             Sync.Error("internal")
         }
         _sync.value = result
-        if (result == Sync.Done && session.keys() != null && _state.value.gone == null) runRekeys()
+        if (result == Sync.Done && session.open && _state.value.gone == null) runRekeys()
         return result
     }
 
@@ -476,7 +510,7 @@ class VaultRepository @Inject constructor(
      * unlocked: a conflict copy or a re-encryption needs the keys, a locked sync only fetches.
      */
     private suspend fun flushLocked(): Sync? {
-        if (session.keys() == null) return null
+        if (!session.open) return null
         refreshKeys()
         var rounds = 0
         refusedOnce.retainAll(_state.value.outbox.map { it.id }.toSet())
@@ -727,7 +761,7 @@ class VaultRepository @Inject constructor(
         // a type this version does not know is never written back: its JSON would lose what was not read
         if (!data.known) return Save.ReadOnly
         val r = mutex.withLock {
-            session.keys() ?: return Save.Locked
+            if (!session.open) return Save.Locked
             val s = _state.value
             val vault = s.vault(vaultId) ?: return Save.ReadOnly
             if (s.gone != null || !vault.canWrite) return Save.ReadOnly
@@ -751,7 +785,7 @@ class VaultRepository @Inject constructor(
     /** Several new entries at once (import): one outbox, sent in batches. */
     suspend fun saveMany(vaultId: String, list: List<EntryData>): Int {
         val n = mutex.withLock {
-            session.keys() ?: return 0
+            if (!session.open) return 0
             var s = _state.value
             val vault = s.vault(vaultId)?.takeIf { it.canWrite && s.gone == null } ?: return 0
             var count = 0
@@ -776,7 +810,7 @@ class VaultRepository @Inject constructor(
      */
     suspend fun retag(changes: List<Pair<Entry, EntryData>>, from: String, to: String?): Int {
         val n = mutex.withLock {
-            session.keys() ?: return 0
+            if (!session.open) return 0
             var s = _state.value
             var count = 0
             for ((e, _) in changes) {
@@ -1007,7 +1041,7 @@ class VaultRepository @Inject constructor(
      * keep (renew the copy of a running share, same end).
      */
     suspend fun shareWifi(entryId: String, target: String, duration: String): VResult<VWifiShare> {
-        if (session.keys() == null) return VResult.Failed("locked", 0)
+        if (!session.open) return VResult.Failed("locked", 0)
         val e = entry(entryId) ?: return VResult.Failed("not_found", 0)
         if (e.trashed) return VResult.Failed("conflict", 0)
         if (e.data.type != "wifi" || target !in VaultWifiQr.TARGETS || (duration !in VaultWifiQr.DURATIONS && duration != "keep")) return VResult.Failed("invalid", 0)

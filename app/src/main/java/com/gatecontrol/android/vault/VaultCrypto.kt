@@ -129,7 +129,11 @@ object VaultCrypto {
     }
 
     /** 0x01 ‖ nonce ‖ ciphertext+tag. [nonce] only for test vectors. */
+    /** A key of 32 bytes, not all of them zero: nothing is ever encrypted with, or handed out as, an empty one. */
+    fun usable(key: ByteArray): Boolean = key.size == KEY_BYTES && key.any { it != 0.toByte() }
+
     fun wrap(key: ByteArray, plaintext: ByteArray, ad: String, nonce: ByteArray? = null): ByteArray {
+        if (!usable(key)) throw VaultCryptoException("invalid", "key")
         val n = nonce ?: randomBytes(NONCE_BYTES)
         if (n.size != NONCE_BYTES) throw VaultCryptoException("invalid", "nonce")
         val ct = aead(true, key(key), n, plaintext, ad.toByteArray(Charsets.UTF_8))
@@ -401,7 +405,11 @@ object VaultCrypto {
                     sealedKey = b64(seal(personalKey, pair.publicKey)),
                 ),
             )
-            return Setup(body, Keys(userKey, pair.publicKey, pair.secretKey), personalKey, formatRecoveryKey(recovery))
+            val recoveryKey = formatRecoveryKey(recovery)
+            val account = Account(kdf, body.userKeyPw, body.userKeyRk, body.publicKey, body.privateKeyEnc, 1)
+            sameUserKey(userKey) { unlock(account, password) }
+            sameUserKey(userKey) { unlockWithRecovery(account, recoveryKey) }
+            return Setup(body, Keys(userKey, pair.publicKey, pair.secretKey), personalKey, recoveryKey)
         } finally {
             mk.fill(0)
             recovery.fill(0)
@@ -439,10 +447,25 @@ object VaultCrypto {
     /** PUT account: a new master password (the user key stays), or with [userKeyRk] also a new recovery key. */
     data class AccountUpdate(val rev: Int, val kdf: Kdf, val userKeyPw: String, val userKeyRk: String? = null)
 
+    /** Before anything of an account goes to the server: it is opened again ([open]) and gives the same key. */
+    private fun sameUserKey(userKey: ByteArray, open: () -> Keys) {
+        val back = try {
+            open()
+        } catch (e: VaultCryptoException) {
+            throw VaultCryptoException("verify")
+        }
+        val same = MessageDigest.isEqual(back.userKey, userKey)
+        back.wipe()
+        if (!same) throw VaultCryptoException("verify")
+    }
+
     fun changePassword(account: Account, keys: Keys, newPassword: String, kdf: Kdf = newKdf()): AccountUpdate {
         val mk = masterKey(newPassword, kdf)
         try {
-            return AccountUpdate(account.rev, kdf, b64(wrap(mk, keys.userKey, AD.USER_KEY_PW)))
+            if (!usable(keys.userKey)) throw VaultCryptoException("invalid", "key")
+            val update = AccountUpdate(account.rev, kdf, b64(wrap(mk, keys.userKey, AD.USER_KEY_PW)))
+            sameUserKey(keys.userKey) { unlock(account.copy(kdf = kdf, userKeyPw = update.userKeyPw), newPassword) }
+            return update
         } finally {
             mk.fill(0)
         }
@@ -453,7 +476,10 @@ object VaultCrypto {
         val update = changePassword(account, keys, newPassword, kdf)
         val rk = randomBytes(KEY_BYTES)
         try {
-            return update.copy(userKeyRk = b64(wrap(rk, keys.userKey, AD.USER_KEY_RK))) to formatRecoveryKey(rk)
+            val text = formatRecoveryKey(rk)
+            val sealed = b64(wrap(rk, keys.userKey, AD.USER_KEY_RK))
+            sameUserKey(keys.userKey) { unlockWithRecovery(account.copy(userKeyRk = sealed), text) }
+            return update.copy(userKeyRk = sealed) to text
         } finally {
             rk.fill(0)
         }
@@ -464,7 +490,10 @@ object VaultCrypto {
     fun newVaultKey(): ByteArray = randomBytes(KEY_BYTES)
 
     /** A vault key sealed to a public key — POST vaults, members, rekey/start. */
-    fun sealKey(vaultKey: ByteArray, publicKey: ByteArray): String = b64(seal(key(vaultKey), publicKey))
+    fun sealKey(vaultKey: ByteArray, publicKey: ByteArray): String {
+        if (!usable(vaultKey)) throw VaultCryptoException("invalid", "key")
+        return b64(seal(key(vaultKey), publicKey))
+    }
 
     fun encryptName(vaultKey: ByteArray, vaultId: String, name: String, nonce: ByteArray? = null): String {
         if (name.length > 200) throw VaultCryptoException("invalid", "name")
@@ -518,7 +547,7 @@ object VaultCrypto {
     }
 
     /** POST emergency's sealedKey: the grantor's user key sealed to the trusted person's public key. */
-    fun sealForEmergency(keys: Keys, granteePublicKey: ByteArray): String = b64(seal(keys.userKey, granteePublicKey))
+    fun sealForEmergency(keys: Keys, granteePublicKey: ByteArray): String = sealKey(keys.userKey, granteePublicKey)
 
     /** GET emergency/<id>/access + the trusted person's keys → the grantor's keys. */
     fun openEmergency(sealedKey: String, grantorPublicKey: String, grantorPrivateKeyEnc: String, mine: Keys): Keys =

@@ -10,6 +10,7 @@ import com.gatecontrol.android.drive.vault.DriveVaultCrypto.DriveVaultException
 import com.gatecontrol.android.drive.vault.DriveVaultDeviceKey
 import com.gatecontrol.android.drive.vault.DriveVaultKeystore
 import com.gatecontrol.android.drive.vault.DriveVaultRotation
+import com.gatecontrol.android.drive.vault.VaultKeyRing
 import com.gatecontrol.android.familie.emergency.AesGcmCipher
 import com.google.gson.JsonObject
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -42,7 +43,7 @@ class NotizenVaultSession @Inject constructor(
     )
 
     /** vault id → key version → TK. Never written anywhere. */
-    private val keys = ConcurrentHashMap<String, ConcurrentHashMap<Int, ByteArray>>()
+    private val keys = VaultKeyRing<String>()
     private val current = ConcurrentHashMap<String, Int>()
     private val names = ConcurrentHashMap<String, String>()
 
@@ -59,22 +60,34 @@ class NotizenVaultSession @Inject constructor(
     private fun deviceName(): String = "${Build.MANUFACTURER.orEmpty()} ${Build.MODEL.orEmpty()}".trim().ifEmpty { "Android" }
     private fun deviceBody() = DriveJson.deviceBody(DriveVaultCrypto.b64u(deviceKey.publicKey()), deviceName(), "android")
 
-    private fun tk(vaultId: String, v: Int): ByteArray? = keys[vaultId]?.get(v)
+    /** [tk] wrapped for this device; opened again and compared, as far as the device key can be used just now. */
+    private fun wrapForMe(tk: ByteArray, mine: ByteArray, vaultId: String, v: Int): String {
+        val wrap = DriveVaultCrypto.wrapKey(tk, mine, vaultId, v, prefix = NotesVault.PREFIX)
+        // (it may want the person's confirmation once more: then the wrap goes as it is, made from our own copy)
+        val pair = runCatching { deviceKey.keyPair() }.getOrNull()?.takeIf { it.publicKey.contentEquals(mine) } ?: return wrap
+        try {
+            DriveVaultCrypto.checkWrap(wrap, tk, pair, vaultId, v, NotesVault.PREFIX)
+        } finally {
+            pair.wipe()
+        }
+        return wrap
+    }
+
+    private fun tk(vaultId: String, v: Int): ByteArray? = keys.get(vaultId, v)
     private fun keyFn(vaultId: String): (Int) -> ByteArray? = { tk(vaultId, it) }
 
     fun unlocked(vaultId: String): Boolean {
-        if (keys.isNotEmpty() && System.currentTimeMillis() - lastUse > IDLE_MS) lock()
-        return keys[vaultId]?.isNotEmpty() == true
+        if (keys.any() && System.currentTimeMillis() - lastUse > IDLE_MS) lock()
+        return keys.has(vaultId)
     }
 
     private fun keep(vaultId: String, v: Int, tk: ByteArray) {
-        keys.getOrPut(vaultId) { ConcurrentHashMap() }.put(v, tk)?.takeIf { it !== tk }?.fill(0)
+        keys.put(vaultId, v, tk)
         lastUse = System.currentTimeMillis()
     }
 
     /** Forgets every key and decrypted name (after 15 minutes without use, as the portal does, and by hand). */
     fun lock() {
-        keys.values.forEach { m -> m.values.forEach { it.fill(0) } }
         keys.clear()
         names.clear()
     }
@@ -88,7 +101,9 @@ class NotizenVaultSession @Inject constructor(
         try {
             for (w in wraps) {
                 try {
-                    keep(vaultId, w.keyVersion, DriveVaultCrypto.unwrapKey(w.wrap, pair, vaultId, w.keyVersion, NotesVault.PREFIX))
+                    val tk = DriveVaultCrypto.unwrapKey(w.wrap, pair, vaultId, w.keyVersion, NotesVault.PREFIX)
+                    keep(vaultId, w.keyVersion, tk)
+                    tk.fill(0)
                 } catch (e: DriveVaultException) {
                     Timber.w("Notizen vault: key version %d not readable (%s)", w.keyVersion, e.code)
                 }
@@ -101,7 +116,7 @@ class NotizenVaultSession @Inject constructor(
     /** The keys of [vault] (`GET keys`) unwrapped — call right after the device confirmation (`auth_required` else). */
     suspend fun open(vault: NVault): NResult<Access> = withContext(Dispatchers.IO) {
         current[vault.id] = vault.keyVersion
-        if (unlocked(vault.id) && tk(vault.id, vault.keyVersion) != null) return@withContext NResult.Ok(Access.Open)
+        if (unlocked(vault.id) && keys.has(vault.id, vault.keyVersion)) return@withContext NResult.Ok(Access.Open)
         when (val r = api.vaultKeys(vault.id, deviceId())) {
             is NResult.Ok -> {
                 val k = r.value
@@ -128,7 +143,7 @@ class NotizenVaultSession @Inject constructor(
     suspend fun reload(vaultId: String): NResult<Access> {
         val v = api.vault(vaultId)
         if (v !is NResult.Ok) return v.notOk()
-        keys.remove(vaultId)?.values?.forEach { it.fill(0) }
+        keys.remove(vaultId)
         return open(v.value)
     }
 
@@ -150,6 +165,8 @@ class NotizenVaultSession @Inject constructor(
         val pair = DriveVaultCrypto.recoveryKeyPair(key, NotesVault.PREFIX)
         val auth = DriveVaultCrypto.recoveryAuth(key, NotesVault.PREFIX)
         key.fill(0)
+        // (copies of their own: locking meanwhile does not touch them)
+        var opened = emptyList<Pair<Int, ByteArray>>()
         try {
             val rec = api.vaultRecovery(vault.id)
             if (rec !is NResult.Ok) return@withContext rec.notOk()
@@ -158,18 +175,23 @@ class NotizenVaultSession @Inject constructor(
             val tks = rec.value.keys.mapNotNull { w -> runCatching { w.keyVersion to DriveVaultCrypto.unwrapKey(w.wrap, pair, vault.id, w.keyVersion, NotesVault.PREFIX) }.getOrNull() }
             if (tks.isEmpty()) return@withContext NResult.Failed("recovery_key", 0)
             tks.forEach { (v, tk) -> keep(vault.id, v, tk) }
+            opened = tks
             rec.value.keyVersion?.let { current[vault.id] = it }
             val ask = api.vaultAsk(vault.id, deviceBody())
             if (ask !is NResult.Ok) return@withContext ask.notOk()
             if (ask.value.state != "approved") {
                 val mine = deviceKey.publicKey()
-                val wraps = tks.map { (v, tk) -> DVaultWrap(v, DriveVaultCrypto.wrapKey(tk, mine, vault.id, v, prefix = NotesVault.PREFIX)) }
+                val wraps = tks.map { (v, tk) -> DVaultWrap(v, wrapForMe(tk, mine, vault.id, v)) }
                 val ok = api.vaultApprove(vault.id, deviceId(), wraps, recoveryAuth = auth)
                 if (ok !is NResult.Ok) return@withContext ok.notOk()
             }
             NResult.Ok(Access.Open)
+        } catch (e: DriveVaultException) {
+            // a wrap that would not open again is not sent
+            NResult.Failed("invalid", 0)
         } finally {
             pair.wipe()
+            opened.forEach { (_, tk) -> tk.fill(0) }
         }
     }
 
@@ -181,7 +203,7 @@ class NotizenVaultSession @Inject constructor(
 
     /** Approves [device]: every key version this phone holds, wrapped for its public key. */
     suspend fun approve(vaultId: String, device: DVaultDevice): NResult<DVaultDevice> = withContext(Dispatchers.IO) {
-        val have = keys[vaultId]?.toMap().orEmpty()
+        val have = keys.all(vaultId)
         if (have.isEmpty()) return@withContext NResult.Failed("locked", 0)
         val pub = try {
             DriveVaultCrypto.unb64u(device.publicKey)
@@ -189,7 +211,7 @@ class NotizenVaultSession @Inject constructor(
             return@withContext NResult.Failed("invalid", 0)
         }
         if (DriveVaultCrypto.deviceId(pub, NotesVault.PREFIX) != device.deviceId) return@withContext NResult.Failed("invalid", 0)
-        val wraps = have.entries.sortedBy { it.key }.map { (v, tk) -> DVaultWrap(v, DriveVaultCrypto.wrapKey(tk, pub, vaultId, v, prefix = NotesVault.PREFIX)) }
+        val wraps = have.entries.sortedBy { it.key }.map { (v, tk) -> DVaultWrap(v, DriveVaultCrypto.wrapKey(tk, pub, vaultId, v, prefix = NotesVault.PREFIX)).also { tk.fill(0) } }
         api.vaultApprove(vaultId, device.deviceId, wraps)
     }
 
@@ -217,18 +239,20 @@ class NotizenVaultSession @Inject constructor(
                 addProperty("nameCipher", NotesVault.encryptName(draft.tk, draft.id, 1, name.trim()))
                 addProperty("recoveryPub", DriveVaultCrypto.b64u(rec.publicKey))
                 addProperty("recoveryAuth", DriveVaultCrypto.recoveryAuth(draft.recovery, NotesVault.PREFIX))
-                addProperty("recoveryWrap", DriveVaultCrypto.wrapKey(draft.tk, rec.publicKey, draft.id, 1, prefix = NotesVault.PREFIX))
+                addProperty("recoveryWrap", DriveVaultCrypto.wrapChecked(draft.tk, rec, draft.id, 1, NotesVault.PREFIX))
                 add("device", deviceBody())
-                addProperty("wrap", DriveVaultCrypto.wrapKey(draft.tk, deviceKey.publicKey(), draft.id, 1, prefix = NotesVault.PREFIX))
+                addProperty("wrap", wrapForMe(draft.tk, deviceKey.publicKey(), draft.id, 1))
             }
             when (val r = api.createVault(body)) {
                 is NResult.Ok -> {
-                    keep(draft.id, 1, draft.tk.copyOf())
+                    keep(draft.id, 1, draft.tk)
                     current[draft.id] = r.value.first.keyVersion
                     NResult.Ok(Created(r.value.first, r.value.second, draft.recoveryText))
                 }
                 else -> r.notOk()
             }
+        } catch (e: DriveVaultException) {
+            NResult.Failed("invalid", 0)
         } finally {
             rec.wipe()
             draft.wipe()
@@ -240,12 +264,11 @@ class NotizenVaultSession @Inject constructor(
         val v = api.vault(vaultId)
         if (v !is NResult.Ok) return@withContext v.notOk()
         val vault = v.value
-        if (tk(vaultId, vault.keyVersion) == null) return@withContext NResult.Failed("locked", 0)
+        if (!keys.has(vaultId, vault.keyVersion)) return@withContext NResult.Failed("locked", 0)
         val devices = api.vaultDevices(vaultId)
         if (devices !is NResult.Ok) return@withContext devices.notOk()
         val next = vault.keyVersion + 1
         val tk = DriveVaultCrypto.newVaultKey()
-        var kept = false
         try {
             val body = try {
                 DriveVaultRotation.rotateBody(tk, vaultId, next, devices.value, vault.recoveryPub, null, prefix = NotesVault.PREFIX)
@@ -255,20 +278,19 @@ class NotizenVaultSession @Inject constructor(
             when (val r = api.vaultRotate(vaultId, body)) {
                 is NResult.Ok -> {
                     keep(vaultId, next, tk)
-                    kept = true
                     current[vaultId] = r.value.keyVersion
                     r
                 }
                 else -> r
             }
         } finally {
-            if (!kept) tk.fill(0)
+            tk.fill(0)
         }
     }
 
     // ── text ────────────────────────────────────────────────
 
-    fun keyVersion(vaultId: String): Int? = current[vaultId] ?: keys[vaultId]?.keys?.maxOrNull()
+    fun keyVersion(vaultId: String): Int? = current[vaultId] ?: keys.newest(vaultId)
 
     /** A name cipher (the notebook's, a note's title, an attachment's) with the keys in memory; null while locked. */
     fun name(vaultId: String, cipher: String?): String? {

@@ -438,7 +438,7 @@ class DriveVaultLocalStore internal constructor(private val dataRoot: File, priv
     val folders: StateFlow<Map<Long, DriveVaultLocalFolder>> = _folders.asStateFlow()
 
     /** node id of the folder → LK, while its vault is open. Never written anywhere in the clear. */
-    private val keys = ConcurrentHashMap<Long, ByteArray>()
+    private val keys = VaultKeyRing<Long>()
 
     @Volatile private var loaded = false
 
@@ -585,7 +585,7 @@ class DriveVaultLocalStore internal constructor(private val dataRoot: File, priv
     @Synchronized
     fun remove(nodeId: Long) {
         val f = get(nodeId) ?: return
-        keys.remove(nodeId)?.fill(0)
+        keys.remove(nodeId)
         // the sealed key first (without it the files are unreadable), then the files overwritten, then the rest
         keyFileOf(f.vaultId, f.nodeId)?.let { wipe(it) }
         dirOf(f.vaultId, f.nodeId)?.let { d -> File(d, FILES).listFiles()?.forEach { wipe(it) } }
@@ -666,7 +666,7 @@ class DriveVaultLocalStore internal constructor(private val dataRoot: File, priv
             file.delete()
             check(tmp.renameTo(file)) { "key not written" }
         }
-        keys.put(nodeId, lk.copyOf())?.fill(0)
+        keys.put(nodeId, 0, lk)
     }
 
     /** LK sealed to the vault's recovery key (for the export); null when there is none. */
@@ -676,24 +676,23 @@ class DriveVaultLocalStore internal constructor(private val dataRoot: File, priv
     /** The vault [vaultId] is open: the LK of its folders here, with the device's key pair [device] (read just now). */
     fun unlock(vaultId: String, device: DriveVaultCrypto.KeyPair) {
         for (f in ofVault(vaultId)) {
-            if (keys.containsKey(f.nodeId)) continue
+            if (keys.has(f.nodeId)) continue
             val k = keyFileOf(vaultId, f.nodeId)?.takeIf { it.isFile }?.let { DriveVaultLocalLogic.keyFromJson(runCatching { it.readText() }.getOrDefault("")) } ?: continue
             runCatching { DriveVaultCrypto.openLocalKey(k.device, device, DriveVaultCrypto.localDeviceInfo(vaultId, f.nodeId)) }
-                .onSuccess { keys[f.nodeId] = it }
+                .onSuccess { keys.put(f.nodeId, 0, it); it.fill(0) }
                 .onFailure { Timber.w("Drive vault local: a folder key is not readable with this device key") }
         }
     }
 
     /** LK of the folder [nodeId] (null: its vault is locked, or the key is not readable). */
-    fun key(nodeId: Long): ByteArray? = keys[nodeId]
+    fun key(nodeId: Long): ByteArray? = keys.get(nodeId, 0)
 
     /** LK of the folder the entry [itemId] lies in. */
-    fun keyOfItem(itemId: Long): ByteArray? = folderOfItem(itemId)?.let { keys[it.nodeId] }
+    fun keyOfItem(itemId: Long): ByteArray? = folderOfItem(itemId)?.let { keys.get(it.nodeId, 0) }
 
     /** The vaults lock: every LK in memory is overwritten and forgotten. */
     fun lockKeys() {
-        val gone = keys.values.toList().also { keys.clear() }
-        gone.forEach { it.fill(0) }
+        keys.clear()
     }
 
     companion object {

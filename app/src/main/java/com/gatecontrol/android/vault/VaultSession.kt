@@ -64,7 +64,11 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
         _unlocked.value = true
     }
 
-    fun keys(): VaultCrypto.Keys? = keys
+    /** The account keys, a copy of one's own: locking overwrites the keys here, never those somebody is working with. */
+    @Synchronized
+    fun keys(): VaultCrypto.Keys? = keys?.let { VaultCrypto.Keys(it.userKey.copyOf(), it.publicKey, it.secretKey.copyOf()) }
+
+    val open: Boolean get() = keys != null
 
     @Synchronized
     fun lock() {
@@ -76,7 +80,7 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
         _unlocked.value = false
     }
 
-    /** The vault's keys (current and, during a key change, the new one), opened once per session. */
+    /** The vault's keys (current and, during a key change, the new one), opened once per session; copies as with [keys]. */
     @Synchronized
     fun keysOf(vault: VVault): Map<Int, ByteArray> {
         val k = keys ?: return emptyMap()
@@ -84,11 +88,12 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
         if (vault.keyRev !in m) runCatching { m[vault.keyRev] = VaultCrypto.openSealed(vault.sealedKey, k.publicKey, k.secretKey) }
         val p = vault.pending
         if (p?.sealedKey != null && p.keyRev !in m) runCatching { m[p.keyRev] = VaultCrypto.openSealed(p.sealedKey, k.publicKey, k.secretKey) }
-        return HashMap(m)
+        return m.mapValues { it.value.copyOf() }
     }
 
     @Synchronized
     fun putKey(vaultId: String, keyRev: Int, key: ByteArray) {
+        if (keys == null || !VaultCrypto.usable(key)) return
         vaultKeys.getOrPut(vaultId) { HashMap() }[keyRev] = key.copyOf()
     }
 

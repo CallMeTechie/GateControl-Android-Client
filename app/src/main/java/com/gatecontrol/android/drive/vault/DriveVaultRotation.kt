@@ -47,7 +47,7 @@ internal object DriveVaultRotation {
         try {
             val wraps = (1..upTo).map { v ->
                 val tk = tks[v] ?: throw DriveVaultException("old_keys", "key version $v missing")
-                DVaultWrap(v, DriveVaultCrypto.wrapKey(tk, pair.publicKey, vaultId, v, ephemeral(v), prefix))
+                DVaultWrap(v, DriveVaultCrypto.wrapKey(tk, pair.publicKey, vaultId, v, ephemeral(v), prefix).also { DriveVaultCrypto.checkWrap(it, tk, pair, vaultId, v, prefix) })
             }
             return DriveJson.RecoveryPart(DriveVaultCrypto.b64u(pair.publicKey), DriveVaultCrypto.recoveryAuth(key, prefix), wraps)
         } finally {
