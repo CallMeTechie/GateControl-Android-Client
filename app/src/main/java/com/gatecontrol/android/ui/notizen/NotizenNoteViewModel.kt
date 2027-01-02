@@ -10,6 +10,7 @@ import com.gatecontrol.android.notizen.NNote
 import com.gatecontrol.android.notizen.NNotebook
 import com.gatecontrol.android.notizen.NResult
 import com.gatecontrol.android.notizen.NVault
+import com.gatecontrol.android.notizen.NWritten
 import com.gatecontrol.android.notizen.NoteMd
 import com.gatecontrol.android.notizen.NotizenJson
 import com.gatecontrol.android.notizen.NotizenOutbox
@@ -57,6 +58,10 @@ class NotizenNoteViewModel @Inject constructor(
         /** The note is in a Tresor that is locked on this phone. */
         val locked: Boolean = false,
         val vaultId: String? = null,
+        /** Typed before the Tresor locked and not on the server yet: kept encrypted until it is ([unlocked] brings it back). */
+        val waiting: Boolean = false,
+        /** Counts the changes of title and text: which state of them a save is about. */
+        val typed: Int = 0,
         val conflict: Boolean = false,
         val gone: Boolean = false,
         /** attachment id → its bytes (pictures shown in the text; Tresor pictures decrypted in memory). */
@@ -72,22 +77,19 @@ class NotizenNoteViewModel @Inject constructor(
     val message: StateFlow<NMessage?> = _message.asStateFlow()
 
     /** The note belongs to the sign-in it was opened under. */
-    private val input = BoundInput(repo.setup, viewModelScope) { _ui.value.let { it.dirty && (it.title.isNotBlank() || it.body.isNotBlank()) } }
+    private val input = BoundInput(repo.setup, viewModelScope) { _ui.value.let { it.waiting || it.dirty && (it.title.isNotBlank() || it.body.isNotBlank()) } }
 
     private var saveJob: Job? = null
+
+    /** What was typed when the Tresor locked, as ciphertext, and which state of the text it is ([Ui.typed]). */
+    private class Sealed(val cipher: Triple<String, String, Int>, val typed: Int)
+
+    @Volatile private var sealed: Sealed? = null
+    private val closing = vault.onClosing(::close)
 
     init {
         vault.touch()
         load()
-        // the Tresor locked: title, text and pictures go from the page; what could not be saved yet stays to be saved
-        input.launch {
-            vault.locks.collect {
-                _ui.update { u ->
-                    if (u.vaultId == null || u.note?.summary?.encrypted != true || u.dirty || u.saving) u
-                    else u.copy(title = "", body = "", pictures = emptyMap(), editing = false, locked = true)
-                }
-            }
-        }
         // what waited was sent or refused: the page as it is now (not while typing)
         input.launch { repo.changed.collect { if ((it.isEmpty() || "notes" in it) && !_ui.value.dirty && !_ui.value.editing) { delay(300); load() } } }
     }
@@ -123,7 +125,59 @@ class NotizenNoteViewModel @Inject constructor(
 
     private fun vaultIdOf(n: NNote): String? = _ui.value.notebooks.firstOrNull { it.id == n.summary.notebookId }?.vault?.id
 
+    /**
+     * The Tresor locks now (its key is still here): what is not saved yet is sealed and sent, or waits in the outbox as
+     * ciphertext; title, text and pictures go from the page. Only what cannot be sealed stays.
+     */
+    private fun close() {
+        while (true) {
+            val u = _ui.value
+            val vid = u.vaultId ?: return
+            val unsaved = u.dirty && (u.title.isNotBlank() || u.body.isNotBlank())
+            val s = if (unsaved) Sealed(runCatching { vault.seal(vid, u.title, u.body) }.getOrNull() ?: return, u.typed) else sealed
+            val before = sealed
+            sealed = s
+            if (!_ui.compareAndSet(u, u.copy(title = "", body = "", pictures = emptyMap(), editing = false, dirty = false, locked = true, waiting = s != null))) {
+                sealed = before
+                continue
+            }
+            saveJob?.cancel()
+            if (s != null) input.launch { sendSealed() }
+            return
+        }
+    }
+
+    /** Sends what [close] sealed. While something else is being saved, that one goes on with it. */
+    private suspend fun sendSealed() {
+        val s = sealed ?: return
+        if (_ui.value.saving) return
+        if (input.changed) {
+            _message.value = BoundInput.CHANGED
+            return
+        }
+        _ui.update { it.copy(saving = true) }
+        done(input.told { store(s.cipher) }, s.typed)
+    }
+
+    /** Title and text of a Tresor note as ciphertext: a new note, or its next version. */
+    private suspend fun store(cipher: Triple<String, String, Int>): NResult<NWritten<NNote>> {
+        val nbId = notebookArg
+        if (id == 0L && nbId != null) return repo.createNote(NotizenJson.vaultNoteBody(nbId, cipher.first, cipher.second, cipher.third))
+        return repo.patchNote(id, withRev().apply {
+            addProperty("titleCipher", cipher.first)
+            addProperty("cipher", cipher.second)
+            addProperty("keyVersion", cipher.third)
+        })
+    }
+
+    /** The outbox may have saved this note meanwhile: its revision goes on from there. */
+    private fun withRev() = JsonObject().apply {
+        (listOfNotNull(_ui.value.note?.summary?.rev, repo.knownRev(id)).maxOrNull())?.let { addProperty("rev", it) }
+    }
+
     private fun show(n: NNote, offline: Boolean) {
+        // what waits to be saved is the newer text: it comes back with [unlocked]
+        if (sealed != null) return _ui.update { it.copy(note = n, loading = false, offline = offline) }
         val vid = if (n.summary.encrypted) vaultIdOf(n) else null
         if (n.summary.encrypted) {
             val title = vid?.let { vault.name(it, n.summary.titleCipher) }
@@ -152,8 +206,32 @@ class NotizenNoteViewModel @Inject constructor(
         }
     }
 
-    /** After the Tresor was opened on the vault screen. */
-    fun unlocked() = _ui.value.note?.let { show(it, _ui.value.offline) } ?: load()
+    /** Back on the page: the Tresor may have been opened on the vault screen. What waited comes back and is saved. */
+    fun unlocked() {
+        val u = _ui.value
+        val vid = u.vaultId ?: return
+        if (!u.locked || !vault.unlocked(vid)) return
+        vault.touch()
+        val s = sealed
+        if (s != null) {
+            val title = vault.name(vid, s.cipher.first) ?: return
+            val body = vault.text(vid, s.cipher.second) ?: return
+            sealed = null
+            _ui.update { it.copy(title = title.trim(), body = body, dirty = true, typed = it.typed + 1, locked = false, waiting = false) }
+            saveNow()
+        } else if (u.dirty || u.note == null && id == 0L) {
+            _ui.update { it.copy(locked = false) }
+            saveNow()
+        } else {
+            u.note?.let { show(it, u.offline) } ?: load()
+        }
+    }
+
+    /** „Verwerfen“, when the page closes while something typed still waits. */
+    fun discardWaiting() {
+        sealed = null
+        _ui.update { it.copy(waiting = false, dirty = false) }
+    }
 
     /** Plugin 1.2.0: the note's notebook is shared with me to view only (`canEdit` false). */
     fun viewOnly(): Boolean = _ui.value.note?.let { n -> _ui.value.notebooks.firstOrNull { it.id == n.summary.notebookId }?.canEdit == false } == true
@@ -173,13 +251,14 @@ class NotizenNoteViewModel @Inject constructor(
     }
 
     fun setTitle(t: String) {
-        _ui.update { it.copy(title = t.take(300), dirty = true) }
+        vault.touch()
+        _ui.update { it.copy(title = t.take(300), dirty = true, typed = it.typed + 1) }
         saveSoon()
     }
 
     fun setBody(b: String) {
         vault.touch()
-        _ui.update { it.copy(body = b, dirty = true) }
+        _ui.update { it.copy(body = b, dirty = true, typed = it.typed + 1) }
         saveSoon()
     }
 
@@ -211,32 +290,29 @@ class NotizenNoteViewModel @Inject constructor(
             if (vid != null && nbId != null) {
                 // a Tresor: only ciphertext leaves the screen (also into the outbox)
                 val sealed = vault.seal(vid, u.title, u.body) ?: return locked()
-                repo.createNote(NotizenJson.vaultNoteBody(nbId, sealed.first, sealed.second, sealed.third))
+                store(sealed)
             } else {
                 repo.createNote(NotizenJson.noteBody(nbId, repo.currentArea(), u.title.trim(), u.body))
             }
         } else {
-            val body = JsonObject().apply {
-                // the outbox may have saved this note meanwhile: its revision goes on from there
-                (listOfNotNull(u.note?.summary?.rev, repo.knownRev(id)).maxOrNull())?.let { addProperty("rev", it) }
-                if (vid != null) {
-                    val sealed = vault.seal(vid, u.title, u.body) ?: return locked()
-                    addProperty("titleCipher", sealed.first)
-                    addProperty("cipher", sealed.second)
-                    addProperty("keyVersion", sealed.third)
-                } else {
-                    addProperty("title", u.title.trim())
-                    addProperty("body", u.body)
-                }
+            if (vid != null) {
+                store(vault.seal(vid, u.title, u.body) ?: return locked())
+            } else {
+                repo.patchNote(id, withRev().apply { addProperty("title", u.title.trim()); addProperty("body", u.body) })
             }
-            repo.patchNote(id, body)
         } }
+        done(r, u.typed)
+    }
+
+    /** The answer to a save of the text in its state [at] ([typed]). */
+    private suspend fun done(r: NResult<NWritten<NNote>>, at: Int) {
         when (r) {
             is NResult.Ok -> {
                 id = r.value.id
-                // only what was saved is clean: typing meanwhile stays dirty
+                // only what was saved is clean: typing meanwhile stays dirty (or sealed, when it locked)
+                if (sealed?.typed == at) sealed = null
                 _ui.update {
-                    it.copy(note = r.value.value ?: it.note, saving = false, savedOnce = true, dirty = it.title != u.title || it.body != u.body, conflict = false)
+                    it.copy(note = r.value.value ?: it.note, saving = false, savedOnce = true, dirty = it.dirty && it.typed != at, waiting = sealed != null, conflict = false)
                 }
                 if (r.value.offline) _message.value = "queued"
             }
@@ -249,6 +325,8 @@ class NotizenNoteViewModel @Inject constructor(
                 _message.value = "offline_write"
             }
         }
+        // it locked while this was being saved: what was sealed then goes out now (not once more after its own failure)
+        if (sealed != null && sealed?.typed != at) sendSealed()
     }
 
     private fun locked(): Unit {
@@ -260,6 +338,7 @@ class NotizenNoteViewModel @Inject constructor(
     fun takeTheirs() {
         input.launch {
             repo.conflictFor(NotizenOutbox.NOTE, id)?.let { repo.dropChange(it) }
+            discardWaiting()
             _ui.update { it.copy(dirty = false, conflict = false) }
             load()
         }
@@ -382,6 +461,11 @@ class NotizenNoteViewModel @Inject constructor(
             if (up is NResult.Offline) { _ui.update { it.copy(saving = false) }; _message.value = "attach_offline"; return@launch }
             val r = if (up is NResult.Ok) repo.api.attach(NotizenJson.attachBody("note", sid, up.value, if (vid == null) name else null, nameCipher)) else up.let { NResult.Failed(it.code() ?: "failed", 0) }
             _ui.update { it.copy(saving = false) }
+            if (_ui.value.locked) {
+                // it locked meanwhile: the text is not here, nothing is put into it
+                sendSealed()
+                return@launch locked()
+            }
             if (r is NResult.Ok) {
                 val a: NAttachment = r.value
                 val label = name.replace(Regex("[\\[\\]()]"), "").take(80).ifEmpty { "Bild" }
@@ -403,8 +487,9 @@ class NotizenNoteViewModel @Inject constructor(
 
     override fun onCleared() {
         // what was typed last goes out even when the screen closes before the autosave
-        if (!_ui.value.dirty) return
-        if (!input.changed) repo.saveLater(input.signIn) { save() } else if (_message.value != BoundInput.CHANGED) repo.sayFormer()
+        closing.close()
+        if (!_ui.value.dirty && sealed == null) return
+        if (!input.changed) repo.saveLater(input.signIn) { if (sealed != null) { _ui.update { it.copy(saving = false) }; sendSealed() } else save() } else if (_message.value != BoundInput.CHANGED) repo.sayFormer()
     }
 
     private companion object {

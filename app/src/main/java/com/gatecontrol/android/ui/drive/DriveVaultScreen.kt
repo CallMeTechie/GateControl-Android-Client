@@ -815,7 +815,7 @@ class DriveVaultViewModel @Inject constructor(
     /** Unlocks with the written-down recovery key. */
     fun recover(text: String) {
         val vault = locked() ?: return
-        act { session.recover(vault, text).also { r -> if (r is DResult.Ok) refresh() } }
+        act { session.recover(vault, text).also { r -> if (r is DResult.Ok || r.errorCode() == DriveVaultSession.CODE_LOCKED) refresh() } }
     }
 
     private fun act(done: String? = null, block: suspend () -> DResult<*>) {

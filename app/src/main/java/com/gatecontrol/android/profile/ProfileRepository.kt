@@ -167,7 +167,7 @@ class ProfileRepository @Inject constructor(
                     store(p.copy(installation = p.installation ?: installation(url)), details)
                 }
                 response.code() == 404 -> forget(ProfileSupport.UNSUPPORTED)
-                com.gatecontrol.android.network.ServerAnswers.refused(response) -> forget(ProfileSupport.NO_USER)
+                response.code() == 403 && com.gatecontrol.android.network.ServerAnswers.refused(response) -> forget(ProfileSupport.NO_USER)
                 else -> Timber.d("Profile: HTTP %d", response.code())
             }
             if (!response.isSuccessful) response.errorBody()?.close()

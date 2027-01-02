@@ -67,6 +67,14 @@ class NotizenVaultSession internal constructor(
     private val lockCount = AtomicInteger()
     private val _locks = MutableSharedFlow<Unit>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
+    /** Called before the keys go ([lock]): an open note seals what it holds and closes. */
+    private val closing = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+
+    fun onClosing(block: () -> Unit): AutoCloseable {
+        closing += block
+        return AutoCloseable { closing -= block }
+    }
+
     /** The Tresors were locked: an open page closes its content. */
     val locks: SharedFlow<Unit> = _locks.asSharedFlow()
 
@@ -119,6 +127,13 @@ class NotizenVaultSession internal constructor(
         watch()
     }
 
+    /** Keeps [tk] when nothing locked since [at] — what was begun before a lock puts no key back after it. */
+    private fun keepSince(at: Int, vaultId: String, v: Int, tk: ByteArray) {
+        if (lockCount.get() != at) return
+        keep(vaultId, v, tk)
+        if (lockCount.get() != at) keys.remove(vaultId)
+    }
+
     /** Locks once nobody used a Tresor for [idleMs], also when nothing asks for a key. */
     @Synchronized
     private fun watch() {
@@ -133,6 +148,8 @@ class NotizenVaultSession internal constructor(
 
     /** Forgets every key and decrypted name (after 15 minutes without use, as the portal does, and by hand). */
     fun lock() {
+        // what is typed and not saved yet is sealed first, with the key that is still here
+        if (keys.any()) closing.forEach { it() }
         lockCount.incrementAndGet()
         keys.clear()
         names.clear()
@@ -164,6 +181,8 @@ class NotizenVaultSession internal constructor(
 
     /** The keys of [vault] (`GET keys`) unwrapped — call right after the device confirmation (`auth_required` else). */
     suspend fun open(vault: NVault): NResult<Access> = withContext(Dispatchers.IO) {
+        // (the time may have run out without a lock yet: that one belongs before this opening)
+        unlocked(vault.id)
         val at = lockCount.get()
         val r = openNow(vault)
         if (lockCount.get() == at || !unlocked(vault.id)) return@withContext r
@@ -215,6 +234,8 @@ class NotizenVaultSession internal constructor(
 
     /** Opens the Tresor with the written-down recovery key and approves this device with its proof. */
     suspend fun recover(vault: NVault, text: String): NResult<Access> = withContext(Dispatchers.IO) {
+        unlocked(vault.id)
+        val at = lockCount.get()
         val key = try {
             DriveVaultCrypto.parseRecoveryKey(text)
         } catch (e: DriveVaultException) {
@@ -232,7 +253,7 @@ class NotizenVaultSession internal constructor(
             if (pub == null || pub != DriveVaultCrypto.b64u(pair.publicKey)) return@withContext NResult.Failed("recovery_key", 0)
             val tks = rec.value.keys.mapNotNull { w -> runCatching { w.keyVersion to DriveVaultCrypto.unwrapKey(w.wrap, pair, vault.id, w.keyVersion, NotesVault.PREFIX) }.getOrNull() }
             if (tks.isEmpty()) return@withContext NResult.Failed("recovery_key", 0)
-            tks.forEach { (v, tk) -> keep(vault.id, v, tk) }
+            tks.forEach { (v, tk) -> keepSince(at, vault.id, v, tk) }
             opened = tks
             rec.value.keyVersion?.let { current[vault.id] = it }
             val ask = api.vaultAsk(vault.id, deviceBody())
@@ -243,7 +264,10 @@ class NotizenVaultSession internal constructor(
                 val ok = api.vaultApprove(vault.id, deviceId(), wraps, recoveryAuth = auth)
                 if (ok !is NResult.Ok) return@withContext ok.notOk()
             }
-            NResult.Ok(Access.Open)
+            if (lockCount.get() == at) return@withContext NResult.Ok(Access.Open)
+            // it locked meanwhile: this device is the Tresor's now, but it stays locked
+            keys.remove(vault.id)
+            NResult.Failed("locked", 0)
         } catch (e: DriveVaultException) {
             // a wrap that would not open again is not sent
             NResult.Failed("invalid", 0)
@@ -308,7 +332,7 @@ class NotizenVaultSession internal constructor(
             }
             when (val r = api.createVault(body)) {
                 is NResult.Ok -> {
-                    if (lockCount.get() == at) keep(draft.id, 1, tk)
+                    keepSince(at, draft.id, 1, tk)
                     current[draft.id] = r.value.first.keyVersion
                     NResult.Ok(Created(r.value.first, r.value.second, DriveVaultCrypto.formatRecoveryKey(recovery)))
                 }
@@ -343,7 +367,7 @@ class NotizenVaultSession internal constructor(
             }
             when (val r = api.vaultRotate(vaultId, body)) {
                 is NResult.Ok -> {
-                    if (lockCount.get() == at) keep(vaultId, next, tk)
+                    keepSince(at, vaultId, next, tk)
                     current[vaultId] = r.value.keyVersion
                     r
                 }

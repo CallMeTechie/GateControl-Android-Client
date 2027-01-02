@@ -290,4 +290,7 @@
     <string name="notizen_yesterday_word">yesterday</string>
     <string name="notizen_yesterday_word_cap">Yesterday</string>
     <string name="notizen_yesterday_word_short">yesterday</string>
+    <string name="notizen_waiting_title">Not saved yet</string>
+    <string name="notizen_waiting_text">Your last changes could not be saved, and the vault is locked now. Unlock it to keep them.</string>
+    <string name="notizen_waiting_discard">Discard</string>
 </resources>

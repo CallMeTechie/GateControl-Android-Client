@@ -1,6 +1,8 @@
 package com.gatecontrol.android.notizen
 
+import com.gatecontrol.android.drive.DVaultDevice
 import com.gatecontrol.android.drive.DVaultKeys
+import com.gatecontrol.android.drive.DVaultRecovery
 import com.gatecontrol.android.drive.DVaultWrap
 import com.gatecontrol.android.drive.vault.DriveVaultCrypto
 import com.gatecontrol.android.drive.vault.DriveVaultDeviceKey
@@ -79,6 +81,33 @@ class NotizenVaultLockTest {
         s.open(vault)
         withTimeout(10_000) { told.await() }
         assertFalse(s.unlocked(id))
+    }
+
+    @Test
+    fun `the time ran out before it is opened again - the first try opens it`() = runBlocking {
+        val s = session()
+        s.open(vault)
+        now += 16 * 60_000
+        assertEquals(NResult.Ok(NotizenVaultSession.Access.Open), s.open(vault))
+        assertTrue(s.unlocked(id))
+    }
+
+    @Test
+    fun `it locks while it is opened with the recovery key - it stays locked and says so`() = runBlocking {
+        for (at in listOf("recovery", "ask", "approve", "never")) {
+            val s = session()
+            val recovery = DriveVaultCrypto.randomBytes(32)
+            val pair = DriveVaultCrypto.recoveryKeyPair(recovery, NotesVault.PREFIX)
+            val pub = DriveVaultCrypto.b64u(pair.publicKey)
+            fun here(step: String) { if (step == at) s.lock() }
+            fun device(state: String) = DVaultDevice(deviceKey.deviceId(), 7, null, null, DriveVaultCrypto.b64u(deviceKey.publicKey()), state, null)
+            coEvery { api.vaultRecovery(id) } answers { here("recovery"); NResult.Ok(DVaultRecovery(pub, 1, listOf(DVaultWrap(1, DriveVaultCrypto.wrapKey(tk, pair.publicKey, id, 1, prefix = NotesVault.PREFIX))))) }
+            coEvery { api.vaultAsk(id, any()) } answers { here("ask"); NResult.Ok(device("pending")) }
+            coEvery { api.vaultApprove(id, any(), any(), any()) } answers { here("approve"); NResult.Ok(device("approved")) }
+            val r = s.recover(vault.copy(recoveryPub = pub), DriveVaultCrypto.formatRecoveryKey(recovery))
+            assertEquals(if (at == "never") NResult.Ok(NotizenVaultSession.Access.Open) else NResult.Failed("locked", 0), r, at)
+            assertEquals(at == "never", s.unlocked(id), at)
+        }
     }
 
     @Test

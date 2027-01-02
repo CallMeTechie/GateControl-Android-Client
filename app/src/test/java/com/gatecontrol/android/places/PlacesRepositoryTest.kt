@@ -72,8 +72,8 @@ class PlacesRepositoryTest {
     @Test
     fun `a refusal nobody knows leaves the copy`() = runTest {
         stored["profile_places_v1"] = MyPlaces.encodeCache(MyPlaces.list(json(list))!!, owner)
-        for (body in listOf("""{"ok":false,"error":"Gerade nicht"}""", """{"ok":false,"code":"something_new"}""")) {
-            coEvery { api.getMyPlaces() } returns error(403, body)
+        for ((http, body) in listOf(403 to """{"ok":false,"error":"Gerade nicht"}""", 403 to """{"ok":false,"code":"something_new"}""", 401 to """{"ok":false,"error":"Unauthorized"}""")) {
+            coEvery { api.getMyPlaces() } returns error(http, body)
             assertEquals(listOf("Arbeit"), repo().refresh().places.map { it.name })
         }
         assertTrue(stored.isNotEmpty())

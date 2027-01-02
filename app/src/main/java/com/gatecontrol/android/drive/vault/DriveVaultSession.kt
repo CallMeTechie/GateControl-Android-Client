@@ -101,11 +101,15 @@ class DriveVaultSession @Inject constructor(
     /** Counts the locks: what was begun before one puts no key back after it. */
     private val lockCount = java.util.concurrent.atomic.AtomicInteger()
 
+    /** What the person allowed, and after how many locks: one that comes before it is open counts as well. */
+    private val allowedAt = ConcurrentHashMap<String, Int>()
+
     /** [vaultId] locked and waits for the person: no refresh, event or retry opens it. */
-    fun isShut(vaultId: String): Boolean = vaultId in shut
+    fun isShut(vaultId: String): Boolean = vaultId in shut || allowedAt[vaultId]?.let { it != lockCount.get() } == true
 
     /** The person wants [vaultId] open again. */
     fun allow(vaultId: String) {
+        allowedAt[vaultId] = lockCount.get()
         shut.remove(vaultId)
     }
 
@@ -158,6 +162,13 @@ class DriveVaultSession @Inject constructor(
 
     private fun keep(vaultId: String, version: Int, tk: ByteArray) {
         keys.put(vaultId, version, tk)
+    }
+
+    /** Keeps [tk] when nothing locked since [at] — what was begun before a lock puts no key back after it. */
+    private fun keepSince(at: Int, vaultId: String, v: Int, tk: ByteArray) {
+        if (lockCount.get() != at) return
+        keep(vaultId, v, tk)
+        if (lockCount.get() != at) keys.remove(vaultId)
     }
 
     // ─── approval and keys ──────────────────────────────────────────
@@ -315,6 +326,7 @@ class DriveVaultSession @Inject constructor(
      */
     suspend fun recover(vault: DVault, text: String): DResult<Access> = withContext(Dispatchers.IO) {
         allow(vault.id)
+        val at = lockCount.get()
         val key = try {
             DriveVaultCrypto.parseRecoveryKey(text)
         } catch (e: DriveVaultException) {
@@ -334,7 +346,7 @@ class DriveVaultSession @Inject constructor(
                 runCatching { w.keyVersion to DriveVaultCrypto.unwrapKey(w.wrap, pair, vault.id, w.keyVersion) }.getOrNull()
             }
             if (tks.isEmpty()) return@withContext DResult.Failed("recovery_key", 0)
-            tks.forEach { (v, tk) -> keep(vault.id, v, tk) }
+            tks.forEach { (v, tk) -> keepSince(at, vault.id, v, tk) }
             opened = tks
             rec.value.keyVersion?.let { current[vault.id] = it }
             // this device is the vault's from now on: asked, then approved with the recovery key's proof
@@ -346,7 +358,11 @@ class DriveVaultSession @Inject constructor(
                 val ok = api.vaultApprove(vault.id, deviceId(), wraps, recoveryAuth = auth)
                 if (ok !is DResult.Ok) return@withContext ok.notOk()
             }
-            DResult.Ok(Access.Open)
+            if (lockCount.get() == at) return@withContext DResult.Ok(Access.Open)
+            // it locked meanwhile: this device is the vault's now, but it stays locked
+            shut += vault.id
+            keys.remove(vault.id)
+            DResult.Failed(CODE_LOCKED, 0)
         } catch (e: DriveVaultException) {
             // a wrap that would not open again is not sent
             DResult.Failed("invalid", 0)
@@ -422,7 +438,7 @@ class DriveVaultSession @Inject constructor(
                 }
                 when (val r = api.vaultRotate(vaultId, body)) {
                     is DResult.Ok -> {
-                        if (lockCount.get() == at) keep(vaultId, next, tk)
+                        keepSince(at, vaultId, next, tk)
                         current[vaultId] = r.value.keyVersion
                         return@withContext DResult.Ok(Rotated(r.value, recoveryKey?.let(DriveVaultCrypto::formatRecoveryKey)))
                     }
@@ -495,7 +511,8 @@ class DriveVaultSession @Inject constructor(
             )
             when (val r = api.createVault(body)) {
                 is DResult.Ok -> {
-                    if (lockCount.get() == at) keep(id, 1, tk) else shut += id
+                    keepSince(at, id, 1, tk)
+                    if (!keys.has(id)) shut += id
                     current[id] = r.value.vault.keyVersion
                     vaultNames.put(r.value.vault.id, name.trim())
                     DResult.Ok(Created(r.value.vault, r.value.node, DriveVaultCrypto.formatRecoveryKey(recovery)))
@@ -539,6 +556,7 @@ class DriveVaultSession @Inject constructor(
      */
     fun forget(vaultId: String) {
         shut.remove(vaultId)
+        allowedAt.remove(vaultId)
         keys.remove(vaultId)
         current.remove(vaultId)
         synchronized(names) { names.clear() }

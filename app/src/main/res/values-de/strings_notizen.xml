@@ -290,4 +290,7 @@
     <string name="notizen_yesterday_word">gestern</string>
     <string name="notizen_yesterday_word_cap">Gestern</string>
     <string name="notizen_yesterday_word_short">gestern</string>
+    <string name="notizen_waiting_title">Noch nicht gespeichert</string>
+    <string name="notizen_waiting_text">Deine letzten Änderungen konnten nicht gespeichert werden, und der Tresor ist jetzt gesperrt. Entsperre ihn, um sie zu behalten.</string>
+    <string name="notizen_waiting_discard">Verwerfen</string>
 </resources>

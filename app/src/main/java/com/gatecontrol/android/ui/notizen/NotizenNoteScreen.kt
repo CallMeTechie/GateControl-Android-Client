@@ -119,6 +119,18 @@ internal suspend fun recognizeText(bytes: ByteArray): String? = withContext(Disp
     }
 }
 
+/** Something typed still waits while the Tresor is locked: kept by opening it, or given up. */
+@Composable
+internal fun NotizenWaitingDialog(onUnlock: () -> Unit, onDiscard: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.notizen_waiting_title)) },
+        text = { Text(stringResource(R.string.notizen_waiting_text)) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onUnlock) { Text(stringResource(R.string.notizen_tresor_unlock)) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDiscard) { Text(stringResource(R.string.notizen_waiting_discard), color = MaterialTheme.colorScheme.error) } },
+    )
+}
+
 /** One note (mockup Notiz), route `notizen/note/<id>` (0: a new one). */
 @Composable
 fun NotizenNoteScreen(nav: NotizenNav, vm: NotizenNoteViewModel = hiltViewModel()) {
@@ -140,6 +152,22 @@ fun NotizenNoteScreen(nav: NotizenNav, vm: NotizenNoteViewModel = hiltViewModel(
     // A Tresor note: no screenshot, no picture in the recent apps (as Drive's vault viewer).
     SecureScreenEffect(active = ui.vaultId != null)
     BackHandler(ui.editing) { vm.stopEditing() }
+    // back from the vault screen: opened there, the note shows again
+    androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
+        vm.unlocked()
+        onPauseOrDispose { }
+    }
+    // typed before the Tresor locked and not saved: asked before the page closes
+    var leaving by remember { mutableStateOf(false) }
+    val unsafe = ui.locked && (ui.waiting || ui.dirty)
+    BackHandler(unsafe) { leaving = true }
+    if (leaving && unsafe) {
+        NotizenWaitingDialog(
+            onUnlock = { leaving = false; ui.vaultId?.let { nav.vault(it) } },
+            onDiscard = { leaving = false; vm.discardWaiting(); nav.back() },
+            onDismiss = { leaving = false },
+        )
+    }
     val maxBytes = (ui.me?.attachMB ?: 25) * 1024L * 1024L
     val tooLarge = stringResource(R.string.notizen_msg_too_large)
     val col1 = stringResource(R.string.notizen_table_col1)
@@ -180,7 +208,7 @@ fun NotizenNoteScreen(nav: NotizenNav, vm: NotizenNoteViewModel = hiltViewModel(
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize().keyboardPadding()) {
-            GcSubpageBar(listOfNotNull(notebookName, status).joinToString(" · "), { if (ui.editing) vm.stopEditing(); vm.saveNow(); nav.back() }, stringResource(R.string.notizen_back)) {
+            GcSubpageBar(listOfNotNull(notebookName, status).joinToString(" · "), { if (unsafe) leaving = true else { if (ui.editing) vm.stopEditing(); vm.saveNow(); nav.back() } }, stringResource(R.string.notizen_back)) {
                 if (note != null && !ui.locked) {
                     GcIconButton(GcIcons.Share, stringResource(R.string.notizen_share), {
                         runCatching {

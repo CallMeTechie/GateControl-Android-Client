@@ -138,6 +138,35 @@ class DriveVaultLockWhileWorkingTest {
     }
 
     @Test
+    fun `it locks while it is opened with the recovery key - it stays locked and says so, wherever it happens`() = runBlocking {
+        for (at in listOf("recovery", "ask", "approve", "never")) {
+            val id = DriveVaultCrypto.newVaultId()
+            val recovery = DriveVaultCrypto.randomBytes(32)
+            val pair = DriveVaultCrypto.recoveryKeyPair(recovery)
+            val pub = DriveVaultCrypto.b64u(pair.publicKey)
+            fun here(step: String) { if (step == at) session.lock() }
+            coEvery { api.vaultRecovery(id) } answers { here("recovery"); DResult.Ok(DVaultRecovery(pub, 1, listOf(DVaultWrap(1, DriveVaultCrypto.wrapKey(DriveVaultCrypto.newVaultKey(), pair.publicKey, id, 1))))) }
+            coEvery { api.vaultAsk(id, any()) } answers { here("ask"); DResult.Ok(device(deviceKey.publicKey(), "pending")) }
+            coEvery { api.vaultApprove(id, any(), any(), any()) } answers { here("approve"); DResult.Ok(device(deviceKey.publicKey(), "approved")) }
+            val r = session.recover(vault(id, pub), DriveVaultCrypto.formatRecoveryKey(recovery))
+            assertEquals(at, if (at == "never") DResult.Ok(DriveVaultSession.Access.Open) else DResult.Failed("locked", 0), r)
+            assertEquals(at, at == "never", session.unlocked(id))
+            assertEquals(at, at != "never", session.isShut(id))
+        }
+    }
+
+    @Test
+    fun `it locks between the person's yes and the opening - it stays locked`() = runBlocking {
+        val (v, fetched) = approved()
+        session.allow(v.id)
+        session.lock()
+        assertEquals(DResult.Failed("locked", 0), session.open(v))
+        assertEquals(0, fetched.get())
+        session.allow(v.id)
+        assertEquals(DResult.Ok(DriveVaultSession.Access.Open), session.open(v))
+    }
+
+    @Test
     fun `it locks while it is being opened - it stays locked`() = runBlocking {
         val (v, _) = approved { session.lock() }
         assertEquals(DResult.Failed("locked", 0), session.open(v))
