@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.185.5] - 2027-01-02
+
+### Fixes
+- Ein Eintrag, der sich während des Bearbeitens geändert hat, wird nicht mehr unbemerkt ersetzt (#371)
+
+---
+
 ## [1.185.4] - 2027-01-02
 
 ### Fixes
