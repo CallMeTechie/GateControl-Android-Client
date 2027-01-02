@@ -154,6 +154,50 @@ class DriveVaultKnownKeysTest {
     }
 
     @Test
+    fun `what was encrypted before the vault got another key of the same version never counts as current, whenever it is asked`() = runBlocking {
+        val s = start().opened()
+        newKey(linked = true)
+        s.later()
+        val k = (s.writeKey(id) as DResult.Ok).value
+        assertEquals(DResult.Ok(Unit), s.stillCurrent(id, k))
+        newKey(linked = false, version = 2)
+        // another place of the app has the new keys already
+        time += 31_000
+        s.ready(id)
+        assertEquals(DriveVaultSession.CODE_KEY_CHECK, code(s.writeKey(id)))
+        assertTrue(s.stillCurrent(id, k) is DResult.Failed)
+        time += 31_000
+        assertTrue(s.stillCurrent(id, k) is DResult.Failed)
+        // confirmed: it is the vault's, the one of before is not
+        assertTrue(s.confirmKey(id, s.keyQuestion(id)!!.code))
+        val now = (s.writeKey(id) as DResult.Ok).value
+        for (wait in listOf(0, 31_000)) {
+            time += wait
+            assertEquals(DriveVaultSession.CODE_KEY_CHANGED, code(s.stillCurrent(id, k)))
+            assertEquals(DResult.Ok(Unit), s.stillCurrent(id, now))
+        }
+        s.lock()
+        time += 31_000
+        assertEquals(DriveVaultSession.CODE_KEY_CHANGED, code(s.stillCurrent(id, k)))
+        assertEquals("what was begun is carried through", DResult.Ok(Unit), s.stillCurrent(id, now))
+    }
+
+    @Test
+    fun `other keys are seen but do not come - nothing is written with the one of before, however soon it is tried again`() = runBlocking {
+        val s = start().opened()
+        newKey(linked = true)
+        s.later()
+        named.clear()
+        newKey(linked = false, version = 2)
+        coEvery { api.vault(id) } returns DResult.Offline
+        time += 31_000
+        repeat(3) { assertEquals(DResult.Offline, s.createFolder(id, 5, "x")) }
+        assertTrue(named.isEmpty())
+        coEvery { api.vault(id) } answers { DResult.Ok(vault()) }
+        assertEquals(DriveVaultSession.CODE_KEY_CHECK, code(s.createFolder(id, 5, "x")))
+    }
+
+    @Test
     fun `a new key - only for devices whose number was compared, and it says which one it follows`() = runBlocking {
         val s = start().opened()
         assertEquals(DriveVaultSession.CODE_DEVICES_CHECK, code(s.rotate(id)))

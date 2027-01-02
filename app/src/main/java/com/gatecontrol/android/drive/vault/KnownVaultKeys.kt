@@ -10,6 +10,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+import javax.crypto.AEADBadTagException
 
 /** What a person has to look at before a vault folder or Tresor goes on: [code] names the key that is shown. */
 data class VaultKeyQuestion(val check: VaultCheck, val code: String, val denied: Boolean)
@@ -63,8 +64,18 @@ internal class KnownVaultKeys(
             Timber.w("%s: known keys not readable now (%s)", prefix, e.javaClass.simpleName)
             return null
         }
+        val plain = try {
+            unseal(bytes)
+        } catch (e: Exception) {
+            // (too short, or another checksum: the file itself is not right; anything else is the Keystore, for a moment)
+            if (e !is AEADBadTagException && e !is IllegalArgumentException) {
+                Timber.w("%s: known keys not readable now (%s)", prefix, e.javaClass.simpleName)
+                return null
+            }
+            null
+        }
         val read = runCatching {
-            val o = JsonParser.parseString(unseal(bytes).decodeToString()).asJsonObject
+            val o = JsonParser.parseString(plain!!.decodeToString()).asJsonObject
             require(o.get("v").asInt == 1)
             lost = o.get("lost")?.asBoolean == true
             val m = HashMap<String, Vault>()
@@ -145,10 +156,15 @@ internal class KnownVaultKeys(
         if (new || before != v.known.toList() to v.top) save()
     }
 
+    /** The vault's keys were seen here from the server; before that (opened without a connection) nothing is asked and nothing written. */
+    @Synchronized
+    fun learned(vaultId: String): Boolean = all()?.get(vaultId)?.let { it.known.isNotEmpty() || it.denied.isNotEmpty() || lost } == true
+
     /** What a person has to look at before the present key ([version], [tk]) is written with; null: nothing. */
     @Synchronized
     fun check(vaultId: String, version: Int, tk: ByteArray): VaultCheck? {
         val m = all() ?: return null
+        if (!learned(vaultId) && !lost) return null
         val v = m[vaultId] ?: return VaultCheck.KEY
         val p = print(version, tk)
         return if (p == v.top) null else if (p in v.known) VaultCheck.EARLIER else VaultCheck.KEY

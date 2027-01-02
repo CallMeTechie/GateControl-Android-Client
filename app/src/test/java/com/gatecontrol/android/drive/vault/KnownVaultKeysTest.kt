@@ -1,6 +1,7 @@
 package com.gatecontrol.android.drive.vault
 
 import com.gatecontrol.android.vault.VaultCheck
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -141,6 +142,35 @@ class KnownVaultKeysTest {
         file.writeBytes(kept)
         k.sees(s)
         assertEquals(VaultCheck.KEY, k.now(s))
+    }
+
+    @Test
+    fun `the Keystore does not answer for a moment - as if it could not be read, the record stays`() = each { s, start ->
+        start().sees(s)
+        val before = file.readBytes()
+        for (e in listOf(java.security.ProviderException("busy"), java.security.InvalidKeyException("busy"), java.security.UnrecoverableKeyException("busy"))) {
+            var busy = true
+            val k = KnownVaultKeys(file, s.prefix, ::xor) { if (busy) throw e else xor(it) }
+            k.sees(s)
+            assertTrue(k.onHold && !k.writes(s) && k.now(s) == null)
+            assertArrayEquals(before, file.readBytes())
+            busy = false
+            assertTrue(!k.onHold && k.writes(s))
+        }
+        // another checksum: damaged
+        val k = KnownVaultKeys(file, s.prefix, ::xor) { throw javax.crypto.AEADBadTagException() }
+        k.sees(s)
+        assertEquals(VaultCheck.KEY, k.now(s))
+    }
+
+    @Test
+    fun `never seen from the server - nothing is asked and nothing written, until it is`() = each { s, start ->
+        val k = start()
+        k.met(id, listOf("device"))
+        assertNull(k.now(s))
+        assertTrue(!k.writes(s) && !k.learned(id) && !k.answer(s, deny = true))
+        k.sees(s)
+        assertTrue(k.now(s) == null && k.writes(s) && k.learned(id))
     }
 
     @Test

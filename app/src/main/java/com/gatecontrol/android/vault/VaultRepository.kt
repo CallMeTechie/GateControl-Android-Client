@@ -68,6 +68,8 @@ class VaultRepository @Inject constructor(
     /** Entries that could not be decrypted (wrong key, damaged): counted, never shown as garbage. */
     private val _unreadable = MutableStateFlow(0)
     val unreadable: StateFlow<Int> = _unreadable.asStateFlow()
+    /** Waiting changes none of the keys there were opens ([waiting]). */
+    private val unopened = java.util.concurrent.ConcurrentHashMap<String, Pair<VaultJson.SaveItem, List<Int>>>()
     private val _stuck = MutableStateFlow<Set<String>>(emptySet())
     /** Entries whose waiting change no key of their vault opens: it is not sent, and stays until the person gives it up ([dropStuck]). */
     val stuck: StateFlow<Set<String>> = _stuck.asStateFlow()
@@ -611,7 +613,7 @@ class VaultRepository @Inject constructor(
             val (blob, rev, keyRev, vid) = if (p != null) Quad(p.blob, p.baseRev + 1, p.keyRev, p.vaultId) else Quad(item.blob ?: continue, item.rev, item.keyRev, item.vaultId)
             val v = vaultById[vid] ?: vault
             val data = decrypted[item.id]?.takeIf { it.first == blob }?.second
-                ?: decryptBlob(v, item.id, rev, keyRev, blob)?.also { decrypted[item.id] = blob to it }
+                ?: (if (p != null) waiting(v, p) else decryptBlob(v, item.id, rev, keyRev, blob))?.also { decrypted[item.id] = blob to it }
             if (data == null) {
                 unreadable++
                 continue
@@ -622,7 +624,7 @@ class VaultRepository @Inject constructor(
             if (p.id in seen) continue
             val v = vaultById[p.vaultId] ?: continue
             val data = decrypted[p.id]?.takeIf { it.first == p.blob }?.second
-                ?: decryptBlob(v, p.id, p.baseRev + 1, p.keyRev, p.blob)?.also { decrypted[p.id] = p.blob to it }
+                ?: waiting(v, p)?.also { decrypted[p.id] = p.blob to it }
                 ?: continue
             out += Entry(p.id, p.vaultId, p.baseRev, false, null, null, myUserId(), deviceName, data, pending = true)
         }
@@ -636,6 +638,7 @@ class VaultRepository @Inject constructor(
             return@synchronized
         }
         decrypted.keys.retainAll(out.map { it.id }.toSet())
+        unopened.keys.retainAll(pending.keys)
         _stuck.value = if (s.gone != null) emptySet() else s.outbox.filter { stuck(it) }.map { it.id }.toSet()
         _vaults.value = views.sortedWith(compareBy({ !it.vault.personal }, { it.name.lowercase() }))
         _entries.value = out.sortedBy { it.data.title.lowercase() }
@@ -653,7 +656,14 @@ class VaultRepository @Inject constructor(
     private fun stuck(p: VaultJson.SaveItem): Boolean {
         val v = _state.value.vault(p.vaultId)?.takeIf { !it.missing } ?: return false
         // (not while the vault's key is still to be looked at: then it waits for that)
-        return session.writeKey(v) != null && plainOf(v, p) == null
+        return session.writeKey(v) != null && decrypted[p.id]?.first != p.blob && waiting(v, p) == null
+    }
+
+    /** A waiting change as it is, or null when no key here opens it: that is found out once for each change and the keys there are. */
+    private fun waiting(v: VVault, p: VaultJson.SaveItem): EntryData? {
+        val keys = session.keysOf(v)[p.keyRev].orEmpty().map { it.contentHashCode() }
+        if (unopened[p.id] == p to keys) return null
+        return plainOf(v, p).also { if (it == null) unopened[p.id] = p to keys else unopened.remove(p.id) }
     }
 
     /** „Verwerfen“: the waiting changes of [ids] go, as long as nothing opens them. What the server has stays. */

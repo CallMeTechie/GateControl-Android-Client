@@ -134,6 +134,7 @@ class NotizenVaultSession internal constructor(
         return when {
             known.writable(vaultId, v, tk) -> NResult.Ok(WriteKey(v, tk))
             known.onHold -> NResult.Failed(CODE_KEY_HOLD, 0)
+            !known.learned(vaultId) -> NResult.Offline
             else -> NResult.Failed(CODE_KEY_CHECK, 0)
         }
     }
@@ -169,14 +170,20 @@ class NotizenVaultSession internal constructor(
      */
     suspend fun ready(vaultId: String): NResult<Unit> {
         if (!unlocked(vaultId)) return NResult.Failed("locked", 0)
-        if (askedAt[vaultId]?.let { now() - it < KEYS_MS } != true) {
+        if (!known.learned(vaultId) || askedAt[vaultId]?.let { now() - it < KEYS_MS } != true) {
             val r = api.vaultKeys(vaultId, deviceId())
             // (without a connection: with what this phone knows, it waits in the outbox)
             if (r is NResult.Offline) return writeKey(vaultId).let { if (it is NResult.Ok) NResult.Ok(Unit) else it.notOk() }
             if (r !is NResult.Ok) return r.notOk()
             val same = r.value.state == "approved" && r.value.keyVersion.let { it == null || it == current[vaultId] } && r.value.keys.associate { it.keyVersion to it.wrap } == wraps[vaultId]
-            askedAt[vaultId] = now()
-            if (!same) reload(vaultId).let { if (it !is NResult.Ok) return it.notOk() else if (it.value != Access.Open) return NResult.Failed("locked", 0) }
+            // (other keys count as asked for only once they are here: [learn])
+            if (same && known.learned(vaultId)) askedAt[vaultId] = now()
+            else when (val again = reload(vaultId)) {
+                is NResult.Ok -> if (again.value != Access.Open) return NResult.Failed("locked", 0)
+                // the keys are others and did not come: nothing is written with the one of before
+                NResult.Offline -> return NResult.Failed("stale_key", 0)
+                else -> return again.notOk()
+            }
         }
         val k = writeKey(vaultId)
         return if (k is NResult.Ok) NResult.Ok(Unit) else k.notOk()

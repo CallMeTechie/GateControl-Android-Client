@@ -113,16 +113,20 @@ class DriveVaultSession @Inject constructor(
 
     // ─── which key may be written with ──────────────────────────────
 
-    /** A key of the vault to encrypt with. */
-    class WriteKey internal constructor(val version: Int, val tk: ByteArray)
+    /** A key of the vault to encrypt with, and the wrap it came in (null: not known yet). */
+    class WriteKey internal constructor(val version: Int, val tk: ByteArray, internal val wrap: String? = null)
 
     /** The vault's present key, when this phone knows it; else why not: `locked`, [CODE_KEY_CHECK], [CODE_KEY_HOLD]. */
     fun writeKey(vaultId: String): DResult<WriteKey> {
         val v = keyVersion(vaultId) ?: return DResult.Failed(CODE_LOCKED, 0)
+        // (read before the key: keys that come in meanwhile never stand beside a key of before)
+        val wrap = wraps[vaultId]?.get(v)
         val tk = tk(vaultId, v) ?: return DResult.Failed(CODE_LOCKED, 0)
         return when {
-            known.writable(vaultId, v, tk) -> DResult.Ok(WriteKey(v, tk))
+            known.writable(vaultId, v, tk) -> DResult.Ok(WriteKey(v, tk, wrap))
             known.onHold -> DResult.Failed(CODE_KEY_HOLD, 0)
+            // opened without a connection, its keys never seen from the server
+            !known.learned(vaultId) -> DResult.Offline
             else -> DResult.Failed(CODE_KEY_CHECK, 0)
         }
     }
@@ -160,12 +164,15 @@ class DriveVaultSession @Inject constructor(
      * before a file that took its time is made one of the vault, the keys are asked for again (not more often than [KEYS_MS]).
      */
     private suspend fun keysNow(vaultId: String): DResult<Unit> {
-        if (!unlocked(vaultId) || askedAt[vaultId]?.let { clock() - it < KEYS_MS } == true) return DResult.Ok(Unit)
+        if (!unlocked(vaultId) || known.learned(vaultId) && askedAt[vaultId]?.let { clock() - it < KEYS_MS } == true) return DResult.Ok(Unit)
         val r = api.vaultKeys(vaultId, deviceId())
         if (r !is DResult.Ok) return r.notOk()
         val same = r.value.state == "approved" && r.value.keyVersion.let { it == null || it == current[vaultId] } && r.value.keys.associate { it.keyVersion to it.wrap } == wraps[vaultId]
-        askedAt[vaultId] = clock()
-        if (same) return DResult.Ok(Unit)
+        // (other keys count as asked for only once they are here: [learn])
+        if (same && known.learned(vaultId)) {
+            askedAt[vaultId] = clock()
+            return DResult.Ok(Unit)
+        }
         val again = reload(vaultId)
         return if (again is DResult.Ok && again.value == Access.Open) DResult.Ok(Unit) else if (again is DResult.Ok) DResult.Failed(CODE_LOCKED, 0) else again.notOk()
     }
@@ -174,19 +181,16 @@ class DriveVaultSession @Inject constructor(
     suspend fun ready(vaultId: String): DResult<Unit> = keysNow(vaultId)
 
     /**
-     * Is [k] still the vault's key? Asked right before a file encrypted with it becomes one of the vault. The wrap tells, so what
-     * was begun is carried through also when the vault locked meanwhile.
+     * Is [k] still the vault's key? Asked right before a file encrypted with it becomes one of the vault. What the server names is
+     * compared with the wrap [k] itself came in, so it is told also when the vault locked meanwhile or has other keys by now.
      */
     suspend fun stillCurrent(vaultId: String, k: WriteKey): DResult<Unit> {
-        val changed = DResult.Failed(CODE_KEY_CHANGED, 0)
-        if (askedAt[vaultId]?.let { clock() - it < KEYS_MS } == true) return if (current[vaultId] == k.version && tk(vaultId, k.version)?.contentEquals(k.tk) != false) DResult.Ok(Unit) else changed
+        fun same(version: Int?, wrap: String?) = (version ?: k.version) == k.version && wrap != null && wrap == k.wrap
+        if (askedAt[vaultId]?.let { clock() - it < KEYS_MS } == true && same(current[vaultId], wraps[vaultId]?.get(k.version))) return DResult.Ok(Unit)
         val r = api.vaultKeys(vaultId, deviceId())
         if (r !is DResult.Ok) return r.notOk()
-        val now = r.value.keys.firstOrNull { it.keyVersion == k.version }?.wrap
-        if (r.value.state == "approved" && (r.value.keyVersion ?: k.version) == k.version && now != null && now == wraps[vaultId]?.get(k.version)) {
-            askedAt[vaultId] = clock()
-            return DResult.Ok(Unit)
-        }
+        if (r.value.state == "approved" && same(r.value.keyVersion, r.value.keys.firstOrNull { it.keyVersion == k.version }?.wrap)) return DResult.Ok(Unit)
+        val changed = DResult.Failed(CODE_KEY_CHANGED, 0)
         if (!unlocked(vaultId)) return changed
         // (the same key can come in another wrap)
         reload(vaultId).let { if (it !is DResult.Ok) return it.notOk() }

@@ -11,6 +11,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
@@ -713,12 +715,29 @@ class VaultKnownKeysTest {
             assertEquals(if (both) 1 else 0, saved.size)
             assertEquals(if (both) 0 else 1, repo.unsent())
             assertEquals(if (both) emptySet() else setOf(id), repo.stuck.value)
+            // the list is drawn again: neither this one nor what could be opened is opened once more
+            if (!both) {
+                coEvery { api.sync(any(), any(), any()) } returns VResult.Offline
+                val fine = repo.save(null, own.id, EntryData("note", "Neu")).let { repo.entries.value.single { it.data.title == "Neu" }.id }
+                mockkObject(VaultCrypto)
+                try {
+                    repeat(3) { repo.save(null, own.id, EntryData("note", "Noch eins $it")) }
+                    repo.background?.join()
+                    for (x in listOf(id, fine)) io.mockk.verify(exactly = 0) { VaultCrypto.decryptItemJson(any(), own.id, x, any(), any()) }
+                } finally {
+                    unmockkObject(VaultCrypto)
+                }
+                assertEquals(setOf(id), repo.stuck.value)
+                online()
+                items = listOf(item, items[1])
+                repo.synced()
+            }
             // given up by the person: the entry shows as the server has it, nothing waits any more
             repo.dropStuck(setOf("another"))
             assertEquals(if (both) 0 else 1, repo.unsent())
             repo.dropStuck(repo.stuck.value)
             assertEquals(0 to emptySet<String>(), repo.unsent() to repo.stuck.value)
-            if (!both) assertEquals(setOf("Bank", "E-Mail"), repo.entries.value.map { it.data.title }.toSet())
+            if (!both) assertEquals(listOf("Bank", "E-Mail"), repo.entries.value.map { it.data.title }.filter { !it.startsWith("N") })
             File(context.filesDir, "vault").listFiles()!!.forEach { it.delete() }
         }
     }

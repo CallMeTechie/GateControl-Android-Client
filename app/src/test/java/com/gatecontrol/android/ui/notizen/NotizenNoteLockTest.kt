@@ -182,6 +182,27 @@ class NotizenNoteLockTest {
     }
 
     @Test
+    fun `other keys are seen but do not come - the text stays on the page, however soon it is tried again`() = runBlocking {
+        val vm = opened()
+        tk = DriveVaultCrypto.newVaultKey()
+        coEvery { api.vault(vid) } returns NResult.Offline
+        time += 31_000
+        vm.setBody("Getippt")
+        repeat(3) {
+            vm.consumeMessage()
+            vm.saveNow()
+            kotlinx.coroutines.withTimeout(5_000) { while (vm.message.value == null || vm.ui.value.saving) kotlinx.coroutines.delay(10) }
+            assertEquals("stale_key", vm.message.value)
+        }
+        assertTrue(saved.isEmpty() && vm.ui.value.dirty)
+        coEvery { api.vault(vid) } returns NResult.Ok(vault)
+        vm.consumeMessage()
+        vm.saveNow()
+        kotlinx.coroutines.withTimeout(5_000) { while (vm.message.value == null || vm.ui.value.saving) kotlinx.coroutines.delay(10) }
+        assertEquals(NotizenVaultSession.CODE_KEY_CHECK, vm.message.value)
+    }
+
+    @Test
     fun `it cannot be saved - it waits as ciphertext, comes back when opened and is saved`() = runBlocking {
         answer = { it > 1 }
         val vm = opened()
