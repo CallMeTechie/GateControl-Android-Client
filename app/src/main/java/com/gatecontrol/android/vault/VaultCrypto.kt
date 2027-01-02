@@ -445,7 +445,14 @@ object VaultCrypto {
     }
 
     /** PUT account: a new master password (the user key stays), or with [userKeyRk] also a new recovery key. */
-    data class AccountUpdate(val rev: Int, val kdf: Kdf, val userKeyPw: String, val userKeyRk: String? = null)
+    data class AccountUpdate(
+        val rev: Int,
+        val kdf: Kdf,
+        val userKeyPw: String,
+        val userKeyRk: String? = null,
+        /** The account it was made for (compared by the server from plugin 1.8.3 on). */
+        val publicKey: String? = null,
+    )
 
     /** Before anything of an account goes to the server: it is opened again ([open]) and gives the same key. */
     private fun sameUserKey(userKey: ByteArray, open: () -> Keys) {

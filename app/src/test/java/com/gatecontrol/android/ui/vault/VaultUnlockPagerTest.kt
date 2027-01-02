@@ -53,6 +53,7 @@ class VaultUnlockPagerTest {
     private val viewModel = mockk<VaultViewModel>(relaxed = true).also { vm ->
         every { vm.state } returns MutableStateFlow(VaultState(known = true))
         every { vm.sync } returns MutableStateFlow<VaultRepository.Sync>(VaultRepository.Sync.Idle)
+        every { vm.repository.recoveryOpen } returns MutableStateFlow<String?>(null)
         every { vm.biometricEnabled() } returns true
         every { vm.unlockWithFinger(any(), any()) } answers { prompts += secondArg<(VaultBiometric.Outcome) -> Unit>() }
     }

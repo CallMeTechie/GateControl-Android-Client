@@ -240,6 +240,7 @@ object VaultJson {
         add("kdf", kdfJson(u.kdf))
         addProperty("userKeyPw", u.userKeyPw)
         u.userKeyRk?.let { addProperty("userKeyRk", it) }
+        u.publicKey?.let { addProperty("publicKey", it) }
     }
 
     /** One entry of POST items. */

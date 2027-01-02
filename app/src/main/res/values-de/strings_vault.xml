@@ -53,13 +53,20 @@
     <string name="vault_setup_warn_title">Niemand kann es zurücksetzen</string>
     <string name="vault_setup_warn_text">Auch kein Admin. Im nächsten Schritt bekommst du einen Wiederherstellungsschlüssel – ohne ihn sind die Daten bei vergessenem Passwort verloren.</string>
     <string name="vault_setup_creating">Schlüssel werden erzeugt …</string>
-    <string name="vault_recovery_title">Dein Wiederherstellungsschlüssel</string>
+    <string name="vault_recovery_title">Dein Wieder\u00ADher\u00ADstellungs\u00ADschlüssel</string>
     <string name="vault_recovery_text">Damit kommst du an deinen Vault, wenn du das Hauptpasswort vergisst. Er wird nur dieses eine Mal angezeigt.</string>
     <string name="vault_recovery_qr">QR-Code des Schlüssels</string>
     <string name="vault_recovery_print">Drucken / PDF</string>
     <string name="vault_recovery_tip1">Ausdrucken und zu wichtigen Unterlagen legen.</string>
     <string name="vault_recovery_tip2">Nicht als Foto in der Cloud oder als Notiz auf dem Handy speichern.</string>
     <string name="vault_recovery_tip3">Zusätzlich kannst du später Vertrauenspersonen für den Notfallzugriff festlegen.</string>
+    <string name="vault_recovery_note">Er gilt erst, wenn du auf „Fertig“ tippst. Bis dahin gelten dein altes Hauptpasswort und der alte Schlüssel.</string>
+    <string name="vault_recovery_again">%1$s Tippe noch einmal auf „Fertig“.</string>
+    <string name="vault_recovery_finish">Fertig</string>
+    <string name="vault_recovery_not_set">Dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel wurden nicht gespeichert. Es gelten weiter die alten.</string>
+    <string name="vault_recovery_not_now">Nach jetzigem Stand gelten dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel nicht. Bewahre beide Schlüssel auf und erstelle später noch einmal einen neuen.</string>
+    <string name="vault_recovery_now">Dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel sind doch angekommen und gelten jetzt. Die alten gelten nicht mehr.</string>
+    <string name="vault_recovery_unclear">Ob dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel schon gelten, ist offen. Probiere zuerst das neue Passwort. Bewahre beide Schlüssel auf und erstelle später noch einmal einen neuen.</string>
     <string name="vault_recovery_confirm">Ich habe den Schlüssel sicher aufbewahrt</string>
     <string name="vault_recovery_print_title">GateControl Vault – Wiederherstellungsschlüssel</string>
     <string name="vault_recovery_print_note">Bewahre dieses Blatt sicher auf. Wer diesen Schlüssel und deinen Vault hat, kann ihn lesen. Erstellt am %1$s.</string>
@@ -447,4 +454,26 @@
         <item quantity="one">Darunter ist %1$d Änderung, die nie gesendet wurde. Sie ist danach weg.</item>
         <item quantity="other">Darunter sind %1$d Änderungen, die nie gesendet wurden. Sie sind danach weg.</item>
     </plurals>
+    <!-- an entry changed while a form was open -->
+    <string name="vault_changed_title">Inzwischen geändert</string>
+    <string name="vault_changed_by">%1$s hat diesen Eintrag geändert, während du ihn bearbeitet hast.</string>
+    <string name="vault_changed_own">Du hast diesen Eintrag auf „%1$s“ geändert, während er hier offen war.</string>
+    <string name="vault_changed_some">Dieser Eintrag wurde geändert, während du ihn bearbeitet hast.</string>
+    <string name="vault_changed_trash">Der Eintrag liegt inzwischen im Papierkorb. Du kannst deine Fassung als neuen Eintrag sichern.</string>
+    <string name="vault_changed_deleted">Der Eintrag wurde inzwischen endgültig gelöscht. Du kannst deine Fassung als neuen Eintrag sichern.</string>
+    <string name="vault_changed_theirs">Jetzt gespeichert</string>
+    <string name="vault_changed_yours">Deine Eingabe</string>
+    <string name="vault_changed_show">Anzeigen</string>
+    <string name="vault_changed_hide">Verbergen</string>
+    <string name="vault_changed_none">leer</string>
+    <string name="vault_changed_hint">Mit „Meine Eingabe nehmen“ kommen alle übrigen Änderungen zusammen, die andere Fassung bleibt im Verlauf. Mit „Beide behalten“ bleibt der gespeicherte Eintrag, wie er ist, und deine Fassung wird eine Kopie „(Konflikt)“.</string>
+    <string name="vault_changed_later">Weiter bearbeiten</string>
+    <string name="vault_changed_mine">Meine Eingabe nehmen</string>
+    <string name="vault_changed_copy">Beide behalten</string>
+    <string name="vault_changed_as_new">Als neuen Eintrag sichern</string>
+    <string name="vault_changed_merged">Gespeichert. Inzwischen geändert und mit drin: %1$s.</string>
+    <string name="vault_changed_copied">Deine Fassung liegt als Kopie „(Konflikt)“ im Tresor „%1$s“.</string>
+    <string name="vault_changed_type">Art</string>
+    <string name="vault_changed_fav">Favorit</string>
+    <string name="vault_changed_backup">Backup-Codes</string>
 </resources>

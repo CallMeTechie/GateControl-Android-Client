@@ -215,15 +215,19 @@ fun VaultEditScreen(
             if (title.isEmpty()) return run { error = msgTitle }
             val target = vaultId ?: return run { error = msgReadOnly }
             busy = true
-            viewModel.save(existing?.id, target, draft.copy(title = title)) { r ->
+            val done: (VaultRepository.Save) -> Unit = { r ->
                 busy = false
                 when (r) {
                     is VaultRepository.Save.Ok -> onDone(r.id)
                     VaultRepository.Save.ReadOnly -> error = msgReadOnly
                     VaultRepository.Save.TooLarge -> error = msgTooLarge
                     VaultRepository.Save.Locked -> error = msgLocked
+                    // the person is asked (VaultLockGate); the form stays as it is
+                    is VaultRepository.Save.Changed -> error = null
                 }
             }
+            val data = draft.copy(title = title)
+            if (existing != null) viewModel.saveOnTop(existing, target, data, done) else viewModel.save(null, target, data, done)
         }
 
         Column(Modifier.fillMaxSize().imePadding()) {

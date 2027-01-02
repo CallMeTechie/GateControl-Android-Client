@@ -6,6 +6,7 @@ import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.SetupRepository
 import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.data.withSignIn
 import com.gatecontrol.android.layout.StartLayout
 import com.gatecontrol.android.network.ApiClientProvider
@@ -202,6 +203,9 @@ class QuickActionRepository @Inject constructor(
     private val surfaces: QuickActionSurfacesHook,
 ) : KeepsSignInData {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.coroutineHandler)
+
+    /** The sign-in of now: what a page sends later goes only under it. */
+    fun signIn(): SignIn = setupRepository.signIn()
 
     private val _actions = MutableStateFlow<List<QuickActionItem>>(emptyList())
     val actions: StateFlow<List<QuickActionItem>> = _actions.asStateFlow()
@@ -403,12 +407,12 @@ class QuickActionRepository @Inject constructor(
      * an option id; core 1.171+): a run with `control`/`value`. The answer's
      * widget and state replace the stored ones.
      */
-    suspend fun control(item: QuickActionItem, controlId: String, value: Any): QuickActionResult {
+    suspend fun control(item: QuickActionItem, controlId: String, value: Any): QuickActionResult = setupRepository.withSignIn(changed = { QuickActionResult(false, null) }) {
         val outcome = call(item.plugin, item.id, QuickActionRunRequest.SOURCE_APP, controlId, value)
         if (outcome.result.ok) update(item.key, outcome.state?.takeIf { item.toggle }, outcome.widget)
         // The control was disabled meanwhile (window open, thermostat gone): fetch the widget that says so.
         else if (outcome.result.reason == QuickActionResult.CONTROL_DISABLED) refreshAsync()
-        return outcome.result
+        outcome.result
     }
 
     /**

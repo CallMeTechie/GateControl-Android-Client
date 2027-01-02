@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -50,6 +52,8 @@ class VaultViewModel @Inject constructor(
     init {
         repository.ensureLoaded()
         session.watchLifecycle()
+        // nothing of a question stays once it is locked
+        viewModelScope.launch { session.unlocked.collect { if (!it) _asked.value = null } }
     }
 
     val state = repository.state
@@ -135,8 +139,35 @@ class VaultViewModel @Inject constructor(
         viewModelScope.launch { done(repository.unlockWithRecovery(text)) }
     }
 
-    fun completeRecovery(newPassword: String, done: (VResult<String>) -> Unit) {
-        viewModelScope.launch { done(repository.completeRecovery(newPassword)) }
+    private val _recovery = MutableStateFlow<VaultRepository.Recovery?>(null)
+    /** The new recovery key on the screen, not in force yet ([finishRecovery]). */
+    val recovery: StateFlow<VaultRepository.Recovery?> = _recovery.asStateFlow()
+
+    init {
+        // signed in as somebody else: the key of the former account is not shown any more
+        viewModelScope.launch { repository.holder.collect { h -> if (_recovery.value?.owner.let { it != null && it != h }) discardRecovery() } }
+    }
+
+    fun prepareRecovery(newPassword: String, done: (VResult<*>) -> Unit) {
+        viewModelScope.launch {
+            val r = repository.prepareRecovery(newPassword)
+            if (r is VResult.Ok) _recovery.value = r.value.takeIf { it.owner == repository.holder.value }
+            done(r)
+        }
+    }
+
+    fun finishRecovery(done: (VResult<Unit>) -> Unit) {
+        val r = _recovery.value ?: return
+        viewModelScope.launch {
+            // (carried through: what was sent may hold already)
+            val a = withContext(NonCancellable) { repository.commit(r) }
+            if (a is VResult.Ok) _recovery.value = null
+            done(a)
+        }
+    }
+
+    fun discardRecovery() {
+        _recovery.value = null
     }
 
     fun changePassword(newPassword: String, done: (VResult<String>) -> Unit) {
@@ -199,7 +230,44 @@ class VaultViewModel @Inject constructor(
         viewModelScope.launch { done(repository.save(id, vaultId, data)) }
     }
 
-    fun toggleFavorite(e: Entry) = save(e.id, e.vaultId, e.data.copy(fav = !e.data.fav)) { }
+    /** A save that met an entry changed meanwhile: the person decides ([VaultChangedDialog], shown by [VaultLockGate]). */
+    class Asked(val base: Entry, val vaultId: String, val data: EntryData, val changed: VaultRepository.Save.Changed, val done: (VaultRepository.Save) -> Unit)
+
+    private val _asked = MutableStateFlow<Asked?>(null)
+    val asked: StateFlow<Asked?> = _asked.asStateFlow()
+
+    /**
+     * Saves what was made from [base], the entry as the form or button read it. [done] gets [VaultRepository.Save.Changed] when
+     * the person is asked first (nothing is saved yet), and once more when they decided to save.
+     */
+    fun saveOnTop(base: Entry, vaultId: String, data: EntryData, done: (VaultRepository.Save) -> Unit) = saveOnTop(base, vaultId, data, null, null, done)
+
+    private fun saveOnTop(base: Entry, vaultId: String, data: EntryData, keep: VaultRepository.Keep?, seen: Entry?, done: (VaultRepository.Save) -> Unit) {
+        viewModelScope.launch {
+            val r = repository.saveOnTop(base, vaultId, data, keep, seen)
+            if (r is VaultRepository.Save.Changed) _asked.value = Asked(base, vaultId, data, r, done)
+            if (r is VaultRepository.Save.Ok) {
+                when {
+                    keep == VaultRepository.Keep.COPY -> say(context.getString(R.string.vault_changed_copied, vaults.value.firstOrNull { it.id == vaultId }?.name.orEmpty()))
+                    r.kept.isNotEmpty() -> say(context.getString(R.string.vault_changed_merged, r.kept.joinToString(", ") { vaultPartLabel(context, it) }))
+                }
+            }
+            done(r)
+        }
+    }
+
+    private fun say(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+
+    /** The person decided ([keep]), or goes on with the form (null). */
+    fun decide(keep: VaultRepository.Keep?) {
+        val a = _asked.value ?: return
+        _asked.value = null
+        if (keep != null) saveOnTop(a.base, a.vaultId, a.data, keep, a.changed.now, a.done)
+    }
+
+    fun changedBy(now: Entry): String = vaultChangedBy(context, now, vaults.value, repository.myUserId())
+
+    fun toggleFavorite(e: Entry) = saveOnTop(e, e.vaultId, e.data.copy(fav = !e.data.fav)) { }
 
     /**
      * Plugin 1.8.0: one backup code of entry [id] marked used today ([used] false: open again) — on the entry's newest
@@ -208,7 +276,7 @@ class VaultViewModel @Inject constructor(
     fun setBackupUsed(id: String, key: String, used: Boolean, done: (VaultRepository.Save) -> Unit = {}) {
         val e = repository.entry(id) ?: return
         val d = com.gatecontrol.android.vault.VaultBackupCodes.setUsed(e.data, key, if (used) com.gatecontrol.android.vault.VaultBackupCodes.today() else null) ?: return
-        save(e.id, e.vaultId, d, done)
+        saveOnTop(e, e.vaultId, d, done)
     }
 
     fun trash(id: String, done: (VResult<Unit>) -> Unit) = viewModelScope.launch { done(repository.trash(id)) }
@@ -286,6 +354,7 @@ class VaultViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        discardRecovery()
         // what a trusted person read stays in memory only while its screen is open
         _emergencyView.value = null
     }

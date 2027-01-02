@@ -80,4 +80,14 @@ class NotizenWaitingUiTest {
         rule.onNodeWithText("Verwerfen").performClick()
         assertEquals(listOf("save", "drop"), chosen)
     }
+
+    @Test
+    fun `a note of the logbook that was changed meanwhile - the person decides`() {
+        show { com.gatecontrol.android.ui.logbook.LogbookUnsavedCard("Weber GmbH", { chosen += "mine" }, { chosen += "drop" }) }
+        rule.onNodeWithText("Weber GmbH").assertIsDisplayed()
+        shoot("fahrtenbuch-notiz-geaendert-hell")
+        rule.onNodeWithText("Meinen Text nehmen").performClick()
+        rule.onNodeWithText("Verwerfen").performClick()
+        assertEquals(listOf("mine", "drop"), chosen)
+    }
 }

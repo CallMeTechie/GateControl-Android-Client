@@ -533,6 +533,7 @@ fun VaultBackupImportSheet(
                 VaultRepository.Save.ReadOnly -> error = msgReadOnly
                 VaultRepository.Save.TooLarge -> error = msgTooLarge
                 VaultRepository.Save.Locked -> error = msgLocked
+                is VaultRepository.Save.Changed -> error = null
             }
         }
         if (t == NEW) {
@@ -541,7 +542,7 @@ fun VaultBackupImportSheet(
             viewModel.save(null, vault, VaultBackupCodes.newEntry(title, codes, source), done)
         } else {
             val e = viewModel.repository.entry(t) ?: return run { busy = false; error = msgReadOnly }
-            viewModel.save(e.id, e.vaultId, VaultBackupCodes.apply(e.data, codes, source), done)
+            viewModel.saveOnTop(e, e.vaultId, VaultBackupCodes.apply(e.data, codes, source), done)
         }
     }
 

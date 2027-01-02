@@ -372,14 +372,14 @@ fun VaultEntryScreen(
                     if (entry.data.type == VaultApiKey.TYPE && !entry.trashed) {
                         VaultApiKeyExpiryNotice(
                             entry.data, canWrite, onRotate = { rotate = true },
-                            onRemindOff = { viewModel.save(entry.id, entry.vaultId, entry.data.copy(fields = entry.data.fields + ("remind" to "0"))) { } },
+                            onRemindOff = { viewModel.saveOnTop(entry, entry.vaultId, entry.data.copy(fields = entry.data.fields + ("remind" to "0"))) { } },
                         )
                     }
                     // a signing key whose file was changed outside the app (fileSha256)
                     VaultSigningKeyIntegrityNotice(entry.data)
                     if (keysInNote > 0 && canWrite && !entry.trashed) VaultNoteKeysNotice(keysInNote, onConvert = { convert = true })
                     // codes kept in the note or a custom field: „Übernehmen?“
-                    if (editable && !entry.trashed) VaultBackupOfferNotice(entry.data) { d -> viewModel.save(entry.id, entry.vaultId, d) { r -> error = saveError(viewModel, r) } }
+                    if (editable && !entry.trashed) VaultBackupOfferNotice(entry.data) { d -> viewModel.saveOnTop(entry, entry.vaultId, d) { r -> error = saveError(viewModel, r) } }
                     VaultEntryFields(
                         entry.data, viewModel.clipboardSeconds,
                         onTag = { t -> viewModel.setTagFilter(com.gatecontrol.android.vault.VaultTags.Filter(tag = t)); onShowList() },
@@ -439,14 +439,14 @@ fun VaultEntryScreen(
         if (rotate) {
             VaultApiKeyRotateDialog(entry.data, onDismiss = { rotate = false }, onSave = { d ->
                 rotate = false
-                viewModel.save(entry.id, entry.vaultId, d) { r -> error = saveError(viewModel, r) }
+                viewModel.saveOnTop(entry, entry.vaultId, d) { r -> error = saveError(viewModel, r) }
             })
         }
         if (convert) {
             VaultNoteConvertDialog(entry.data, onDismiss = { convert = false }, onDone = { note, created ->
                 convert = false
                 if (created.isNotEmpty()) viewModel.import(entry.vaultId, created) { }
-                if (note != null) viewModel.save(entry.id, entry.vaultId, note) { r -> error = saveError(viewModel, r) }
+                if (note != null) viewModel.saveOnTop(entry, entry.vaultId, note) { r -> error = saveError(viewModel, r) }
             })
         }
         if (confirmPurge) {
@@ -471,6 +471,8 @@ private fun saveError(viewModel: VaultViewModel, r: VaultRepository.Save): Strin
     VaultRepository.Save.ReadOnly -> viewModel.text(R.string.vault_save_readonly)
     VaultRepository.Save.TooLarge -> viewModel.text(R.string.vault_save_too_large)
     VaultRepository.Save.Locked -> viewModel.text(R.string.vault_save_locked)
+    // the person is asked (VaultLockGate)
+    is VaultRepository.Save.Changed -> null
 }
 
 /** Earlier versions (≤ 10) of an entry; one can be made the current one again. */
@@ -504,7 +506,7 @@ fun VaultHistoryScreen(id: String, onBack: () -> Unit, onForgot: () -> Unit, vie
                                             VaultEntryFields(v.data, viewModel.clipboardSeconds) { toast = it }
                                             if (entry != null && v.data.known) {
                                                 GcOutlineButton(stringResource(R.string.vault_history_restore), icon = GcIcons.History, onClick = {
-                                                    viewModel.save(entry.id, entry.vaultId, v.data) { onBack() }
+                                                    viewModel.saveOnTop(entry, entry.vaultId, v.data) { r -> if (r !is VaultRepository.Save.Changed) onBack() }
                                                 })
                                             }
                                         }

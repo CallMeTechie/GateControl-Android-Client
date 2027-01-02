@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gatecontrol.android.R
+import com.gatecontrol.android.logbook.LogbookRepository
 import com.gatecontrol.android.logbook.LogbookLogic
 import com.gatecontrol.android.logbook.LogbookTrip
 import com.gatecontrol.android.ui.components.GcIconButton
@@ -84,6 +85,7 @@ fun LogbookTripScreen(
     viewModel: LogbookTripViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val note by viewModel.note.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var expanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(tripId, vehicleId, month) { viewModel.show(tripId, vehicleId, month) }
@@ -116,6 +118,10 @@ fun LogbookTripScreen(
                         trip = trip,
                         canEdit = ui.canEdit,
                         onPurpose = viewModel::setPurpose,
+                        note = note,
+                        onMine = viewModel::take,
+                        onDropMine = viewModel::drop,
+                        onTyping = viewModel::typingNote,
                         onNote = viewModel::saveNote,
                         onPlaces = viewModel::savePlaces,
                         modifier = Modifier.weight(1f),
@@ -209,7 +215,11 @@ private fun Details(
     trip: LogbookTrip,
     canEdit: Boolean,
     onPurpose: (String?) -> Unit,
-    onNote: (String) -> Unit,
+    note: LogbookTripViewModel.Note,
+    onMine: (LogbookRepository.UnsavedNote) -> Unit,
+    onDropMine: (LogbookRepository.UnsavedNote) -> Unit,
+    onTyping: (String, String) -> Unit,
+    onNote: () -> Unit,
     onPlaces: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -243,7 +253,9 @@ private fun Details(
                 }
             }
         }
-        NoteField(trip, canEdit, onNote)
+        // the note was changed meanwhile: that one stays in the field, and the person decides
+        if (canEdit) for (mine in note.asked) LogbookUnsavedCard(mine.note, { onMine(mine) }, { onDropMine(mine) })
+        LogbookNoteField(trip.id, note, canEdit, onTyping, onNote)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InfoBox(stringResource(R.string.logbook_driver), trip.driver?.name ?: "–", Modifier.weight(1f))
             InfoBox(stringResource(R.string.logbook_duration), LogbookLogic.durationMinutes(trip)?.let { durationText(it) } ?: "–", Modifier.weight(1f))
@@ -347,22 +359,51 @@ private fun PurposeChoice(purpose: String?, selected: Boolean, enabled: Boolean,
     }
 }
 
-/** "Anlass / Geschäftspartner": saved when the field is left or on "fertig". */
+/** A note the server did not take, and somebody else changed it since. */
 @Composable
-private fun NoteField(trip: LogbookTrip, canEdit: Boolean, onSave: (String) -> Unit) {
+internal fun LogbookUnsavedCard(note: String, onMine: () -> Unit, onDrop: () -> Unit) {
+    com.gatecontrol.android.ui.components.GcCard {
+        Text(stringResource(R.string.logbook_note_mine_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.logbook_note_mine_text), style = MaterialTheme.typography.bodyMedium, color = GateControlTheme.extraColors.muted)
+        androidx.compose.foundation.text.selection.SelectionContainer { Text(note, style = MaterialTheme.typography.bodyMedium) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.TextButton(onClick = onMine) { Text(stringResource(R.string.logbook_note_mine_take)) }
+            androidx.compose.material3.TextButton(onClick = onDrop) { Text(stringResource(R.string.logbook_note_mine_drop), color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+/** "Anlass / Geschäftspartner": what was typed is saved when the field is left or on "fertig". */
+@Composable
+internal fun LogbookNoteField(tripId: Long, note: LogbookTripViewModel.Note, canEdit: Boolean, onTyping: (String, String) -> Unit, onSave: () -> Unit) {
     val focus = LocalFocusManager.current
-    var text by rememberSaveable(trip.id, trip.note) { mutableStateOf(trip.note ?: "") }
+    var text by rememberSaveable(tripId) { mutableStateOf(note.shown) }
+    // the note that was there when the typing began; null: nothing typed, the field follows the note
+    var base by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(note.shown, base) { if (base == null) text = note.shown }
+    // (Android ended the app meanwhile, and the field brought its text back)
+    LaunchedEffect(tripId) { base?.let { onTyping(text, it) } }
     GcTextField(
         value = text,
-        onValueChange = { text = it.take(200) },
+        onValueChange = {
+            val now = it.take(200)
+            if (now != text) {
+                text = now
+                onTyping(now, base ?: note.base.also { b -> base = b })
+            }
+        },
         label = stringResource(R.string.logbook_note),
         placeholder = stringResource(R.string.logbook_note_hint),
         readOnly = !canEdit,
+        error = if (base == null && note.waiting != null) stringResource(R.string.logbook_note_unsaved) else null,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         modifier = Modifier.onFocusChanged { state ->
-            if (focused && !state.hasFocus && canEdit) onSave(text)
+            if (focused && !state.hasFocus && canEdit) {
+                onSave()
+                base = null
+            }
             focused = state.hasFocus
         },
     )

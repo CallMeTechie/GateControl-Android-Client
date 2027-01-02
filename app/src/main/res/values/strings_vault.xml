@@ -60,6 +60,13 @@
     <string name="vault_recovery_tip1">Print it and keep it with your important papers.</string>
     <string name="vault_recovery_tip2">Do not keep it as a photo in the cloud or as a note on the phone.</string>
     <string name="vault_recovery_tip3">You can also name trusted people for emergency access later.</string>
+    <string name="vault_recovery_note">It holds only once you tap “Done”. Until then your old master password and the old key hold.</string>
+    <string name="vault_recovery_again">%1$s Tap “Done” once more.</string>
+    <string name="vault_recovery_finish">Done</string>
+    <string name="vault_recovery_not_set">Your new master password and the new recovery key were not saved. The old ones still hold.</string>
+    <string name="vault_recovery_not_now">As of now, your new master password and the new recovery key do not hold. Keep both keys and make a new one again later.</string>
+    <string name="vault_recovery_now">Your new master password and the new recovery key arrived after all and hold now. The old ones no longer do.</string>
+    <string name="vault_recovery_unclear">Whether your new master password and the new recovery key hold already is open. Try the new password first. Keep both keys and make a new one again later.</string>
     <string name="vault_recovery_confirm">I have kept the key safe</string>
     <string name="vault_recovery_print_title">GateControl Vault – recovery key</string>
     <string name="vault_recovery_print_note">Keep this page safe. Anyone who has this key and your vault can read it. Created %1$s.</string>
@@ -447,4 +454,26 @@
         <item quantity="one">%1$d change of them was never sent. It is gone afterwards.</item>
         <item quantity="other">%1$d changes of them were never sent. They are gone afterwards.</item>
     </plurals>
+    <!-- an entry changed while a form was open -->
+    <string name="vault_changed_title">Changed meanwhile</string>
+    <string name="vault_changed_by">%1$s changed this entry while you were editing it.</string>
+    <string name="vault_changed_own">You changed this entry on “%1$s” while it was open here.</string>
+    <string name="vault_changed_some">This entry was changed while you were editing it.</string>
+    <string name="vault_changed_trash">The entry is in the trash by now. You can save your version as a new entry.</string>
+    <string name="vault_changed_deleted">The entry was deleted for good meanwhile. You can save your version as a new entry.</string>
+    <string name="vault_changed_theirs">Saved now</string>
+    <string name="vault_changed_yours">Your input</string>
+    <string name="vault_changed_show">Show</string>
+    <string name="vault_changed_hide">Hide</string>
+    <string name="vault_changed_none">empty</string>
+    <string name="vault_changed_hint">With “Use my input” all other changes come together and the other version stays in the history. With “Keep both” the saved entry stays as it is and your version becomes a copy “(conflict)”.</string>
+    <string name="vault_changed_later">Keep editing</string>
+    <string name="vault_changed_mine">Use my input</string>
+    <string name="vault_changed_copy">Keep both</string>
+    <string name="vault_changed_as_new">Save as a new entry</string>
+    <string name="vault_changed_merged">Saved. Changed meanwhile and included: %1$s.</string>
+    <string name="vault_changed_copied">Your version is kept as a copy “(conflict)” in the vault “%1$s”.</string>
+    <string name="vault_changed_type">Type</string>
+    <string name="vault_changed_fav">Favourite</string>
+    <string name="vault_changed_backup">Backup codes</string>
 </resources>
