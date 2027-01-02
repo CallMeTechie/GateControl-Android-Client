@@ -609,7 +609,9 @@ class NotizenTaskViewModel @Inject constructor(
         val fields = listOfNotNull(title?.let { "title" to it }, note?.let { "note" to it })
         if (fields.isEmpty()) return
         if (input.changed) repo.sayFormer() else repo.saveLater(input.signIn) {
-            if (repo.patchTask(id, NotizenJson.patch(*fields.toTypedArray()), seen) !is NResult.Ok) keepUnsaved(fields)
+            val r = repo.patchTask(id, NotizenJson.patch(*fields.toTypedArray()), seen)
+            // (signed in as somebody else during it: nothing of it is kept or told)
+            if (r !is NResult.Ok && !input.changed) keepUnsaved(fields)
         }
     }
 

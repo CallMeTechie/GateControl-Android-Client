@@ -40,6 +40,7 @@ class NotizenTaskTypedTest {
     private val repo = mockk<NotizenRepository>(relaxed = true).also { r ->
         every { r.setup } returns app.setup
         every { r.changed } returns MutableSharedFlow()
+        coEvery { r.api.people() } returns NResult.Ok(emptyList())
         every { r.conflictFor(any(), any()) } returns null
         coEvery { r.meOrCached() } returns null
         coEvery { r.task(7) } returns NResult.Ok(NCached(detail, false))
@@ -117,5 +118,17 @@ class NotizenTaskTypedTest {
         open().setNote("Brot")
         assertEquals(null, kept)
         store.clear()
+    }
+
+    @Test
+    fun `signed in as somebody else while it goes out - nothing is kept or told`() {
+        refusal = NResult.Offline
+        wait = CompletableDeferred()
+        open().typing("note", "Brot")
+        store.clear()
+        app.other()
+        wait.complete(Unit)
+        assertEquals(1, arrived)
+        assertEquals(null, kept)
     }
 }

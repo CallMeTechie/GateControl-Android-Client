@@ -190,6 +190,7 @@ class BoundInputTest {
     @Test
     fun `a note and a quick task are not saved under the other account, also not when the screen closes`() {
         val notes = mockk<NotizenRepository>(relaxed = true) {
+            coEvery { api.people() } returns NResult.Ok(emptyList())
             every { setup } returns app.setup
             every { changed } returns MutableSharedFlow()
             every { pending } returns MutableStateFlow(emptyList())
