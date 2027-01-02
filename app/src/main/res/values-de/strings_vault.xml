@@ -540,7 +540,7 @@
     <string name="vault_key_devices_ask">Diese Geräte hast du hier noch nicht bestätigt.</string>
     <string name="vault_key_devices_unnamed">Gerät ohne Namen</string>
     <string name="vault_key_devices_same">Die Nummern auf beiden Geräten sind gleich</string>
-    <string name="vault_key_devices_where">Auf dem anderen Gerät steht die Nummer in den Drive-Einstellungen bei „Sicherheitszahl“.</string>
+    <string name="vault_key_devices_where">Auf dem anderen Gerät steht die Nummer in den Drive-Einstellungen bei „Sicherheitsnummer“ (in älteren Versionen „Sicherheitszahl“).</string>
     <string name="vault_key_devices_where_notes">Am anderen Handy: im Menü des Notizbuchs bei „Sicherheitsnummer“. Am PC: im geöffneten Tresor beim Zahnrad „Tresor-Sperre“. Im Browser: im geöffneten Tresor unter „Notizbuch bearbeiten“.</string>
     <string name="vault_key_devices_recovery">Wiederherstellungsschlüssel</string>
     <string name="vault_key_devices_recovery_hint">Einmal eingeben, damit er weiter gilt. Nicht mehr da?</string>

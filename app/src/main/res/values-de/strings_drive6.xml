@@ -56,7 +56,7 @@
     </plurals>
     <string name="drive_settings_vault_leave">Beim Verlassen der App sperren</string>
     <string name="drive_settings_vault_leave_desc">Sobald GateControl in den Hintergrund geht</string>
-    <string name="drive_settings_vault_safety">Sicherheitszahl dieses Geräts</string>
+    <string name="drive_settings_vault_safety">Sicherheitsnummer dieses Geräts</string>
     <string name="drive_settings_vault_safety_desc">Zum Vergleichen, wenn ein anderes Gerät dieses freigibt</string>
     <string name="drive_settings_vault_approved">Freigegeben für</string>
     <string name="drive_settings_vault_approved_none">Noch für keinen Tresor</string>
