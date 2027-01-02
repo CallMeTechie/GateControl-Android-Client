@@ -230,7 +230,7 @@ class VaultKnownKeysTest {
     }
 
     @Test
-    fun `an earlier key is back, and a change begins on top of it - that is no way around the question`() = runBlocking {
+    fun `an earlier key is back, and a change begins on top of it - it is asked about all the same`() = runBlocking {
         for (done in listOf(false, true)) {
             vaults = listOf(own, family)
             items = listOf(wifi)
@@ -647,7 +647,7 @@ class VaultKnownKeysTest {
             "right" to VaultRepository.Own(1, listOf("Bank")),
             "right, one is damaged" to VaultRepository.Own(2, listOf("Bank")),
             "another" to VaultRepository.Own(1, emptyList()),
-            "another with an entry of its own" to VaultRepository.Own(2, listOf("Untergeschoben")),
+            "another with an entry of its own" to VaultRepository.Own(2, listOf("Anderes")),
             "empty" to VaultRepository.Own(0, emptyList()),
         )) {
             vaults = listOf(own, family)
@@ -659,7 +659,7 @@ class VaultKnownKeysTest {
             assertEquals(how, if (how == "empty") emptyList<String>() else listOf("Bank"), repo.entries.value.map { it.data.title })
             if (how.startsWith("another")) {
                 vaults = vaults.map { if (it.id == own.id) it.copy(sealedKey = VaultCrypto.sealKey(next, mine.keys.publicKey)) else it }
-                if (how != "another") items = items + mineItem(next, "Untergeschoben")
+                if (how != "another") items = items + mineItem(next, "Anderes")
                 repo.synced()
             }
             val q = repo.question(own.id)
