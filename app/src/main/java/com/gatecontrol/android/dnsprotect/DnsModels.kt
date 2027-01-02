@@ -31,6 +31,10 @@ data class DnsStatus(
     val manage: Boolean = false,
     /** The server's clock (ISO) when it answered. */
     val serverTime: String? = null,
+    /** One page for a while (plugin 1.3); null: not here (older, off, the filter does not run) — nothing of it is shown. */
+    val pages: DnsPages? = null,
+    /** At home without the VPN (plugin 1.4); null: in the VPN, away or not offered. */
+    val home: DnsHome? = null,
 ) {
     companion object {
         const val ACTIVE = "active"
@@ -163,3 +167,103 @@ sealed interface DnsResult<out T> {
     /** The server reports no DNS protection (or the app is not set up). */
     data object Unavailable : DnsResult<Nothing>
 }
+
+/** `status.pages`; at home without the VPN the own part is the home network's (`status.home`). */
+data class DnsPages(
+    /** [ALLOW] (may allow), [ASK] (a child: ask the parents) or null with a [reason]. */
+    val mode: String? = null,
+    val reason: String? = null,
+    /** What was last blocked can be asked. */
+    val recent: Boolean = false,
+    val choices: List<DnsPageChoice> = emptyList(),
+    val running: List<DnsPageGrant> = emptyList(),
+    /** The own questions of today. */
+    val asks: List<DnsPageAsk> = emptyList(),
+    /** Open questions of the children. */
+    val inbox: List<DnsPageAsk> = emptyList(),
+    val children: List<DnsPageChild> = emptyList(),
+) {
+    companion object {
+        const val ALLOW = "allow"
+        const val ASK = "ask"
+    }
+}
+
+/** How long: [wants] `15`, `60` or `morning` ([until] then). */
+data class DnsPageChoice(val wants: String, val until: String? = null) {
+    companion object {
+        const val MORNING = "morning"
+        val KNOWN = setOf("15", "60", MORNING)
+    }
+}
+
+/** A page that is open for a while; [home]: for this phone in the home network. */
+data class DnsPageGrant(
+    val id: Long,
+    val domain: String,
+    val device: String = "",
+    val until: String? = null,
+    val danger: Boolean = false,
+    val byName: String? = null,
+    val byMe: Boolean = false,
+    val home: Boolean = false,
+)
+
+/** A question; [state]: `open` | `allowed` | `denied` | `expired`. [can] and [danger] only for the parents. */
+data class DnsPageAsk(
+    val id: Long,
+    val domain: String,
+    val state: String,
+    val list: String? = null,
+    val at: String? = null,
+    val expiresAt: String? = null,
+    val device: String? = null,
+    val name: String = "",
+    val can: String = DnsPage.NO,
+    val danger: Boolean = false,
+)
+
+data class DnsPageChild(val userId: Int, val name: String, val devices: List<DnsPageDevice> = emptyList(), val running: List<DnsPageGrant> = emptyList())
+data class DnsPageDevice(val peerId: Int, val name: String)
+
+/** `status.home`; [state]: one of the constants. [child]: here too the parents are asked, nothing is allowed by oneself. */
+data class DnsHome(val state: String, val child: Boolean = false) {
+    companion object {
+        const val PROVE = "prove"
+        const val READY = "ready"
+        const val UNASSIGNED = "unassigned"
+        const val REQUESTED = "requested"
+        const val BEHIND_ROUTER = "behind_router"
+        const val GATEWAY_OLD = "gateway_old"
+        const val FILTER_OFF = "filter_off"
+        val KNOWN = setOf(PROVE, READY, UNASSIGNED, REQUESTED, BEHIND_ROUTER, GATEWAY_OLD, FILTER_OFF)
+    }
+}
+
+/** A blocked address: one of `pages/recent`, or what `pages/check` says of a typed one. Kept in memory only, while the page is open. */
+data class DnsPage(
+    val domain: String,
+    val agoSeconds: Long = 0,
+    val list: String? = null,
+    val danger: Boolean = false,
+    /** [ALLOW] | [ASK] | [DANGER] (an administrator, after the warning) | [NO] | [WAIT]; an unknown word allows nothing. */
+    val can: String = NO,
+    /** The state of the own question about it. */
+    val asked: String? = null,
+    val blocked: Boolean = true,
+    val alwaysBlocked: Boolean = false,
+    /** The device the server answered for (`pages/check`). */
+    val device: DnsPageDevice? = null,
+) {
+    companion object {
+        const val ALLOW = "allow"
+        const val ASK = "ask"
+        const val DANGER = "danger"
+        const val NO = "no"
+        const val WAIT = "wait"
+        val KNOWN = setOf(ALLOW, ASK, DANGER, NO, WAIT)
+    }
+}
+
+/** What a change of a page did: the new status, and whether a time or a pause still blocks it. */
+data class DnsPageChanged(val snapshot: DnsSnapshot, val stronger: Boolean)

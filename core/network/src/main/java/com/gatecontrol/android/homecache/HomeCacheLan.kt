@@ -171,6 +171,12 @@ class HomeCacheLan @Inject constructor(
      */
     fun lanSocketFactory(host: String): SocketFactory? = socketFactoryFor(host)
 
+    /**
+     * Sockets to [host] through the home network and never through the VPN: the Wi-Fi / Ethernet network whose subnet
+     * holds it, else the first one (the gateway may be in another subnet of the same home); null: there is none.
+     */
+    fun homeSockets(host: String): SocketFactory? = socketFactoryFor(host) ?: lanNetworks().firstOrNull()?.first?.socketFactory
+
     /** Sockets to [host]: bound to the Wi-Fi / Ethernet network whose subnet holds it; null: the system decides. */
     private fun socketFactoryFor(host: String): SocketFactory? =
         lanNetworks().firstOrNull { (_, addrs) ->

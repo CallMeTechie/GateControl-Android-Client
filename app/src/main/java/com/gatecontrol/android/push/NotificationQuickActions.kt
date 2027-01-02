@@ -1,5 +1,6 @@
 package com.gatecontrol.android.push
 
+import com.gatecontrol.android.dnsprotect.DnsPush
 import com.gatecontrol.android.notify.model.PushAction
 import com.gatecontrol.android.notify.model.PushActionType
 import com.gatecontrol.android.notify.model.PushMessage
@@ -54,7 +55,7 @@ object NotificationQuickActions {
                 action.type == PushActionType.QUICK_ACTION ->
                     // Any auth:'device' asks for the unlock, even on a malformed action the receiver refuses anyway.
                     NotificationButton(action, ButtonKind.QUICK_ACTION, authRequired = action.auth == PushAction.AUTH_DEVICE)
-                action.type in PushActionType.BACKGROUND -> NotificationButton(action, ButtonKind.BACKGROUND, authRequired = false)
+                action.type in PushActionType.BACKGROUND -> NotificationButton(action, ButtonKind.BACKGROUND, authRequired = action.type == PushActionType.CALLBACK && DnsPush.needsUnlock(action.id))
                 else -> NotificationButton(action, ButtonKind.OPEN, authRequired = false)
             }
         }

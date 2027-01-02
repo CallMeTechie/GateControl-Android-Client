@@ -179,7 +179,7 @@ class PushOpenActivity : ComponentActivity() {
         val notizenDest = intent.getStringExtra(EXTRA_NOTIZEN_DEST)
         val chatDest = intent.getStringExtra(EXTRA_CHAT_DEST)
         // Vault, Drive, Mail, Notizen & Aufgaben: the push's own screen (also for a button with the plugin's own route)
-        val own = PushOwnTarget.of(id, vaultDest, driveDest, mailDest, notizenDest)
+        val own = PushOwnTarget.of(id, vaultDest, driveDest, mailDest, notizenDest, intent.getBooleanExtra(EXTRA_DNS, false))
         val navTarget = when {
             actionType == PushActionType.OPEN_APP_ROUTE -> PushOwnTarget.forAction(target, id, doorDest, own)
             familieDest != null && actionType == null -> PushNavTarget.Familie(familieDest, id)
@@ -198,6 +198,7 @@ class PushOpenActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_ID = "com.gatecontrol.android.push.extra.ID"
+        private const val EXTRA_DNS = "com.gatecontrol.android.push.extra.DNS"
         private const val EXTRA_ACTION_ID = "com.gatecontrol.android.push.extra.ACTION_ID"
         private const val EXTRA_ACTION_TYPE = "com.gatecontrol.android.push.extra.ACTION_TYPE"
         private const val EXTRA_TARGET = "com.gatecontrol.android.push.extra.TARGET"
@@ -284,9 +285,11 @@ class PushOpenActivity : ComponentActivity() {
             notizenDest: String? = null,
             notizenList: String? = null,
             chatDest: String? = null,
+            dns: Boolean = false,
         ): Intent =
             Intent(context, PushOpenActivity::class.java)
                 .putExtra(EXTRA_ID, id)
+                .apply { if (dns) putExtra(EXTRA_DNS, true) }
                 .apply { if (chatDest != null) putExtra(EXTRA_CHAT_DEST, chatDest) }
                 .apply { if (notizenList != null) putExtra(EXTRA_NOTIZEN_LIST, notizenList) }
                 .apply { if (notizenDest != null) putExtra(EXTRA_NOTIZEN_DEST, notizenDest) }

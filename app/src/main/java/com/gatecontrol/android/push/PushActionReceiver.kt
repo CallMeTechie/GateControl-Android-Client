@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.gatecontrol.android.notify.PushRepository
+import com.gatecontrol.android.dnsprotect.DnsPush
 import com.gatecontrol.android.notify.model.PushAction
 import com.gatecontrol.android.notify.model.PushActionType
 import com.gatecontrol.android.quickactions.QuickActionRepository
@@ -52,7 +53,11 @@ class PushActionReceiver : BroadcastReceiver() {
                         ACTION_READ -> repository.markRead(listOf(id))
                         ACTION_DISMISSED -> repository.dismissed(id)
                         ACTION_RUN -> if (actionId != null && actionType in PushActionType.BACKGROUND) {
-                            repository.runAction(id, PushAction(actionId, actionId, actionType!!))
+                            // (before Android 12 it does not ask for the unlock itself)
+                            if (deviceLocked && DnsPush.needsUnlock(actionId)) {
+                                repository.inbox.load()
+                                repository.inbox.get(id)?.let { notifier.showQuickActionResult(it, ok = false, text = notifier.refusalText(NotificationQuickActions.Decision.LOCKED), keepButtons = true) }
+                            } else repository.runAction(id, PushAction(actionId, actionId, actionType!!))
                         }
                         ACTION_QUICK -> {
                             // Runs on outside the broadcast's time: a lock may answer late; the

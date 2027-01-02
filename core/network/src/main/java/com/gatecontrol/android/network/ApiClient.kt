@@ -232,6 +232,16 @@ interface ApiClient {
         @QueryMap query: Map<String, String> = emptyMap(),
     ): Response<JsonObject>
 
+    /** [pluginPost] with this device's LAN addresses, as [pluginGetWithLocal]. */
+    @POST("api/v1/client/plugins/{id}/api/{path}")
+    suspend fun pluginPostWithLocal(
+        @Path("id") plugin: String,
+        @Path(value = "path", encoded = true) path: String,
+        @Body body: JsonObject,
+        @QueryMap query: Map<String, String>,
+        @Header(HomeCache.HEADER_LOCAL) local: String?,
+    ): Response<JsonObject>
+
     @PATCH("api/v1/client/plugins/{id}/api/{path}")
     suspend fun pluginPatch(
         @Path("id") plugin: String,

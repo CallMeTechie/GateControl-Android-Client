@@ -21,6 +21,7 @@ object DnsJson {
     /** `GET status`, also the `status` of a `pause` / `resume` answer. Null without a `state`. */
     fun status(o: JsonObject): DnsStatus? {
         val state = o.str("state") ?: return null
+        val home = o.obj("home")?.let { h -> h.str("state")?.takeIf { it in DnsHome.KNOWN }?.let { DnsHome(it, child = h.str("mode") == DnsPages.ASK) } }
         val c = o.obj("counters")
         return DnsStatus(
             state = state,
@@ -51,8 +52,87 @@ object DnsJson {
             }.orEmpty(),
             manage = o.bool("manage"),
             serverTime = o.str("serverTime"),
+            pages = ownPart(o.obj("pages")?.let { pages(it) }, o.obj("home"), home),
+            home = home,
         )
     }
+
+    /**
+     * At home without the VPN what somebody may do on this phone is what holds there; the questions and devices of the
+     * children stay as they are. Until the phone is known there ([DnsHome.READY]) nothing may be done.
+     */
+    private fun ownPart(pages: DnsPages?, raw: JsonObject?, home: DnsHome?): DnsPages? {
+        if (home == null || raw == null) return pages
+        val own = if (home.state == DnsHome.READY) pages(raw) else DnsPages(reason = raw.str("reason").takeIf { raw.str("mode") == null })
+        return (pages ?: DnsPages()).copy(
+            mode = own.mode, reason = own.reason, recent = own.recent, running = own.running.map { it.copy(home = true) }, asks = own.asks,
+            choices = own.choices.ifEmpty { pages?.choices.orEmpty() },
+        )
+    }
+
+    fun pages(o: JsonObject): DnsPages = DnsPages(
+        mode = o.str("mode")?.takeIf { it == DnsPages.ALLOW || it == DnsPages.ASK },
+        reason = o.str("reason"),
+        recent = o.bool("recent"),
+        choices = o.arr("choices")?.objects()?.mapNotNull { c ->
+            val wants = c.num("for")?.toInt()?.toString() ?: c.str("for")
+            wants?.takeIf { it in DnsPageChoice.KNOWN }?.let { DnsPageChoice(it, c.str("until")) }
+        }.orEmpty(),
+        running = grants(o.arr("running")),
+        asks = o.arr("asks")?.objects()?.mapNotNull(::ask).orEmpty(),
+        inbox = o.arr("inbox")?.objects()?.mapNotNull(::ask).orEmpty(),
+        children = o.arr("children")?.objects()?.mapNotNull { k ->
+            DnsPageChild(k.num("userId")?.toInt() ?: return@mapNotNull null, k.str("name").orEmpty(), k.arr("devices")?.objects()?.mapNotNull(::pageDevice).orEmpty(), grants(k.arr("running")))
+        }.orEmpty(),
+    )
+
+    private val DOMAIN = Regex("^[a-z0-9_]([a-z0-9_-]{0,62}[a-z0-9_])?(\\.[a-z0-9_]([a-z0-9_-]{0,62}[a-z0-9_])?)*$")
+    private fun JsonObject.domain(): String? = str("domain")?.lowercase(java.util.Locale.ROOT)?.takeIf { it.length <= 253 && DOMAIN.matches(it) }
+    private fun JsonObject.id(): Long? = num("id")?.toLong()?.takeIf { it > 0 }
+    private fun pageDevice(d: JsonObject): DnsPageDevice? = d.num("peerId")?.toInt()?.takeIf { it > 0 }?.let { DnsPageDevice(it, d.str("name").orEmpty()) }
+
+    private fun grants(a: JsonArray?): List<DnsPageGrant> = a?.objects()?.mapNotNull { g ->
+        DnsPageGrant(
+            id = g.id() ?: return@mapNotNull null, domain = g.domain() ?: return@mapNotNull null, device = g.str("device").orEmpty(), until = g.str("until"),
+            danger = g.bool("danger"), byName = g.obj("by")?.str("name")?.takeIf { it.isNotBlank() }, byMe = g.bool("byMe"),
+        )
+    }.orEmpty()
+
+    private fun ask(a: JsonObject): DnsPageAsk? = DnsPageAsk(
+        id = a.id() ?: return null, domain = a.domain() ?: return null, state = a.str("state") ?: return null, list = a.str("list"), at = a.str("at"),
+        expiresAt = a.str("expiresAt"), device = a.obj("device")?.str("name")?.takeIf { it.isNotBlank() }, name = a.str("name").orEmpty(),
+        can = a.str("can")?.takeIf { it in DnsPage.KNOWN } ?: DnsPage.NO, danger = a.bool("danger"),
+    )
+
+    private fun page(e: JsonObject): DnsPage? = DnsPage(
+        domain = e.domain() ?: return null, agoSeconds = e.num("agoSeconds")?.toLong()?.coerceAtLeast(0) ?: 0, list = e.str("list"), danger = e.bool("danger"),
+        can = e.str("can")?.takeIf { it in DnsPage.KNOWN } ?: DnsPage.NO, asked = e.str("asked"), blocked = !e.has("blocked") || e.bool("blocked"),
+        alwaysBlocked = e.bool("alwaysBlocked"), device = e.obj("device")?.let(::pageDevice),
+    )
+
+    /** `GET pages/recent`. */
+    fun recent(o: JsonObject): List<DnsPage> = o.arr("entries")?.objects()?.mapNotNull(::page).orEmpty()
+
+    /** `POST pages/check`. */
+    fun checked(o: JsonObject): DnsPage? = o.obj("page")?.let(::page)
+
+    /** The new status of a page's change, and whether something else still blocks it. */
+    fun pageChanged(o: JsonObject): Pair<DnsStatus, Boolean>? = changed(o)?.let { it to ((o.str("stronger") ?: o.obj("grant")?.str("stronger")).orEmpty().isNotEmpty()) }
+
+    /** Body of a page's call; nothing but these fields goes out. */
+    fun pageBody(domain: String, peerId: Int? = null, wants: String? = null, danger: Boolean = false): JsonObject = JsonObject().apply {
+        addProperty("domain", domain)
+        peerId?.let { addProperty("peerId", it) }
+        if (danger) addProperty("danger", true) else wants?.let { wants(it) }
+    }
+
+    fun answerBody(id: Long, allow: Boolean, wants: String?): JsonObject = JsonObject().apply {
+        addProperty("id", id)
+        addProperty("allow", allow)
+        if (allow) wants?.let { wants(it) }
+    }
+
+    private fun JsonObject.wants(w: String) = w.toIntOrNull()?.let { addProperty("for", it) } ?: addProperty("for", w)
 
     /** The `status` inside a `pause` / `resume` answer. */
     fun changed(o: JsonObject): DnsStatus? = o.obj("status")?.let(::status)
