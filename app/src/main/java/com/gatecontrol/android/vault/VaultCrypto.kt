@@ -128,10 +128,10 @@ object VaultCrypto {
         return out
     }
 
-    /** 0x01 ‖ nonce ‖ ciphertext+tag. [nonce] only for test vectors. */
     /** A key of 32 bytes, not all of them zero: nothing is ever encrypted with, or handed out as, an empty one. */
     fun usable(key: ByteArray): Boolean = key.size == KEY_BYTES && key.any { it != 0.toByte() }
 
+    /** 0x01 ‖ nonce ‖ ciphertext+tag. [nonce] only for test vectors. */
     fun wrap(key: ByteArray, plaintext: ByteArray, ad: String, nonce: ByteArray? = null): ByteArray {
         if (!usable(key)) throw VaultCryptoException("invalid", "key")
         val n = nonce ?: randomBytes(NONCE_BYTES)
@@ -421,7 +421,7 @@ object VaultCrypto {
         val publicKey = unb64(publicKeyB64)
         val secretKey = unwrap(userKey, privateKeyEnc, AD.PRIVATE_KEY)
         if (secretKey.size != 32 || !MessageDigest.isEqual(publicKeyOf(secretKey), publicKey)) throw VaultCryptoException("decrypt")
-        return Keys(userKey, publicKey, secretKey)
+        return Keys(userKey.copyOf(), publicKey, secretKey)
     }
 
     /** GET account + the master password → keys, or `decrypt` (wrong password). */

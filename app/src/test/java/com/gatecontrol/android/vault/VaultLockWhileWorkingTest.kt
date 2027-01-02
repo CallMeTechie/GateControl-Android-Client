@@ -102,6 +102,19 @@ class VaultLockWhileWorkingTest {
     }
 
     @Test
+    fun `opened with the fingerprint - the key stays when the prompt's own copy is overwritten`() = runBlocking {
+        VaultStore(context, setup).save(VaultState(account, true, 50, listOf(own), mapOf(note.id to note), emptyList(), 1), setup.signIn().owner)
+        val fromPrompt = userKey.copyOf()
+        assertEquals(VaultRepository.Unlock.Ok, repo.unlockWithUserKey(fromPrompt))
+        fromPrompt.fill(0)
+        repo.background?.join()
+        assertArrayEquals(userKey, session.keys()!!.userKey)
+        assertTrue(repo.changePassword("das neue Passwort") is VResult.Ok)
+        val u = sent.single()
+        assertArrayEquals(userKey, VaultCrypto.unlock(account.copy(kdf = u.kdf, userKeyPw = u.userKeyPw), "das neue Passwort").userKey)
+    }
+
+    @Test
     fun `an account that would not open again is never sent`() = runBlocking {
         opened()
         mockkObject(VaultCrypto)

@@ -101,6 +101,8 @@ class VaultBiometric @Inject constructor(@ApplicationContext private val context
 
     /** Turns fingerprint unlock on: one prompt, then the user key is stored encrypted. */
     fun enable(activityContext: Context, owner: String, userKey: ByteArray, title: String, negative: String, done: (Boolean) -> Unit) {
+        // (an empty key never takes the place of what is stored)
+        if (!VaultCrypto.usable(userKey)) return done(false)
         val activity = activityContext.findFragmentActivity() ?: return done(false)
         val cipher = try {
             runCatching { keyStore().deleteEntry(ALIAS) }

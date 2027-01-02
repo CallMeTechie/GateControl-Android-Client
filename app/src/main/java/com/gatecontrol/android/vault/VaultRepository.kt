@@ -68,9 +68,10 @@ class VaultRepository @Inject constructor(
     private val _notices = MutableStateFlow<List<String>>(emptyList())
     val notices: StateFlow<List<String>> = _notices.asStateFlow()
 
-    /** Decrypted entries by id with the blob they came from (only redone when the blob changes). */
     /** Guards what is decrypted: unlocking, locking and a sync change it from different threads. */
     private val view = Any()
+
+    /** Decrypted entries by id with the blob they came from (only redone when the blob changes). */
     private val decrypted = HashMap<String, Pair<String, EntryData>>()
 
     @Volatile private var loadedOwner: String? = null
@@ -167,7 +168,11 @@ class VaultRepository @Inject constructor(
         ensureLoaded()
         // a copy of an account is here: a new one on the server would only take its place
         if (_state.value.account != null) return VResult.Failed("exists", 0)
-        val setup = withContext(Dispatchers.Default) { VaultCrypto.createAccount(password, personalName) }
+        val setup = try {
+            withContext(Dispatchers.Default) { VaultCrypto.createAccount(password, personalName) }
+        } catch (e: VaultCrypto.VaultCryptoException) {
+            return VResult.Failed(e.code, 0)
+        }
         val r = api.createAccount(setup.body)
         if (r !is VResult.Ok) {
             setup.keys.wipe()
@@ -177,6 +182,7 @@ class VaultRepository @Inject constructor(
         mutex.withLock {
             setState(VaultState(account = r.value, known = true))
             session.open(setup.keys)
+            setup.keys.wipe()
             session.putKey(setup.body.personal.id, 1, setup.personalKey)
             setup.personalKey.fill(0)
         }
@@ -192,6 +198,7 @@ class VaultRepository @Inject constructor(
 
     private fun opened(keys: VaultCrypto.Keys): Unlock {
         session.open(keys)
+        keys.wipe()
         rebuild()
         syncNow()
         return Unlock.Ok

@@ -231,23 +231,27 @@ class NotizenVaultSession @Inject constructor(
 
     /** `POST vaults` of [draft] named [name] in [area] — call right after the device confirmation. */
     suspend fun create(draft: Draft, name: String, area: String): NResult<Created> = withContext(Dispatchers.IO) {
-        val rec = DriveVaultCrypto.recoveryKeyPair(draft.recovery, NotesVault.PREFIX)
+        // our own copy: closing the dialog meanwhile overwrites the draft
+        val tk = draft.tk.copyOf()
+        val recovery = draft.recovery.copyOf()
+        if (!VaultKeyRing.usable(tk) || !VaultKeyRing.usable(recovery)) return@withContext NResult.Failed("invalid", 0)
+        val rec = DriveVaultCrypto.recoveryKeyPair(recovery, NotesVault.PREFIX)
         try {
             val body = JsonObject().apply {
                 addProperty("id", draft.id)
                 addProperty("area", area)
-                addProperty("nameCipher", NotesVault.encryptName(draft.tk, draft.id, 1, name.trim()))
+                addProperty("nameCipher", NotesVault.encryptName(tk, draft.id, 1, name.trim()))
                 addProperty("recoveryPub", DriveVaultCrypto.b64u(rec.publicKey))
-                addProperty("recoveryAuth", DriveVaultCrypto.recoveryAuth(draft.recovery, NotesVault.PREFIX))
-                addProperty("recoveryWrap", DriveVaultCrypto.wrapChecked(draft.tk, rec, draft.id, 1, NotesVault.PREFIX))
+                addProperty("recoveryAuth", DriveVaultCrypto.recoveryAuth(recovery, NotesVault.PREFIX))
+                addProperty("recoveryWrap", DriveVaultCrypto.wrapChecked(tk, rec, draft.id, 1, NotesVault.PREFIX))
                 add("device", deviceBody())
-                addProperty("wrap", wrapForMe(draft.tk, deviceKey.publicKey(), draft.id, 1))
+                addProperty("wrap", wrapForMe(tk, deviceKey.publicKey(), draft.id, 1))
             }
             when (val r = api.createVault(body)) {
                 is NResult.Ok -> {
-                    keep(draft.id, 1, draft.tk)
+                    keep(draft.id, 1, tk)
                     current[draft.id] = r.value.first.keyVersion
-                    NResult.Ok(Created(r.value.first, r.value.second, draft.recoveryText))
+                    NResult.Ok(Created(r.value.first, r.value.second, DriveVaultCrypto.formatRecoveryKey(recovery)))
                 }
                 else -> r.notOk()
             }
@@ -255,6 +259,8 @@ class NotizenVaultSession @Inject constructor(
             NResult.Failed("invalid", 0)
         } finally {
             rec.wipe()
+            tk.fill(0)
+            recovery.fill(0)
             draft.wipe()
         }
     }

@@ -57,10 +57,12 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
         })
     }
 
+    /** Keeps a copy of [k]: what the caller does with theirs (overwriting it) does not touch the keys here. */
     @Synchronized
     fun open(k: VaultCrypto.Keys) {
-        keys?.takeIf { it !== k }?.wipe()
-        keys = k
+        val own = VaultCrypto.Keys(k.userKey.copyOf(), k.publicKey, k.secretKey.copyOf())
+        keys?.wipe()
+        keys = own
         _unlocked.value = true
     }
 
