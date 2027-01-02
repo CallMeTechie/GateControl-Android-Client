@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.186.0] - 2027-01-02
+
+### Features
+- Die App merkt sich die Schlüssel der Tresore und fragt nach, wenn ein neuer nicht zuzuordnen ist (#372)
+
+---
+
 ## [1.185.5] - 2027-01-02
 
 ### Fixes
