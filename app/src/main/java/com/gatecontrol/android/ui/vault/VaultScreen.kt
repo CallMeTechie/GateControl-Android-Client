@@ -152,6 +152,30 @@ private fun VaultIntro(onStart: () -> Unit) {
     }
 }
 
+@Composable
+internal fun vaultRecoveryOpenText(how: String?): String = stringResource(
+    when (how) {
+        VaultRepository.RECOVERY_OPEN -> R.string.vault_recovery_not_set
+        VaultRepository.RECOVERY_NOT -> R.string.vault_recovery_not_now
+        else -> R.string.vault_recovery_unclear
+    },
+)
+
+/** A new password and recovery key were shown and not set, or whether they hold is open ([how]: [VaultRepository.recoveryOpen]). */
+@Composable
+internal fun VaultRecoveryOpenBanner(how: String, onSeen: () -> Unit) {
+    GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                vaultRecoveryOpenText(how),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+            )
+            // (sent: the next sync settles it)
+            if (how != VaultRepository.RECOVERY_SENT) androidx.compose.material3.TextButton(onClick = onSeen, modifier = Modifier.align(Alignment.End)) { Text(stringResource(android.R.string.ok)) }
+        }
+    }
+}
+
 /** Mockup A3: fingerprint first, the master password below; works offline. */
 @Composable
 internal fun VaultUnlock(viewModel: VaultViewModel, onForgot: () -> Unit) {
@@ -229,6 +253,8 @@ internal fun VaultUnlock(viewModel: VaultViewModel, onForgot: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium, color = x.muted, textAlign = TextAlign.Center,
                 )
             }
+            val open by viewModel.repository.recoveryOpen.collectAsStateWithLifecycle()
+            open?.let { how -> VaultRecoveryOpenBanner(how, viewModel.repository::recoverySeen) }
             if (state.gone != null) Text(stringResource(vaultGoneText(state.gone)), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             if (bio && !showPassword) {
                 Box(

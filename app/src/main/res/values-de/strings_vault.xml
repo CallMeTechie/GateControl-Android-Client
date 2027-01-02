@@ -60,6 +60,11 @@
     <string name="vault_recovery_tip1">Ausdrucken und zu wichtigen Unterlagen legen.</string>
     <string name="vault_recovery_tip2">Nicht als Foto in der Cloud oder als Notiz auf dem Handy speichern.</string>
     <string name="vault_recovery_tip3">Zusätzlich kannst du später Vertrauenspersonen für den Notfallzugriff festlegen.</string>
+    <string name="vault_recovery_note">Er gilt erst, wenn du auf „Fertig“ tippst. Bis dahin gelten dein altes Hauptpasswort und der alte Schlüssel.</string>
+    <string name="vault_recovery_finish">Fertig</string>
+    <string name="vault_recovery_not_set">Dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel wurden nicht gespeichert. Es gelten weiter die alten.</string>
+    <string name="vault_recovery_not_now">Nach jetzigem Stand gelten dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel nicht. Bewahre beide Schlüssel auf und erstelle später noch einmal einen neuen.</string>
+    <string name="vault_recovery_unclear">Ob dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel schon gelten, ist offen. Probiere zuerst das neue Passwort. Bewahre beide Schlüssel auf und erstelle später noch einmal einen neuen.</string>
     <string name="vault_recovery_confirm">Ich habe den Schlüssel sicher aufbewahrt</string>
     <string name="vault_recovery_print_title">GateControl Vault – Wiederherstellungsschlüssel</string>
     <string name="vault_recovery_print_note">Bewahre dieses Blatt sicher auf. Wer diesen Schlüssel und deinen Vault hat, kann ihn lesen. Erstellt am %1$s.</string>

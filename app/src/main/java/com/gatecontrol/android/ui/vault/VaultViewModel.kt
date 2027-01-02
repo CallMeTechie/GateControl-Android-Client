@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -137,8 +139,30 @@ class VaultViewModel @Inject constructor(
         viewModelScope.launch { done(repository.unlockWithRecovery(text)) }
     }
 
-    fun completeRecovery(newPassword: String, done: (VResult<String>) -> Unit) {
-        viewModelScope.launch { done(repository.completeRecovery(newPassword)) }
+    private val _recovery = MutableStateFlow<VaultRepository.Recovery?>(null)
+    /** The new recovery key on the screen, not in force yet ([finishRecovery]). */
+    val recovery: StateFlow<VaultRepository.Recovery?> = _recovery.asStateFlow()
+
+    fun prepareRecovery(newPassword: String, done: (VResult<*>) -> Unit) {
+        viewModelScope.launch {
+            val r = repository.prepareRecovery(newPassword)
+            if (r is VResult.Ok) _recovery.value = r.value
+            done(r)
+        }
+    }
+
+    fun finishRecovery(done: (VResult<Unit>) -> Unit) {
+        val r = _recovery.value ?: return
+        viewModelScope.launch {
+            // (carried through: what was sent may hold already)
+            val a = withContext(NonCancellable) { repository.commit(r) }
+            if (a is VResult.Ok) _recovery.value = null
+            done(a)
+        }
+    }
+
+    fun discardRecovery() {
+        _recovery.value = null
     }
 
     fun changePassword(newPassword: String, done: (VResult<String>) -> Unit) {
@@ -325,6 +349,7 @@ class VaultViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        discardRecovery()
         // what a trusted person read stays in memory only while its screen is open
         _emergencyView.value = null
     }

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.gatecontrol.android.R
@@ -133,7 +134,16 @@ private fun PasswordStep(
 
 /** The recovery key, once (mockup A2): QR + groups, print, copy, three tips, the confirmation. */
 @Composable
-fun VaultRecoveryKeyContent(key: String, clipboardSeconds: Int, onContinue: () -> Unit) {
+fun VaultRecoveryKeyContent(
+    key: String,
+    clipboardSeconds: Int,
+    /** Said above the key, the button and what went wrong with it — a new key that holds only after "Fertig". */
+    note: String? = null,
+    button: String = stringResource(R.string.vault_next),
+    busy: Boolean = false,
+    error: String? = null,
+    onContinue: () -> Unit,
+) {
     val x = GateControlTheme.extraColors
     val context = LocalContext.current
     var kept by rememberSaveable { mutableStateOf(false) }
@@ -142,6 +152,7 @@ fun VaultRecoveryKeyContent(key: String, clipboardSeconds: Int, onContinue: () -
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.vault_recovery_title), style = MaterialTheme.typography.headlineLarge)
                 Text(stringResource(R.string.vault_recovery_text), style = MaterialTheme.typography.bodyLarge, color = x.muted)
+                if (note != null) Text(note, style = MaterialTheme.typography.bodyLarge)
             }
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, x.border, RoundedCornerShape(18.dp)).padding(16.dp),
@@ -177,7 +188,8 @@ fun VaultRecoveryKeyContent(key: String, clipboardSeconds: Int, onContinue: () -
             Spacer(Modifier.height(4.dp))
         }
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 28.dp)) {
-            GcPrimaryButton(stringResource(R.string.vault_next), onClick = onContinue, enabled = kept, minHeight = 52.dp)
+            if (error != null) Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 12.dp))
+            GcPrimaryButton(button, onClick = onContinue, enabled = kept && !busy, loading = busy, minHeight = 52.dp)
         }
     }
 }
@@ -289,12 +301,17 @@ fun VaultRecoverScreen(onBack: () -> Unit, onDone: () -> Unit, viewModel: VaultV
     var key by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var newKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val recovery by viewModel.recovery.collectAsStateWithLifecycle()
+    val open by viewModel.repository.recoveryOpen.collectAsStateWithLifecycle()
+    var finished by remember { mutableStateOf(false) }
     val wrong = stringResource(R.string.vault_recover_wrong)
     val typo = stringResource(R.string.vault_recover_typo)
-    BackHandler(enabled = step == 3) { }
+    val leave = { viewModel.discardRecovery(); onBack() }
+    BackHandler(enabled = step == 3) { if (!busy) leave() }
+    // the app began anew meanwhile: the key that was shown is gone, and never held
+    LaunchedEffect(step, recovery) { if (step == 3 && recovery == null && !finished) onBack() }
     Column(Modifier.fillMaxSize()) {
-        VaultStepHeader(stringResource(R.string.vault_recover_title), null, if (step < 3) onBack else null)
+        VaultStepHeader(stringResource(R.string.vault_recover_title), null, if (busy && step == 3) null else if (step < 3) onBack else leave)
         when (step) {
             1 -> Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 VaultHeroIcon(GcIcons.Key)
@@ -327,11 +344,10 @@ fun VaultRecoverScreen(onBack: () -> Unit, onDone: () -> Unit, viewModel: VaultV
                 onSubmit = { pw ->
                     busy = true
                     error = null
-                    viewModel.completeRecovery(pw) { r ->
+                    viewModel.prepareRecovery(pw) { r ->
                         busy = false
                         if (r is VResult.Ok) {
                             key = ""
-                            newKey = r.value
                             step = 3
                         } else {
                             error = viewModel.message(r)
@@ -339,9 +355,22 @@ fun VaultRecoverScreen(onBack: () -> Unit, onDone: () -> Unit, viewModel: VaultV
                     }
                 },
             )
-            else -> VaultRecoveryKeyContent(newKey.orEmpty(), viewModel.clipboardSeconds) {
-                newKey = null
-                onDone()
+            else -> VaultRecoveryKeyContent(
+                recovery?.recoveryKey.orEmpty(), viewModel.clipboardSeconds,
+                note = if (busy || open == null || open == VaultRepository.RECOVERY_OPEN) stringResource(R.string.vault_recovery_note) else vaultRecoveryOpenText(open), button = stringResource(R.string.vault_recovery_finish), busy = busy, error = error,
+            ) {
+                busy = true
+                error = null
+                finished = true
+                viewModel.finishRecovery { r ->
+                    busy = false
+                    if (r is VResult.Ok) {
+                        onDone()
+                    } else {
+                        finished = false
+                        error = viewModel.message(r)
+                    }
+                }
             }
         }
     }

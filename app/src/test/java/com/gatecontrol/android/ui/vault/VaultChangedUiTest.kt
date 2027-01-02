@@ -15,6 +15,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.gatecontrol.android.ui.theme.GateControlTheme
 import com.gatecontrol.android.vault.Entry
@@ -49,6 +50,7 @@ class VaultChangedUiTest {
     private fun shoot(name: String, dialog: Boolean = false) {
         val dir = System.getProperty("gc.filesShots")?.takeIf { it.isNotEmpty() } ?: return
         File(dir).mkdirs()
+        rule.waitForIdle()
         val v = if (dialog) (rule.onNode(isDialog()).fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view.rootView else rule.activity.window.decorView
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         rule.runOnUiThread { v.draw(android.graphics.Canvas(b)) }
@@ -90,5 +92,31 @@ class VaultChangedUiTest {
         shoot("vault-inzwischen-geloescht-hell", dialog = true)
         rule.onNodeWithText("Als neuen Eintrag sichern").performClick()
         assertEquals(listOf<VaultRepository.Keep?>(VaultRepository.Keep.COPY), decided)
+    }
+
+    private val key = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ23-4567-89AB"
+
+    @Test
+    fun `a new recovery key - holds only after it was kept and „Fertig“`() {
+        var done = 0
+        show { VaultRecoveryKeyContent(key, 30, note = rule.activity.getString(com.gatecontrol.android.R.string.vault_recovery_note), button = "Fertig", error = "Der Server ist gerade nicht erreichbar.") { done++ } }
+        rule.onNodeWithText("Fertig").performClick()
+        assertEquals("not before it is kept", 0, done)
+        rule.onNodeWithText(rule.activity.getString(com.gatecontrol.android.R.string.vault_recovery_confirm)).performScrollTo().performClick()
+        shoot("vault-neuer-schluessel-hell")
+        rule.onNodeWithText("Fertig").performClick()
+        assertEquals(1, done)
+    }
+
+    @Test
+    fun `broken off - the lock screen says what holds`() {
+        var seen = 0
+        show {
+            VaultRecoveryOpenBanner(VaultRepository.RECOVERY_OPEN) { seen++ }
+            VaultRecoveryOpenBanner(VaultRepository.RECOVERY_SENT) { seen++ }
+        }
+        shoot("vault-schluessel-offen-hell")
+        rule.onNodeWithText("OK", ignoreCase = true).performClick()
+        assertEquals(1, seen)
     }
 }
