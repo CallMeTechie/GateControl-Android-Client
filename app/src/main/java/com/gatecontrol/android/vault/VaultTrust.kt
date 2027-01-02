@@ -23,6 +23,12 @@ class VaultTrust {
         val people = LinkedHashMap<Int, String>()
         /** [codeOf] of keys a person here said nobody made. */
         val denied = ArrayList<String>()
+        /** [codeOf] of keys made here for a change the server never answered: none of them may be the vault's. */
+        val tried = ArrayList<String>()
+        /** [codeOf] of the key that counted last: the server named it as the vault's, and it may be written with. */
+        var top: String? = null
+        /** [codeOf] of the keys the server names now: never given up for want of room. Not written. */
+        var named = emptySet<String>()
     }
 
     /** The personal vault: it keeps its key and its kind. */
@@ -44,22 +50,41 @@ class VaultTrust {
         val v = vaults.getOrPut(id) { Vault() }
         if (find(id, rev, key) != null) return false
         v.keys += Known(rev, key.copyOf(), use)
-        while (v.keys.size > MAX_KEYS) v.keys.removeAt(0).key.fill(0)
+        while (v.keys.size > MAX_KEYS) {
+            val i = v.keys.dropLast(1).indexOfFirst { codeOf(it.key).let { c -> c !in v.named && c != v.top } }.takeIf { it >= 0 } ?: break
+            v.keys.removeAt(i).key.fill(0)
+        }
         return true
+    }
+
+    /** A key made here, before it is sent: earlier ones for generation [rev] without an answer go (one that got there proves itself again). */
+    fun tryKey(id: String, rev: Int, key: ByteArray) {
+        val v = vaults.getOrPut(id) { Vault() }
+        v.keys.removeAll { k -> (k.rev == rev && codeOf(k.key) in v.tried && codeOf(k.key) !in v.named).also { if (it) k.key.fill(0) } }
+        v.tried.retainAll(v.keys.map { codeOf(it.key) }.toSet())
+        if (add(id, rev, key)) v.tried += codeOf(key)
+    }
+
+    /** The server names these keys for vault [id] now; true when one that was only tried turns out to have got there. */
+    fun name(id: String, named: List<ByteArray>): Boolean {
+        val v = vaults[id] ?: return false
+        v.named = named.map(::codeOf).toSet()
+        return v.tried.removeAll(v.named)
     }
 
     /**
      * A person says: this key is the vault's. The others then only open what they made; the one it replaces ([before]) may
-     * also be the source of entries encrypted anew, but no key counts as its successor any more.
+     * also be the source of entries encrypted anew, but no key counts as its successor any more. [earlier]: an earlier key is
+     * back, so that holds for all that came after it.
      */
-    fun confirm(id: String, rev: Int, key: ByteArray, before: ByteArray? = null) {
+    fun confirm(id: String, rev: Int, key: ByteArray, before: ByteArray? = null, earlier: Boolean = false) {
         add(id, rev, key)
         val v = vaults.getValue(id)
         v.denied.remove(codeOf(key))
         for (k in v.keys) {
             k.use = when {
                 k.rev == rev && same(k.key, key) -> CONFIRMED
-                k.use != READ && before != null && same(k.key, before) -> REPLACED
+                k.use != READ && (earlier || (before != null && same(k.key, before))) -> REPLACED
                 else -> READ
             }
         }
@@ -74,6 +99,13 @@ class VaultTrust {
     }
 
     fun isDenied(id: String, key: ByteArray): Boolean = vaults[id]?.denied?.contains(codeOf(key)) == true
+
+    /** The key that counted last ([Vault.top]). */
+    fun top(id: String): Known? = vaults[id]?.let { v -> v.top?.let { t -> v.keys.lastOrNull { codeOf(it.key) == t } } }
+
+    fun setTop(id: String, key: ByteArray) {
+        vaults[id]?.top = codeOf(key)
+    }
 
     fun personOf(id: String, userId: Int): String? = vaults[id]?.people?.get(userId)
 
@@ -115,6 +147,8 @@ class VaultTrust {
                     add("keys", JsonArray().also { a -> v.keys.forEach { k -> a.add(JsonArray().apply { add(k.rev); add(VaultCrypto.b64(k.key)); add(k.use) }) } })
                     add("people", JsonArray().also { a -> v.people.forEach { (uid, pk) -> a.add(JsonArray().apply { add(uid); add(pk) }) } })
                     add("denied", JsonArray().also { a -> v.denied.forEach(a::add) })
+                    v.top?.let { addProperty("top", it) }
+                    if (v.tried.isNotEmpty()) add("tried", JsonArray().also { a -> v.tried.forEach(a::add) })
                 })
             })
         }
@@ -167,6 +201,8 @@ class VaultTrust {
                     t.add(id, a[0].asInt, key, a[2].asInt.takeIf { it in WRITE..REPLACED } ?: READ)
                 }
                 for (p in v.getAsJsonArray("people")) p.asJsonArray.let { a -> if (a[0].asInt > 0 && VaultCrypto.unb64(a[1].asString).size == 32) t.setPerson(id, a[0].asInt, a[1].asString) }
+                v.get("top")?.asString?.takeIf(CODE::matches)?.let { t.vaults[id]?.top = it }
+                v.getAsJsonArray("tried")?.forEach { c -> c.asString.takeIf(CODE::matches)?.let { t.vaults[id]?.tried?.add(it) } }
                 v.getAsJsonArray("denied")?.forEach { c -> c.asString.takeIf(CODE::matches)?.let { t.vaults[id]?.denied?.add(it) } }
             }
             t

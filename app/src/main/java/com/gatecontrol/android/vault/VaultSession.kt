@@ -139,6 +139,18 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
         return s.noted()
     }
 
+    /** The record of the known keys could not be read at the unlock: nothing can be written until it is ([again]). */
+    val onHold: Boolean @Synchronized get() = keys != null && hold
+
+    /** Tries to read the record once more → the copy as it goes on. */
+    @Synchronized
+    fun again(s: VaultState): VaultState {
+        val k = keys ?: return s
+        if (!hold) return s
+        hold = false
+        return settled(load(k, s))
+    }
+
     private fun VaultState.noted() = if (hadKeys && before == null) this else copy(hadKeys = true, before = null)
 
     /** Written at once: before anything is encrypted with a new key. False: it could not be. */
@@ -170,6 +182,7 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
         val mine = items.filter { it.vaultId == v.id && it.blob != null }
         val fits = mine.isEmpty() || mine.any { i -> runCatching { VaultCrypto.decryptItemJson(key, v.id, i.id, i.rev, i.blob!!) }.isSuccess }
         trust.add(v.id, v.keyRev, key, if (fits && !doubt) VaultTrust.WRITE else VaultTrust.READ)
+        if (fits && !doubt) trust.setTop(v.id, key)
         if (v.personal && trust.personal == null) {
             trust.personal = v.id
             trust.me = v.ownerId.takeIf { it > 0 }
@@ -177,14 +190,30 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
         return true
     }
 
-    /** A key handed on by a holder of the one before is remembered. */
+    /** A key handed on by a holder of the one that counts ([VaultTrust.top]) is remembered; one that only follows an earlier one is not. */
     private fun proven(id: String, rev: Int, sealed: String?): Boolean {
-        val k = keys ?: return false
-        if (hold || sealed == null) return false
         val key = unseal(sealed) ?: return false
-        val known = trust.keysOf(id)
-        if (known.any { it.rev == rev && VaultTrust.same(it.key, key) }) return false
-        return known.any { it.writes && it.rev == rev - 1 && VaultCrypto.follows(sealed, key, k.publicKey, it.key, id, rev) } && trust.add(id, rev, key)
+        if (trust.keysOf(id).any { it.rev == rev && VaultTrust.same(it.key, key) }) return false
+        return followsTop(id, rev, sealed, key) && trust.add(id, rev, key)
+    }
+
+    private fun followsTop(id: String, rev: Int, sealed: String?, key: ByteArray): Boolean {
+        val k = keys ?: return false
+        val top = trust.top(id)?.takeIf { it.writes && it.rev == rev - 1 } ?: return false
+        return sealed != null && VaultCrypto.follows(sealed, key, k.publicKey, top.key, id, rev)
+    }
+
+    /** The key the server names as the vault's now becomes the one that counts: the first one, or one that came after that. */
+    private fun advance(v: VVault): Boolean {
+        val cur = unseal(v.sealedKey) ?: return false
+        if (!trust.usable(v.id, v.keyRev, cur)) return false
+        val top = trust.top(v.id)
+        if (top != null) {
+            if (VaultTrust.same(top.key, cur) || v.keyRev <= top.rev) return false
+            if (!followsTop(v.id, v.keyRev, v.sealedKey, cur) && !trust.confirmed(v.id, v.keyRev, cur)) return false
+        }
+        trust.setTop(v.id, cur)
+        return true
     }
 
     /** The copy with every vault as this app knows it; new vaults and keys that follow a known one are remembered. */
@@ -206,7 +235,9 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
             } else {
                 val x = if (v.personal) v.copy(kind = "shared") else v
                 dirty = learn(x, s.items.values) || dirty
+                dirty = trust.name(x.id, listOfNotNull(unseal(x.sealedKey), unseal(x.pending?.sealedKey))) || dirty
                 dirty = proven(x.id, x.keyRev, x.sealedKey) || dirty
+                dirty = advance(x) || dirty
                 x.pending?.let { p -> dirty = proven(x.id, p.keyRev, p.sealedKey) || dirty }
                 x
             }
@@ -239,38 +270,62 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
     fun sourcesOf(vault: VVault): Map<Int, List<ByteArray>> =
         keysOf(vault).mapValues { (rev, l) -> l.filter { trust.source(vault.id, rev, it) } }
 
-    private fun asked(v: VVault): ByteArray? = unseal(if (v.pending != null) v.pending.sealedKey else v.sealedKey)
+    /** The server names a key of the vault again that counted before the one that counts here. */
+    private fun earlier(v: VVault): ByteArray? {
+        if (v.personal) return null
+        val cur = unseal(v.sealedKey) ?: return null
+        val top = trust.top(v.id) ?: return null
+        return cur.takeIf { !VaultTrust.same(it, top.key) && trust.source(v.id, v.keyRev, it) }
+    }
+
+    private fun asked(v: VVault): ByteArray? = earlier(v) ?: unseal(if (v.pending != null) v.pending.sealedKey else v.sealedKey)
 
     /** The key a save must use now; null while this app does not know it (a person is asked: [check]). */
     @Synchronized
     fun writeKey(v: VVault): Key? {
         if (keys == null || hold) return null
         if (v.personal) return trust.latest(v.id)?.let { Key(it.rev, it.key.copyOf()) }
+        if (earlier(v) != null) return null
         val key = asked(v) ?: return null
-        return if (trust.usable(v.id, v.wantedKeyRev, key)) Key(v.wantedKeyRev, key.copyOf()) else null
+        val rev = v.wantedKeyRev
+        if (!trust.usable(v.id, rev, key)) return null
+        val ok = if (v.pending != null) trust.confirmed(v.id, rev, key) || followsTop(v.id, rev, v.pending.sealedKey, key) else trust.top(v.id)?.let { VaultTrust.same(it.key, key) } == true
+        return if (ok) Key(rev, key.copyOf()) else null
     }
 
     /** The newest key known here: what waits is encrypted with it until [writeKey] is known. */
     @Synchronized
-    fun latestKey(v: VVault): Key? = trust.latest(v.id)?.let { Key(it.rev, it.key.copyOf()) }
+    fun latestKey(v: VVault): Key? = ((if (v.personal) null else trust.top(v.id)?.takeIf { it.writes }) ?: trust.latest(v.id))?.let { Key(it.rev, it.key.copyOf()) }
 
-    /** The vault has a key this app cannot place: a person has to look at it. */
+    /** The vault has a key a person has to look at: one this app cannot place, or an earlier one. */
     @Synchronized
-    fun check(v: VVault): Boolean = keys != null && !hold && asked(v) != null && writeKey(v) == null
+    fun check(v: VVault): VaultCheck? = when {
+        keys == null || hold || asked(v) == null -> null
+        earlier(v) != null -> VaultCheck.EARLIER
+        writeKey(v) == null -> VaultCheck.KEY
+        else -> null
+    }
 
     @Synchronized
-    fun denied(v: VVault): Boolean = check(v) && asked(v)?.let { trust.isDenied(v.id, it) } == true
+    fun denied(v: VVault): Boolean = check(v) != null && asked(v)?.let { trust.isDenied(v.id, it) } == true
 
     /** Which key is asked about ([confirm]); nothing of the key itself. */
     @Synchronized
-    fun askedCode(v: VVault): String? = if (check(v)) asked(v)?.let(VaultTrust::codeOf) else null
+    fun askedCode(v: VVault): String? = if (check(v) != null) asked(v)?.let(VaultTrust::codeOf) else null
 
     /** A person said who made the key that was shown as [code] — or, [deny], that nobody did. False: it is another one by now. */
     @Synchronized
     fun confirm(v: VVault, code: String, deny: Boolean = false): Boolean {
         if (askedCode(v) != code) return false
         val key = asked(v) ?: return false
-        if (deny) trust.deny(v.id, key) else trust.confirm(v.id, v.wantedKeyRev, key, v.pending?.let { unseal(v.sealedKey) })
+        val back = earlier(v) != null
+        when {
+            deny -> trust.deny(v.id, key)
+            back -> trust.confirm(v.id, v.keyRev, key, earlier = true)
+            else -> trust.confirm(v.id, v.wantedKeyRev, key, v.pending?.let { unseal(v.sealedKey) })
+        }
+        // (a change under way: its key counts once it is through)
+        if (!deny && (back || v.pending == null)) trust.setTop(v.id, key)
         return save()
     }
 
@@ -294,6 +349,14 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
             trust.personal = vaultId
             trust.me = personalOf.takeIf { it > 0 }
         }
+        return save()
+    }
+
+    /** … for a change of an existing vault: the server may never answer. */
+    @Synchronized
+    fun rememberTried(vaultId: String, rev: Int, key: ByteArray): Boolean {
+        if (keys == null || hold || !VaultCrypto.usable(key)) return false
+        trust.tryKey(vaultId, rev, key)
         return save()
     }
 

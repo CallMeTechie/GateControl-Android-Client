@@ -87,6 +87,35 @@ class VaultKeyUiTest {
     }
 
     @Test
+    fun `the personal vault - nobody else to ask, the entries tell`() {
+        show { VaultKeyDialog("Persönlich", VaultRepository.Question(VaultCheck.KEY, "c", personal = true), onLater = {}) { deny, _ -> answers += deny } }
+        shoot("vault-schluessel-persoenlich-hell", dialog = true)
+        rule.onNodeWithText("Niemand war es").assertDoesNotExist()
+        rule.onNodeWithText("Meine Einträge sind da").performClick()
+        rule.onNodeWithText("Schlüssel übernehmen").performClick()
+        assertEquals(listOf(false), answers)
+    }
+
+    @Test
+    fun `an earlier key is back - its own question`() {
+        show { VaultKeyDialog("Familie", VaultRepository.Question(VaultCheck.EARLIER, "c"), onLater = {}) { deny, _ -> answers += deny } }
+        shoot("vault-schluessel-frueher-hell", dialog = true)
+        rule.onNodeWithText("Ich weiß, dass eine Sicherung eingespielt wurde").performScrollTo().performClick()
+        rule.onNodeWithText("Schlüssel übernehmen").performClick()
+        assertEquals(listOf(false), answers)
+    }
+
+    @Test
+    fun `an earlier key is back - its own lines`() {
+        show {
+            VaultKeyBar(view(VaultCheck.EARLIER)) {}
+            VaultKeyBar(view(VaultCheck.EARLIER, denied = true)) {}
+        }
+        shoot("vault-schluessel-frueher-leisten-hell")
+        rule.onNodeWithText("und niemand weiß warum", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun `another key by now - it says so, and this one can no longer be accepted`() {
         show { VaultKeyDialog("Familie", VaultRepository.Question(VaultCheck.KEY, "c"), onLater = {}) { deny, changed -> answers += deny; changed() } }
         rule.onNodeWithText("Niemand war es").performClick()

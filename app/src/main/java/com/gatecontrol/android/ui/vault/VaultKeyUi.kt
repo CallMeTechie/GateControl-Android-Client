@@ -50,7 +50,9 @@ internal fun VaultKeyNotices(vaults: List<VaultView>, viewModel: VaultViewModel)
 internal fun VaultKeyBar(v: VaultView, onOpen: () -> Unit) {
     val (text, button) = when {
         v.check == VaultCheck.MEMBERS -> R.string.vault_key_bar_members to R.string.vault_key_bar_compare
+        v.check == VaultCheck.EARLIER -> if (v.denied) R.string.vault_key_bar_back_denied to R.string.vault_key_bar_show else R.string.vault_key_bar_back to R.string.vault_key_bar_check
         v.denied -> R.string.vault_key_bar_denied to R.string.vault_key_bar_show
+        v.vault.personal -> R.string.vault_key_bar_own to R.string.vault_key_bar_check
         else -> R.string.vault_key_bar to R.string.vault_key_bar_check
     }
     GcBanner(tone = if (v.denied) GcTone.Error else GcTone.Warn, icon = GcIcons.Key) {
@@ -69,6 +71,7 @@ internal fun VaultKeyDialog(name: String, q: VaultRepository.Question, onLater: 
     var busy by remember(q) { mutableStateOf(false) }
     var changed by remember(q) { mutableStateOf(false) }
     val members = q.check == VaultCheck.MEMBERS
+    val back = q.check == VaultCheck.EARLIER
     val asked = if (members) q.members.map { it.userId } else listOf(0)
     fun answer(deny: Boolean) {
         busy = true
@@ -76,10 +79,10 @@ internal fun VaultKeyDialog(name: String, q: VaultRepository.Question, onLater: 
     }
     AlertDialog(
         onDismissRequest = onLater,
-        title = { Text(stringResource(if (members) R.string.vault_key_members_title else R.string.vault_key_title, name)) },
+        title = { Text(stringResource(if (members) R.string.vault_key_members_title else if (q.personal) R.string.vault_key_own_title else if (back) R.string.vault_key_back_title else R.string.vault_key_title, name)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(if (members) R.string.vault_key_members_sub else R.string.vault_key_sub))
+                Text(stringResource(if (members) R.string.vault_key_members_sub else if (q.personal) R.string.vault_key_own_sub else if (back) R.string.vault_key_back_sub else R.string.vault_key_sub))
                 if (members) {
                     q.members.forEach { m ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -91,9 +94,9 @@ internal fun VaultKeyDialog(name: String, q: VaultRepository.Question, onLater: 
                     }
                     Text(stringResource(R.string.vault_key_members_hint), style = MaterialTheme.typography.bodySmall, color = x.muted)
                 } else {
-                    Text(stringResource(R.string.vault_key_ask_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                    Text(stringResource(R.string.vault_key_ask_text))
-                    Sure(stringResource(R.string.vault_key_sure), 0 in sure) { sure = if (it) setOf(0) else emptySet() }
+                    Text(stringResource(if (q.personal) R.string.vault_key_own_ask_title else if (back) R.string.vault_key_back_ask_title else R.string.vault_key_ask_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(if (q.personal) R.string.vault_key_own_ask_text else R.string.vault_key_ask_text))
+                    Sure(stringResource(if (q.personal) R.string.vault_key_own_sure else if (back) R.string.vault_key_back_sure else R.string.vault_key_sure), 0 in sure) { sure = if (it) setOf(0) else emptySet() }
                 }
                 if (changed) Text(stringResource(R.string.vault_key_changed), color = MaterialTheme.colorScheme.error)
             }
@@ -101,7 +104,7 @@ internal fun VaultKeyDialog(name: String, q: VaultRepository.Question, onLater: 
         confirmButton = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 GcPrimaryButton(stringResource(if (members) R.string.vault_key_members_ok else R.string.vault_key_ok), onClick = { answer(false) }, enabled = !busy && !changed && sure.containsAll(asked), loading = busy)
-                if (!members && !q.denied) GcOutlineButton(stringResource(R.string.vault_key_nobody), onClick = { answer(true) }, enabled = !busy && !changed, modifier = Modifier.fillMaxWidth())
+                if (!members && !q.personal && !q.denied) GcOutlineButton(stringResource(R.string.vault_key_nobody), onClick = { answer(true) }, enabled = !busy && !changed, modifier = Modifier.fillMaxWidth())
                 TextButton(onClick = onLater) { Text(stringResource(R.string.vault_key_later)) }
             }
         },

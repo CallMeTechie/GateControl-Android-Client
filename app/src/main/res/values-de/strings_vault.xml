@@ -500,4 +500,18 @@
     <string name="vault_key_members_same">Stimmt mit der Nummer auf dem Gerät von %1$s überein</string>
     <string name="vault_key_members_hint">Die Nummer steht auf dem anderen Gerät unter Vault › Einstellungen. Das fragt die App je Person nur einmal.</string>
     <string name="vault_key_members_ok">Schlüssel wechseln</string>
+    <string name="vault_key_bar_own">Die App kennt den Schlüssel von „%1$s“ nicht mehr. Bitte kurz prüfen.</string>
+    <string name="vault_key_own_title">Schlüssel von „%1$s“ prüfen</string>
+    <string name="vault_key_own_sub">Nur du hast diesen Tresor, und sein Schlüssel wird nie gewechselt. Die App hat ihn sich aber nicht mehr gemerkt, zum Beispiel nach einem Speicherfehler.</string>
+    <string name="vault_key_own_ask_title">Sieh nach, ob deine Einträge da sind</string>
+    <string name="vault_key_own_ask_text">Siehst du deine gewohnten Einträge, ist es der richtige Schlüssel. Bis du zustimmst, warten deine Änderungen auf diesem Handy.</string>
+    <string name="vault_key_own_sure">Meine Einträge sind da</string>
+    <string name="vault_key_on_hold">Die App kann ihre gemerkten Schlüssel gerade nicht lesen. Sperre Vault, entsperre ihn und versuche es noch einmal.</string>
+    <string name="vault_key_unknown">Dieser Eintrag ist mit einem Schlüssel gespeichert, den die App nicht kennt. Du kannst ihn lesen, aber nicht ändern.</string>
+    <string name="vault_key_bar_back">Der Tresor „%1$s“ hat wieder einen früheren Schlüssel. Bitte kurz prüfen.</string>
+    <string name="vault_key_bar_back_denied">Der Tresor „%1$s“ hat wieder einen früheren Schlüssel, und niemand weiß warum. Gib vorerst nichts Neues ein und sag dem Administrator Bescheid.</string>
+    <string name="vault_key_back_title">Früherer Schlüssel für „%1$s“</string>
+    <string name="vault_key_back_sub">Das ist normal, wenn jemand auf dem Server eine ältere Sicherung eingespielt hat. Wer den Tresor verlassen hat, kennt diesen Schlüssel aber noch. Sieh danach nach, wer Mitglied ist. Nach einer Sicherung können entfernte Personen wieder dabei sein.</string>
+    <string name="vault_key_back_ask_title">Frag nach, ob eine Sicherung eingespielt wurde</string>
+    <string name="vault_key_back_sure">Ich weiß, dass eine Sicherung eingespielt wurde</string>
 </resources>

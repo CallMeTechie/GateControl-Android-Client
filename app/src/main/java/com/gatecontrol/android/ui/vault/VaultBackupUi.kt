@@ -534,6 +534,8 @@ fun VaultBackupImportSheet(
                 VaultRepository.Save.TooLarge -> error = msgTooLarge
                 VaultRepository.Save.Locked -> error = msgLocked
                 VaultRepository.Save.KeyCheck -> error = context.getString(R.string.vault_key_first)
+                VaultRepository.Save.OnHold -> error = context.getString(R.string.vault_key_on_hold)
+                VaultRepository.Save.UnknownKey -> error = context.getString(R.string.vault_key_unknown)
                 is VaultRepository.Save.Changed -> error = null
             }
         }

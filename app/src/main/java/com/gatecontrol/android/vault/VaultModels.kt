@@ -293,8 +293,8 @@ data class Entry(
 )
 
 /** A vault with its decrypted name. */
-/** What a person has to look at before a vault goes on: its new key, or the members' numbers before it gets one. */
-enum class VaultCheck { KEY, MEMBERS }
+/** What a person has to look at before a vault goes on: its new key, an earlier one that is back, or the members' numbers before it gets one. */
+enum class VaultCheck { KEY, EARLIER, MEMBERS }
 
 data class VaultView(
     val vault: VVault,

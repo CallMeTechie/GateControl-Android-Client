@@ -108,6 +108,7 @@ class VaultViewModel @Inject constructor(
             "last_manager" -> context.getString(R.string.vault_last_manager)
             "rekeying" -> context.getString(R.string.vault_rekey_needed)
             VaultRepository.KEY_CHECK -> context.getString(R.string.vault_key_first)
+            VaultRepository.ON_HOLD -> context.getString(R.string.vault_key_on_hold)
             VaultRepository.NO_ACCOUNT, "exists" -> context.getString(R.string.vault_gone_refused)
             else -> context.getString(R.string.vault_error_generic, r.code)
         }

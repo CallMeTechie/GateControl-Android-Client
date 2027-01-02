@@ -472,6 +472,8 @@ private fun saveError(viewModel: VaultViewModel, r: VaultRepository.Save): Strin
     VaultRepository.Save.TooLarge -> viewModel.text(R.string.vault_save_too_large)
     VaultRepository.Save.Locked -> viewModel.text(R.string.vault_save_locked)
     VaultRepository.Save.KeyCheck -> viewModel.text(R.string.vault_key_first)
+    VaultRepository.Save.OnHold -> viewModel.text(R.string.vault_key_on_hold)
+    VaultRepository.Save.UnknownKey -> viewModel.text(R.string.vault_key_unknown)
     // the person is asked (VaultLockGate)
     is VaultRepository.Save.Changed -> null
 }

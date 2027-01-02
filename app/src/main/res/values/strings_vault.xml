@@ -500,4 +500,18 @@
     <string name="vault_key_members_same">Matches the number on the device of %1$s</string>
     <string name="vault_key_members_hint">On the other device the number is under Vault › Settings. The app asks this only once per person.</string>
     <string name="vault_key_members_ok">Change key</string>
+    <string name="vault_key_bar_own">The app no longer knows the key of “%1$s”. Please check it briefly.</string>
+    <string name="vault_key_own_title">Check the key of “%1$s”</string>
+    <string name="vault_key_own_sub">Only you have this vault, and its key is never changed. But the app no longer has it on record, for example after a storage error.</string>
+    <string name="vault_key_own_ask_title">Check that your entries are there</string>
+    <string name="vault_key_own_ask_text">If you see your usual entries, it is the right key. Until you agree, your changes wait on this phone.</string>
+    <string name="vault_key_own_sure">My entries are there</string>
+    <string name="vault_key_on_hold">The app cannot read its known keys at the moment. Lock Vault, unlock it and try again.</string>
+    <string name="vault_key_unknown">This entry is stored with a key the app does not know. You can read it, but not change it.</string>
+    <string name="vault_key_bar_back">The vault “%1$s” has an earlier key again. Please check it briefly.</string>
+    <string name="vault_key_bar_back_denied">The vault “%1$s” has an earlier key again, and nobody knows why. Do not enter anything new for now and tell the administrator.</string>
+    <string name="vault_key_back_title">Earlier key for “%1$s”</string>
+    <string name="vault_key_back_sub">That is normal when someone restored an older backup on the server. But whoever left the vault still knows this key. Check afterwards who is a member. After a backup, people who were removed can be in it again.</string>
+    <string name="vault_key_back_ask_title">Ask whether a backup was restored</string>
+    <string name="vault_key_back_sure">I know that a backup was restored</string>
 </resources>

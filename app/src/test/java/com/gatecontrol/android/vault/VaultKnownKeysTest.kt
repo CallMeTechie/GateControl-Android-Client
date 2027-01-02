@@ -176,16 +176,95 @@ class VaultKnownKeysTest {
     }
 
     @Test
-    fun `another key under the same generation counts as a new one, one the server brought back does not`() = runBlocking {
+    fun `another key under the same generation counts as a new one`() = runBlocking {
         val repo = opened()
-        newKey(next, familyKey)
-        repo.synced()
-        newKey(familyKey, null, rev = 1)
-        repo.synced()
-        assertNull(repo.family.check)
-        newKey(VaultCrypto.newVaultKey(), null, rev = 1)
+        newKey(next, null, rev = 1)
         repo.synced()
         assertEquals(VaultCheck.KEY, repo.family.check)
+    }
+
+    /** The vault has [next] by now, and an older state of the server is brought back. */
+    private suspend fun backup(): VaultRepository {
+        val repo = opened()
+        newKey(next, familyKey)
+        items = items + item(next, "Später", 3, 2)
+        repo.synced()
+        assertNull(repo.family.check)
+        vaults = listOf(own, family)
+        items = listOf(wifi)
+        repo.synced()
+        return repo
+    }
+
+    @Test
+    fun `an earlier key is back - asked once, until then only read, later entries are kept and go out with it`() = runBlocking {
+        val first = backup()
+        for (repo in listOf(first, opened())) {
+            assertEquals(VaultCheck.EARLIER, repo.family.check)
+            assertEquals("Familie", repo.family.name)
+            assertEquals(listOf("Später", "WLAN"), repo.titles())
+            assertEquals(VaultRepository.KEY_CHECK, (repo.renameVault(family.id, "Neu") as VResult.Failed).code)
+        }
+        val repo = opened()
+        repo.add("Wartet")
+        assertTrue(saved.isEmpty())
+        assertTrue(repo.answer(family.id, repo.question(family.id)))
+        repo.synced()
+        assertEquals(1, saved.size)
+        assertTrue(opens(familyKey, saved.single()))
+        // an entry from after the backup can be changed: written with the key that counts now
+        saved.clear()
+        val later = repo.entries.value.first { it.data.title == "Später" }
+        assertTrue(repo.save(later.id, family.id, later.data.copy(title = "Geändert")) is VaultRepository.Save.Ok)
+        repo.synced()
+        assertTrue(saved.all { opens(familyKey, it) })
+        for (r in listOf(repo, opened())) assertNull(r.family.check)
+        // a change on top of it is taken without a question, the one of before the backup is not
+        val third = VaultCrypto.newVaultKey()
+        newKey(third, familyKey)
+        repo.synced()
+        assertNull(repo.family.check)
+        newKey(next, null, rev = 2)
+        repo.synced()
+        assertEquals(true, repo.family.check != null)
+    }
+
+    @Test
+    fun `an earlier key is back, and a change begins on top of it - that is no way around the question`() = runBlocking {
+        for (done in listOf(false, true)) {
+            vaults = listOf(own, family)
+            items = listOf(wifi)
+            saved.clear()
+            val repo = backup()
+            val third = VaultCrypto.newVaultKey()
+            if (done) newKey(third, familyKey) else change { copy(needsRekey = true, pending = VPending(2, VaultCrypto.sealNext(third, mine.keys.publicKey, familyKey, id, 2))) }
+            repo.synced()
+            assertEquals(if (done) VaultCheck.KEY else VaultCheck.EARLIER, repo.family.check)
+            repo.add("Wartet")
+            assertTrue(saved.isEmpty())
+            assertTrue(repo.answer(family.id, repo.question(family.id)))
+            repo.synced()
+            repo.background?.join()
+            assertNull(repo.family.check)
+            assertEquals(0, repo.unsent())
+            assertTrue(saved.isNotEmpty() && saved.all { opens(third, it) })
+            File(context.filesDir, "vault").listFiles()!!.forEach { it.delete() }
+        }
+    }
+
+    @Test
+    fun `an earlier key is back, nobody knows why - it stays unused, and the question ends by itself when the right one is back`() = runBlocking {
+        val repo = backup()
+        assertTrue(repo.answer(family.id, repo.question(family.id), deny = true))
+        val later = opened()
+        assertEquals(VaultCheck.EARLIER to true, later.family.check to later.family.denied)
+        later.add("Wartet")
+        assertTrue(saved.isEmpty())
+        newKey(next, familyKey)
+        later.synced()
+        assertEquals(null to false, later.family.check to later.family.denied)
+        assertEquals(0, later.unsent())
+        assertTrue(opens(next, saved.single()))
     }
 
     @Test
@@ -274,6 +353,8 @@ class VaultKnownKeysTest {
             assertEquals(ok, shared().pending == null)
             assertEquals(ok, items.single().keyRev == 2)
             if (!ok) assertEquals(VaultCheck.KEY, repo.family.check)
+            // (the next round on a new phone)
+            File(context.filesDir, "vault").listFiles()!!.forEach { it.delete() }
         }
     }
 
@@ -382,6 +463,91 @@ class VaultKnownKeysTest {
         newKey(VaultCrypto.newVaultKey(), null)
         repo.synced()
         assertEquals(VaultCheck.KEY, repo.family.check)
+    }
+
+    @Test
+    fun `a change that gets no answer, again and again - the key that counts stays known, and one that got there after all goes on`() = runBlocking {
+        change { copy(needsRekey = true) }
+        val repo = opened()
+        assertTrue(repo.answer(family.id, repo.question(family.id)))
+        repo.synced()
+        assertEquals(2, shared().keyRev)
+        // a new round, now without answers
+        var last = emptyMap<Int, String>()
+        coEvery { api.rekeyStart(any(), any(), any()) } answers { last = thirdArg(); VResult.Offline }
+        change { copy(needsRekey = true) }
+        repeat(60) { repo.synced() }
+        assertNull(repo.family.check)
+        saved.clear()
+        repo.add("Neu")
+        assertEquals(2, saved.single().keyRev)
+        for (r in listOf(repo, opened())) {
+            r.synced()
+            assertNull(r.family.check)
+        }
+        // the last one had got there
+        coEvery { api.rekeyStart(any(), any(), any()) } returns VResult.Offline
+        change { copy(pending = VPending(3, last.getValue(7))) }
+        repo.synced()
+        assertEquals(listOf(3, null), listOf(shared().keyRev, shared().pending))
+        assertNull(repo.family.check)
+        assertEquals(listOf("Neu", "WLAN"), repo.titles())
+    }
+
+    @Test
+    fun `the record cannot be read for a moment - reading goes on, nothing is written or learned, the next sync goes on with it`() = runBlocking {
+        opened()
+        val f = File(context.filesDir, "vault").listFiles()!!.single { it.name.startsWith("known-") }
+        val kept = f.readBytes()
+        f.delete()
+        f.mkdirs()
+        newKey(next, null)
+        val repo = opened()
+        assertEquals(listOf("WLAN"), repo.titles())
+        assertNull(repo.family.check)
+        assertEquals(VaultRepository.Save.OnHold, repo.save(null, family.id, EntryData("note", "Neu")))
+        assertEquals(VaultRepository.ON_HOLD, (repo.renameVault(family.id, "Neu") as VResult.Failed).code)
+        assertEquals(VaultRepository.ON_HOLD, (repo.createVault("Neu") as VResult.Failed).code)
+        assertTrue(saved.isEmpty())
+        f.delete()
+        f.writeBytes(kept)
+        repo.synced()
+        assertEquals("the new key is asked about", VaultCheck.KEY, repo.family.check)
+        assertTrue(repo.add("Neu") is VaultRepository.Save.Ok)
+        assertTrue(saved.isEmpty())
+    }
+
+    @Test
+    fun `an entry only a key opens that no longer counts - it can be read, the reason is said`() = runBlocking {
+        val repo = opened()
+        newKey(next, null)
+        repo.synced()
+        assertTrue(repo.answer(family.id, repo.question(family.id)))
+        repo.synced()
+        assertNull(repo.family.check)
+        val old = repo.entries.value.first { it.data.title == "WLAN" }
+        assertEquals(VaultRepository.Save.UnknownKey, repo.save(old.id, family.id, old.data.copy(title = "Geändert")))
+    }
+
+    @Test
+    fun `a tag is changed, and a version came in that a key not known here made - it is not written anew`() = runBlocking {
+        val was = wifi.copy(blob = VaultCrypto.encryptItemJson(familyKey, family.id, wifi.id, 1, EntryData("note", "WLAN", tags = listOf("alt")).toJson()))
+        for (known in listOf(true, false)) {
+            vaults = listOf(own, family)
+            items = listOf(was)
+            val repo = opened()
+            // it comes with a change of the vault that the server names together with the answer
+            val theirs = was.copy(rev = 2, seq = 70, keyRev = if (known) 1 else 2, blob = VaultCrypto.encryptItemJson(if (known) familyKey else next, family.id, was.id, 2, EntryData("note", "WLAN 2", tags = listOf("alt")).toJson()))
+            coEvery { api.save(any(), any()) } answers {
+                saved += firstArg<List<VaultJson.SaveItem>>()
+                VResult.Ok(firstArg<List<VaultJson.SaveItem>>().map { if (it.baseRev == 1) VSaveResult(it.id, false, null, null, "conflict", theirs) else VSaveResult(it.id, true, it.baseRev + 1, 80, null, null) })
+            }
+            saved.clear()
+            repo.retag(repo.entries.value.mapNotNull { e -> VaultTags.retag(e.data, "alt", "neu")?.let { e to it } }, "alt", "neu")
+            repo.synced()
+            assertEquals(known, saved.any { it.baseRev == 2 })
+            File(context.filesDir, "vault").listFiles()!!.forEach { it.delete() }
+        }
     }
 
     private companion object { const val PASSWORD = "das Passwort" }
