@@ -3,6 +3,10 @@ package com.gatecontrol.android.vault
 import android.content.Context
 import androidx.core.content.edit
 import android.os.Build
+import com.gatecontrol.android.data.keep
+import com.gatecontrol.android.data.asContext
+import com.gatecontrol.android.data.SignInChangedException
+import com.gatecontrol.android.data.SignIn
 import com.gatecontrol.android.R
 import com.gatecontrol.android.data.HoldsUnsent
 import com.gatecontrol.android.data.KeepsSignInData
@@ -125,11 +129,35 @@ class VaultRepository @Inject constructor(
                 loadedOwner = owner
             }
             _recoveryOpen.value = marks.getString(owner, null)
+            _holder.value = owner
             rebuild()
         }
     }
 
-    override suspend fun dropFormer(owner: String) = ensureLoaded()
+    override suspend fun dropFormer(owner: String) {
+        ensureLoaded()
+        _holder.value = owner
+    }
+
+    private val _holder = MutableStateFlow<String?>(null)
+
+    /** Whose sign-in it is: what a page shows of an account goes when this becomes another ([Recovery]). */
+    val holder: StateFlow<String?> = _holder.asStateFlow()
+
+    /** [block] under one sign-in and with its copy loaded; not at all, or to no effect, when that changes ([NOT_THERE]). */
+    private suspend fun <T> signedIn(block: suspend (SignIn) -> VResult<T>): VResult<T> =
+        store.setupRepository.withSignIn(changed = { NOT_THERE }) { s ->
+            ensureLoaded()
+            if (loadedOwner == s.owner) block(s) else NOT_THERE
+        }
+
+    /** Stores an answer that belongs to [s]. */
+    private suspend fun keepState(s: SignIn, change: (VaultState) -> VaultState) = mutex.withLock {
+        store.setupRepository.keep(s) {
+            if (loadedOwner != s.owner) throw SignInChangedException()
+            setState(change(_state.value))
+        }
+    }
 
     /** Signed out by the server: locked. Its copy is encrypted and holds what is unsent, so it stays. */
     override suspend fun signedOut() = session.lock()
@@ -162,43 +190,43 @@ class VaultRepository @Inject constructor(
 
     /** GET account: is Vault set up here? Offline: what the copy knows. */
     suspend fun refreshAccount(): VResult<VaultCrypto.Account?> {
-        ensureLoaded()
-        val r = api.account()
-        if (r is VResult.Ok) mutex.withLock {
-            setState(_state.value.withAccount(r.value))
-            rebuild()
+        return store.setupRepository.withSignIn(changed = { VResult.Offline }) { s ->
+            ensureLoaded()
+            val sent = sentMark().takeIf { !committing }
+            val r = api.account()
+            if (r is VResult.Ok) {
+                keepState(s) { it.withAccount(r.value) }
+                if (_state.value.gone == null) r.value?.let { settleRecovery(sent, it) }
+                rebuild()
+            }
+            r
         }
-        return r
     }
 
     /**
      * Setup: keys, the personal vault, POST account. Returns the recovery key to show (once) or the failure. The
      * person is unlocked afterwards.
      */
-    suspend fun setup(password: String, personalName: String): VResult<String> {
-        ensureLoaded()
+    suspend fun setup(password: String, personalName: String): VResult<String> = signedIn { s ->
         // a copy of an account is here: a new one on the server would only take its place
-        if (_state.value.account != null) return VResult.Failed("exists", 0)
+        if (_state.value.account != null) return@signedIn VResult.Failed("exists", 0)
         val setup = try {
             withContext(Dispatchers.Default) { VaultCrypto.createAccount(password, personalName) }
         } catch (e: VaultCrypto.VaultCryptoException) {
-            return VResult.Failed(e.code, 0)
+            return@signedIn VResult.Failed(e.code, 0)
         }
-        val r = api.createAccount(setup.body)
-        if (r !is VResult.Ok) {
-            setup.keys.wipe()
-            setup.personalKey.fill(0)
-            return r.notOk()
-        }
-        mutex.withLock {
-            setState(VaultState(account = r.value, known = true))
+        try {
+            val r = api.createAccount(setup.body)
+            if (r !is VResult.Ok) return@signedIn r.notOk()
+            keepState(s) { VaultState(account = r.value, known = true) }
             session.open(setup.keys)
-            setup.keys.wipe()
             session.putKey(setup.body.personal.id, 1, setup.personalKey)
+        } finally {
+            setup.keys.wipe()
             setup.personalKey.fill(0)
         }
         syncNow()
-        return VResult.Ok(setup.recoveryKey)
+        VResult.Ok(setup.recoveryKey)
     }
 
     sealed class Unlock {
@@ -212,7 +240,7 @@ class VaultRepository @Inject constructor(
         session.open(keys)
         keys.wipe()
         // (sent without an answer: only the server knows — [settleRecovery]; the copy here still opens with the old ones)
-        if (proven && recoveryOpen.value == RECOVERY_OPEN) markRecovery(null)
+        if (proven && recoveryOpen.value == RECOVERY_OPEN) say(null)
         rebuild()
         syncNow()
         return Unlock.Ok
@@ -266,23 +294,30 @@ class VaultRepository @Inject constructor(
     class Recovery internal constructor(
         val recoveryKey: String,
         internal val update: VaultCrypto.AccountUpdate,
-        /** The account it was made for: it is never sent over another one. */
+        /** The account and the sign-in it was made for: it is never sent to another one. */
         internal val made: VaultCrypto.Account,
-    )
+        internal val signIn: SignIn,
+    ) {
+        val owner: String get() = signIn.owner
+    }
 
-    suspend fun prepareRecovery(newPassword: String): VResult<Recovery> {
-        val keys = session.keys() ?: return VResult.Failed("locked", 0)
+    suspend fun prepareRecovery(newPassword: String): VResult<Recovery> = signedIn { s ->
+        val keys = session.keys() ?: return@signedIn VResult.Failed("locked", 0)
         try {
-            if (_state.value.gone != null) return NOT_THERE
-            val account = _state.value.account ?: return VResult.Failed("no_account", 0)
+            if (_state.value.gone != null) return@signedIn NOT_THERE
+            val account = _state.value.account ?: return@signedIn VResult.Failed("no_account", 0)
             val (update, text) = try {
                 withContext(Dispatchers.Default) { VaultCrypto.recover(account, keys, newPassword) }
             } catch (e: VaultCrypto.VaultCryptoException) {
                 Timber.w("Vault: account not changed (%s)", e.code)
-                return VResult.Failed(e.code, 0)
+                return@signedIn VResult.Failed(e.code, 0)
             }
-            if (sentMark() == null) markRecovery(RECOVERY_OPEN)
-            return VResult.Ok(Recovery(text, update, account))
+            when {
+                sentMark() == null -> say(RECOVERY_OPEN)
+                // one sent before may still arrive: nothing is said of the old ones
+                _recoveryOpen.value == null -> say(RECOVERY_NOT)
+            }
+            VResult.Ok(Recovery(text, update, account, s))
         } finally {
             keys.wipe()
         }
@@ -292,37 +327,39 @@ class VaultRepository @Inject constructor(
     suspend fun commit(r: Recovery): VResult<Unit> {
         committing = true
         try {
-            return send(r)
+            return withContext(r.signIn.asContext()) { signedIn { s -> send(r, s) } }
         } finally {
             committing = false
         }
     }
 
-    private suspend fun send(r: Recovery): VResult<Unit> {
-        // an earlier try without an answer may have arrived: a refusal now does not say that the old ones hold
-        var earlier = sentMark() != null
-        var update = r.update
+    private suspend fun send(r: Recovery, s: SignIn): VResult<Unit> {
         repeat(3) {
+            val now = when (val a = serverAccount(r.made, s)) {
+                is VResult.Ok -> a.value
+                else -> return a.notOk()
+            }
+            // sent before, only the answer was lost
+            if (now.userKeyPw == r.update.userKeyPw && now.userKeyRk == r.update.userKeyRk) {
+                settled()
+                return VResult.Ok(Unit)
+            }
+            val update = r.update.copy(rev = now.rev, publicKey = r.made.publicKey)
             markSent(update)
             when (val a = api.updateAccount(update)) {
-                is VResult.Ok -> return committed(a.value)
-                is VResult.Failed -> {
-                    val now = VaultJson.account(a.body?.obj("account"))
-                    if (a.code != "conflict" || now == null) {
-                        // (the server says it did not take it; after a fault of its own, as without an answer, that stays open)
-                        if (a.http in 400..499 && !earlier) markRecovery(RECOVERY_NOT)
-                        return a
-                    }
-                    // sent before, only the answer was lost
-                    if (now.userKeyPw == update.userKeyPw && now.userKeyRk == update.userKeyRk) return committed(now)
-                    // another device changed it meanwhile: on top of that, when it is still this account
-                    // (the server has just said what holds)
+                is VResult.Ok -> {
+                    if (!take(a.value, r.made, s)) return NOT_THERE
+                    settled()
+                    return VResult.Ok(Unit)
+                }
+                // another device changed it at this very moment: once more on top of that, if it is still this account
+                is VResult.Failed -> if (a.code != "conflict") {
+                    // (the server says it did not take it; after a fault of its own, as without an answer, that is open)
+                    if (a.http in 400..499) settleRecovery(now)
+                    return a
+                } else if (it == 2) {
                     settleRecovery(now)
-                    earlier = false
-                    if (now.publicKey != r.made.publicKey || now.privateKeyEnc != r.made.privateKeyEnc) return NOT_THERE
-                    mutex.withLock { setState(_state.value.withAccount(now)) }
-                    if (_state.value.gone != null) return NOT_THERE
-                    update = update.copy(rev = now.rev)
+                    return VResult.Failed("conflict", 409)
                 }
                 else -> return a.notOk()
             }
@@ -330,11 +367,28 @@ class VaultRepository @Inject constructor(
         return VResult.Failed("conflict", 409)
     }
 
-    private suspend fun committed(account: VaultCrypto.Account): VResult<Unit> {
-        mutex.withLock { setState(_state.value.copy(account = account)) }
-        markRecovery(null)
-        return VResult.Ok(Unit)
+    /**
+     * The account as the server has it, when it is still [made]. Asked before every change of its keys: a server compares
+     * only the revision, and another account can have the same one — it could never be opened again.
+     */
+    private suspend fun serverAccount(made: VaultCrypto.Account, s: SignIn): VResult<VaultCrypto.Account> {
+        if (_state.value.gone != null || _state.value.account?.sameKeys(made) != true) return NOT_THERE
+        return when (val a = api.account()) {
+            is VResult.Ok -> a.value.let { now -> if (take(now, made, s) && now != null) VResult.Ok(now) else NOT_THERE }
+            else -> a.notOk()
+        }
     }
+
+    /** Into the copy, when it is the account [made]. Another one never takes its place, it is only noticed. */
+    private suspend fun take(now: VaultCrypto.Account?, made: VaultCrypto.Account, s: SignIn): Boolean {
+        val same = now?.sameKeys(made) == true
+        if (same || now?.publicKey != made.publicKey) keepState(s) { it.withAccount(now) }
+        return same
+    }
+
+    private fun VaultCrypto.Account.sameKeys(other: VaultCrypto.Account) = publicKey == other.publicKey && privateKeyEnc == other.privateKeyEnc
+
+    // ── what is known of a new password and recovery key ──
 
     private val marks = context.getSharedPreferences("vault_recovery", Context.MODE_PRIVATE)
     private val _recoveryOpen = MutableStateFlow<String?>(null)
@@ -344,15 +398,16 @@ class VaultRepository @Inject constructor(
 
     @Volatile private var committing = false
 
-    /** To know a password packet again in the account of the server ([settleRecovery]): a hash of the sealed user key. */
-    private fun mark(userKeyPw: String): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(userKeyPw.toByteArray()).joinToString("") { "%02x".format(it) }
+    /** To know what was sent again in the account of the server: a hash of the user key sealed for the recovery key. */
+    private fun mark(userKeyRk: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(userKeyRk.toByteArray()).joinToString("") { "%02x".format(it) }
 
-    private fun markRecovery(how: String?) {
+    /** What is said; [seen]: what the person has read ("OK") and is not said again. */
+    private fun say(how: String?, seen: String? = null) {
         val owner = loadedOwner ?: return
         marks.edit {
             if (how == null) remove(owner) else putString(owner, how)
-            remove("$owner:sent")
+            if (seen == null) remove("$owner:seen") else putString("$owner:seen", seen)
         }
         _recoveryOpen.value = how
     }
@@ -360,40 +415,70 @@ class VaultRepository @Inject constructor(
     /** Written before it goes out, and at once: also when the app ends during it, it is known that something was sent. */
     private fun markSent(update: VaultCrypto.AccountUpdate) {
         val owner = loadedOwner ?: return
-        val sent = mark(update.userKeyPw)
-        val all = sentMark()?.split(',').orEmpty()
+        val hash = mark(update.userKeyRk ?: return)
+        // begun anew after a lost answer: the earlier one may hold as well
+        val all = sent(sentMark()).filterNot { it.first == hash } + (hash to update.rev)
         marks.edit(commit = true) {
+            putString("$owner:sent", all.joinToString(",") { "${it.first}:${it.second}" })
             putString(owner, RECOVERY_SENT)
-            // begun anew after a lost answer: the earlier packet may hold as well
-            putString("$owner:sent", (all - sent + sent).joinToString(","))
+            remove("$owner:seen")
         }
         _recoveryOpen.value = RECOVERY_SENT
     }
 
-    /** What was sent and has no answer yet, the last one at the end. */
+    /** What was sent and may hold, or still arrive: hash and the revision it was for, the last one at the end. */
     private fun sentMark(): String? = loadedOwner?.let { marks.getString("$it:sent", null) }
+
+    private fun sent(marks: String?): List<Pair<String, Int>> =
+        marks.orEmpty().split(',').mapNotNull { m -> m.substringAfter(':', "").toIntOrNull()?.let { m.substringBefore(':') to it } }
+
+    /** None of them can arrive any more. (A backup brought back can have an earlier revision: then they still can.) */
+    private fun passed(all: List<Pair<String, Int>>, account: VaultCrypto.Account) = all.all { account.rev > it.second }
+
+    private fun forgetSent() {
+        val owner = loadedOwner ?: return
+        marks.edit { remove("$owner:sent") }
+    }
+
+    private fun settled() {
+        forgetSent()
+        say(null)
+    }
 
     /** The account as the server has it, asked for when [sent] was open. */
     private fun settleRecovery(sent: String?, account: VaultCrypto.Account) {
         if (sent != null && !committing && sent == sentMark()) settleRecovery(account)
     }
 
-    /** Only what is certain is said: the last one sent holds, or an earlier one of them, or none so far (it may still be on its way). */
+    /**
+     * Only what is certain is said, and anew with every account the server sends: what was sent can arrive late. It can no
+     * longer once the revision it was for has passed; until then it is not forgotten.
+     */
     private fun settleRecovery(account: VaultCrypto.Account) {
-        val holds = mark(account.userKeyPw)
-        val sent = sentMark()?.split(',').orEmpty()
-        markRecovery(
-            when (holds) {
-                sent.lastOrNull() -> null
-                in sent -> RECOVERY_UNSURE
-                else -> RECOVERY_NOT
-            },
-        )
+        val owner = loadedOwner ?: return
+        val all = sent(sentMark()).ifEmpty { return }
+        val holds = mark(account.userKeyRk)
+        val seen = marks.getString("$owner:seen", null)
+        if (all.last().first == holds) {
+            val told = _recoveryOpen.value ?: seen
+            settled()
+            // it was said before that they do not hold
+            if (told == RECOVERY_NOT || told == RECOVERY_UNSURE) say(RECOVERY_NOW)
+            return
+        }
+        val how = if (all.any { it.first == holds }) RECOVERY_UNSURE else RECOVERY_NOT
+        if (seen != how) say(how)
+        // (an earlier one that holds is not forgotten before the person has read it)
+        if (how == RECOVERY_NOT && passed(all, account)) forgetSent()
     }
 
-    /** „OK“ on the lock screen. */
+    /** „OK“ on the lock screen (not while it is open whether it arrived). What may still arrive is not forgotten. */
     fun recoverySeen() {
-        if (_recoveryOpen.value != RECOVERY_SENT) markRecovery(null)
+        val how = _recoveryOpen.value ?: return
+        if (how == RECOVERY_SENT) return
+        val account = _state.value.account
+        if (account != null && passed(sent(sentMark()), account)) forgetSent()
+        say(null, seen = how.takeIf { sentMark() != null })
     }
 
     /** A new master password (the user key stays — nothing else changes). */
@@ -401,42 +486,43 @@ class VaultRepository @Inject constructor(
         VaultCrypto.changePassword(account, keys, newPassword) to ""
     }
 
-    private suspend fun updateAccount(make: (VaultCrypto.Account, VaultCrypto.Keys) -> Pair<VaultCrypto.AccountUpdate, String>): VResult<String> {
+    private suspend fun updateAccount(make: (VaultCrypto.Account, VaultCrypto.Keys) -> Pair<VaultCrypto.AccountUpdate, String>): VResult<String> = signedIn { s ->
         // our own copy: locking meanwhile does not touch it, what was begun is carried through
-        val keys = session.keys() ?: return VResult.Failed("locked", 0)
-        if (_state.value.gone != null) return NOT_THERE
+        val keys = session.keys() ?: return@signedIn VResult.Failed("locked", 0)
         try {
-            repeat(2) {
-                val account = _state.value.account ?: return VResult.Failed("no_account", 0)
-                val (update, extra) = try {
-                    withContext(Dispatchers.Default) { make(account, keys) }
-                } catch (e: VaultCrypto.VaultCryptoException) {
-                    // it would not open again: nothing is sent, all stays as it was
-                    Timber.w("Vault: account not changed (%s)", e.code)
-                    return VResult.Failed(e.code, 0)
-                }
-                when (val r = api.updateAccount(update)) {
-                    is VResult.Ok -> {
-                        mutex.withLock { setState(_state.value.copy(account = r.value)) }
-                        return VResult.Ok(extra)
-                    }
-                    is VResult.Failed -> {
-                        // another device changed it meanwhile: take theirs and do it again on top
-                        val current = VaultJson.account(r.body?.obj("account"))
-                        if (r.code == "conflict" && current != null) {
-                            mutex.withLock { setState(_state.value.withAccount(current)) }
-                            if (_state.value.gone != null) return NOT_THERE
-                        } else {
-                            return r
-                        }
-                    }
-                    else -> return r.notOk()
-                }
-            }
-            return VResult.Failed("conflict", 409)
+            change(s, keys, make)
         } finally {
             keys.wipe()
         }
+    }
+
+    private suspend fun change(s: SignIn, keys: VaultCrypto.Keys, make: (VaultCrypto.Account, VaultCrypto.Keys) -> Pair<VaultCrypto.AccountUpdate, String>): VResult<String> {
+        if (_state.value.gone != null) return NOT_THERE
+        val made = _state.value.account ?: return VResult.Failed("no_account", 0)
+        repeat(2) {
+            // as the server has it now (another device may have changed it), and still this account
+            val account = when (val a = serverAccount(made, s)) {
+                is VResult.Ok -> a.value
+                else -> return a.notOk()
+            }
+            val (update, extra) = try {
+                withContext(Dispatchers.Default) { make(account, keys) }
+            } catch (e: VaultCrypto.VaultCryptoException) {
+                // it would not open again: nothing is sent, all stays as it was
+                Timber.w("Vault: account not changed (%s)", e.code)
+                return VResult.Failed(e.code, 0)
+            }
+            when (val r = api.updateAccount(update.copy(publicKey = made.publicKey))) {
+                is VResult.Ok -> {
+                    if (!take(r.value, made, s)) return NOT_THERE
+                    settleRecovery(r.value)
+                    return VResult.Ok(extra)
+                }
+                is VResult.Failed -> if (r.code != "conflict") return r
+                else -> return r.notOk()
+            }
+        }
+        return VResult.Failed("conflict", 409)
     }
 
     /** Deletes the account and everything only this person had (needs the server). */
@@ -592,6 +678,17 @@ class VaultRepository @Inject constructor(
     private suspend fun syncLocked(): Sync {
         made.clear()
         refusedNow.clear()
+        // (whether something sent arrived: a sync names the account only when it changed)
+        if (_recoveryOpen.value == RECOVERY_SENT && _state.value.gone == null && !committing) {
+            val sent = sentMark()
+            val a = api.account()
+            if (a is VResult.Ok) {
+                setState(_state.value.withAccount(a.value))
+                rebuild()
+                if (_state.value.gone != null) return Sync.Error(NO_ACCOUNT)
+                a.value?.let { settleRecovery(sent, it) }
+            }
+        }
         if (_state.value.account == null || _state.value.gone != null) {
             val sent = sentMark().takeIf { !committing }
             when (val r = api.account()) {
@@ -1320,6 +1417,8 @@ class VaultRepository @Inject constructor(
         const val RECOVERY_SENT = "sent"
         /** … and the server does not have it as of now, or refused it. */
         const val RECOVERY_NOT = "not"
+        /** … and it arrived after all, after something else was said. */
+        const val RECOVERY_NOW = "now"
         /** … and the server has an earlier one of several sent: which recovery key that is, is open. */
         const val RECOVERY_UNSURE = "unsure"
         const val NO_ACCOUNT = "no_account"

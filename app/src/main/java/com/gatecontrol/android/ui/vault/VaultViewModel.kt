@@ -143,10 +143,15 @@ class VaultViewModel @Inject constructor(
     /** The new recovery key on the screen, not in force yet ([finishRecovery]). */
     val recovery: StateFlow<VaultRepository.Recovery?> = _recovery.asStateFlow()
 
+    init {
+        // signed in as somebody else: the key of the former account is not shown any more
+        viewModelScope.launch { repository.holder.collect { h -> if (_recovery.value?.owner.let { it != null && it != h }) discardRecovery() } }
+    }
+
     fun prepareRecovery(newPassword: String, done: (VResult<*>) -> Unit) {
         viewModelScope.launch {
             val r = repository.prepareRecovery(newPassword)
-            if (r is VResult.Ok) _recovery.value = r.value
+            if (r is VResult.Ok) _recovery.value = r.value.takeIf { it.owner == repository.holder.value }
             done(r)
         }
     }

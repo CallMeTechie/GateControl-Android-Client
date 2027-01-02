@@ -157,6 +157,7 @@ internal fun vaultRecoveryOpenText(how: String?): String = stringResource(
     when (how) {
         VaultRepository.RECOVERY_OPEN -> R.string.vault_recovery_not_set
         VaultRepository.RECOVERY_NOT -> R.string.vault_recovery_not_now
+        VaultRepository.RECOVERY_NOW -> R.string.vault_recovery_now
         else -> R.string.vault_recovery_unclear
     },
 )

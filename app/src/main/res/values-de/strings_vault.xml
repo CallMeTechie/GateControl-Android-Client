@@ -53,7 +53,7 @@
     <string name="vault_setup_warn_title">Niemand kann es zurücksetzen</string>
     <string name="vault_setup_warn_text">Auch kein Admin. Im nächsten Schritt bekommst du einen Wiederherstellungsschlüssel – ohne ihn sind die Daten bei vergessenem Passwort verloren.</string>
     <string name="vault_setup_creating">Schlüssel werden erzeugt …</string>
-    <string name="vault_recovery_title">Dein Wiederherstellungsschlüssel</string>
+    <string name="vault_recovery_title">Dein Wieder\u00ADher\u00ADstellungs\u00ADschlüssel</string>
     <string name="vault_recovery_text">Damit kommst du an deinen Vault, wenn du das Hauptpasswort vergisst. Er wird nur dieses eine Mal angezeigt.</string>
     <string name="vault_recovery_qr">QR-Code des Schlüssels</string>
     <string name="vault_recovery_print">Drucken / PDF</string>
@@ -61,9 +61,11 @@
     <string name="vault_recovery_tip2">Nicht als Foto in der Cloud oder als Notiz auf dem Handy speichern.</string>
     <string name="vault_recovery_tip3">Zusätzlich kannst du später Vertrauenspersonen für den Notfallzugriff festlegen.</string>
     <string name="vault_recovery_note">Er gilt erst, wenn du auf „Fertig“ tippst. Bis dahin gelten dein altes Hauptpasswort und der alte Schlüssel.</string>
+    <string name="vault_recovery_again">%1$s Tippe noch einmal auf „Fertig“.</string>
     <string name="vault_recovery_finish">Fertig</string>
     <string name="vault_recovery_not_set">Dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel wurden nicht gespeichert. Es gelten weiter die alten.</string>
     <string name="vault_recovery_not_now">Nach jetzigem Stand gelten dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel nicht. Bewahre beide Schlüssel auf und erstelle später noch einmal einen neuen.</string>
+    <string name="vault_recovery_now">Dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel sind doch angekommen und gelten jetzt. Die alten gelten nicht mehr.</string>
     <string name="vault_recovery_unclear">Ob dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel schon gelten, ist offen. Probiere zuerst das neue Passwort. Bewahre beide Schlüssel auf und erstelle später noch einmal einen neuen.</string>
     <string name="vault_recovery_confirm">Ich habe den Schlüssel sicher aufbewahrt</string>
     <string name="vault_recovery_print_title">GateControl Vault – Wiederherstellungsschlüssel</string>

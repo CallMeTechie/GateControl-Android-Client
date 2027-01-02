@@ -61,9 +61,11 @@
     <string name="vault_recovery_tip2">Do not keep it as a photo in the cloud or as a note on the phone.</string>
     <string name="vault_recovery_tip3">You can also name trusted people for emergency access later.</string>
     <string name="vault_recovery_note">It holds only once you tap “Done”. Until then your old master password and the old key hold.</string>
+    <string name="vault_recovery_again">%1$s Tap “Done” once more.</string>
     <string name="vault_recovery_finish">Done</string>
     <string name="vault_recovery_not_set">Your new master password and the new recovery key were not saved. The old ones still hold.</string>
     <string name="vault_recovery_not_now">As of now, your new master password and the new recovery key do not hold. Keep both keys and make a new one again later.</string>
+    <string name="vault_recovery_now">Your new master password and the new recovery key arrived after all and hold now. The old ones no longer do.</string>
     <string name="vault_recovery_unclear">Whether your new master password and the new recovery key hold already is open. Try the new password first. Keep both keys and make a new one again later.</string>
     <string name="vault_recovery_confirm">I have kept the key safe</string>
     <string name="vault_recovery_print_title">GateControl Vault – recovery key</string>

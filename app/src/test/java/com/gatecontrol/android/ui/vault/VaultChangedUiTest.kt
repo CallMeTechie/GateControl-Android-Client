@@ -96,16 +96,64 @@ class VaultChangedUiTest {
 
     private val key = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ23-4567-89AB"
 
+    private val how = androidx.compose.runtime.mutableStateOf<String?>(VaultRepository.RECOVERY_OPEN)
+    private val busy = androidx.compose.runtime.mutableStateOf(false)
+    private val error = androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val offline = "Der Server ist gerade nicht erreichbar."
+
+    private fun newKey(fontScale: Float = 1f, onFinish: () -> Unit = {}) = show {
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, fontScale)) {
+            VaultNewRecoveryKey(key, 30, how.value, busy.value, error.value, onFinish)
+        }
+    }
+
     @Test
-    fun `a new recovery key - holds only after it was kept and „Fertig“`() {
+    fun `a new recovery key - holds only after it was kept and „Fertig“, without an answer nothing is said of the old one`() {
         var done = 0
-        show { VaultRecoveryKeyContent(key, 30, note = rule.activity.getString(com.gatecontrol.android.R.string.vault_recovery_note), button = "Fertig", error = "Der Server ist gerade nicht erreichbar.") { done++ } }
+        newKey { done++ }
+        val old = "Bis dahin gelten dein altes Hauptpasswort und der alte Schlüssel."
         rule.onNodeWithText("Fertig").performClick()
         assertEquals("not before it is kept", 0, done)
         rule.onNodeWithText(rule.activity.getString(com.gatecontrol.android.R.string.vault_recovery_confirm)).performScrollTo().performClick()
-        shoot("vault-neuer-schluessel-hell")
         rule.onNodeWithText("Fertig").performClick()
         assertEquals(1, done)
+        // refused for certain: no word of trying again
+        rule.runOnIdle { how.value = VaultRepository.RECOVERY_NOT; error.value = "Abgelehnt." }
+        rule.onNodeWithText("Abgelehnt.").assertIsDisplayed()
+        // it was sent, and no answer came
+        rule.runOnIdle { how.value = VaultRepository.RECOVERY_SENT; error.value = offline }
+        rule.onNodeWithText(old, substring = true).assertDoesNotExist()
+        rule.onNodeWithText("ist offen", substring = true).assertExists()
+        rule.onNodeWithText("$offline Tippe noch einmal auf „Fertig“.").assertIsDisplayed()
+        rule.onNodeWithText("ist offen", substring = true).performScrollTo()
+        shoot("vault-neuer-schluessel-offen-hell")
+        // tried again: it does not go back to the old sentence meanwhile
+        rule.waitForIdle()
+        rule.runOnIdle { busy.value = true; error.value = null }
+        rule.onNodeWithText(old, substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a new recovery key - the title breaks only where the word may be divided`() {
+        titleBreaks()
+        shoot("vault-neuer-schluessel-hell")
+    }
+
+    @Test
+    fun `a new recovery key in large letters - the same`() {
+        titleBreaks(fontScale = 2f)
+        shoot("vault-neuer-schluessel-gross-hell")
+    }
+
+    private fun titleBreaks(fontScale: Float = 1f) {
+        newKey(fontScale)
+        val title = rule.activity.getString(com.gatecontrol.android.R.string.vault_recovery_title)
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        rule.onNodeWithText(title).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        val lines = layouts.single().let { l -> (0 until l.lineCount).map { title.substring(l.getLineStart(it), l.getLineEnd(it)) } }
+        assertEquals(lines.toString(), emptyList<String>(), lines.dropLast(1).filterNot { it.endsWith(' ') || it.endsWith('\u00AD') })
+        assertEquals(lines.toString(), true, lines.size > 1)
     }
 
     @Test

@@ -150,7 +150,8 @@ fun VaultRecoveryKeyContent(
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.vault_recovery_title), style = MaterialTheme.typography.headlineLarge)
+                // (Auto: without it the soft hyphens of the long German word count for nothing)
+                Text(stringResource(R.string.vault_recovery_title), style = MaterialTheme.typography.headlineLarge.copy(hyphens = androidx.compose.ui.text.style.Hyphens.Auto))
                 Text(stringResource(R.string.vault_recovery_text), style = MaterialTheme.typography.bodyLarge, color = x.muted)
                 if (note != null) Text(note, style = MaterialTheme.typography.bodyLarge)
             }
@@ -293,6 +294,26 @@ fun VaultSetupScreen(onBack: () -> Unit, onDone: () -> Unit, viewModel: VaultVie
     }
 }
 
+/**
+ * The new recovery key after "Passwort vergessen?": it holds only after "Fertig". Once that was sent and no answer came
+ * ([open]: [VaultRepository.recoveryOpen]), nothing is said of the old one any more, and trying again settles it.
+ */
+@Composable
+internal fun VaultNewRecoveryKey(key: String, clipboardSeconds: Int, open: String?, busy: Boolean, error: String?, onFinish: () -> Unit) {
+    // (while it goes out the sentence stays as it was)
+    var before by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(open, busy) { if (!busy) before = open }
+    val how = if (busy) before else open
+    VaultRecoveryKeyContent(
+        key, clipboardSeconds,
+        note = if (how == null || how == VaultRepository.RECOVERY_OPEN) stringResource(R.string.vault_recovery_note) else vaultRecoveryOpenText(how),
+        button = stringResource(R.string.vault_recovery_finish),
+        busy = busy,
+        error = error?.let { if (how == VaultRepository.RECOVERY_SENT) stringResource(R.string.vault_recovery_again, it) else it },
+        onContinue = onFinish,
+    )
+}
+
 /** "Passwort vergessen?": recovery key → new master password → the new recovery key, once. */
 @Composable
 fun VaultRecoverScreen(onBack: () -> Unit, onDone: () -> Unit, viewModel: VaultViewModel = hiltViewModel()) {
@@ -355,10 +376,7 @@ fun VaultRecoverScreen(onBack: () -> Unit, onDone: () -> Unit, viewModel: VaultV
                     }
                 },
             )
-            else -> VaultRecoveryKeyContent(
-                recovery?.recoveryKey.orEmpty(), viewModel.clipboardSeconds,
-                note = if (busy || open == null || open == VaultRepository.RECOVERY_OPEN) stringResource(R.string.vault_recovery_note) else vaultRecoveryOpenText(open), button = stringResource(R.string.vault_recovery_finish), busy = busy, error = error,
-            ) {
+            else -> VaultNewRecoveryKey(recovery?.recoveryKey.orEmpty(), viewModel.clipboardSeconds, open, busy, error) {
                 busy = true
                 error = null
                 finished = true
