@@ -122,6 +122,7 @@ class VaultKeyUiTest {
         show { VaultKeyDialog("Persönlich", VaultRepository.Question(VaultCheck.KEY, "c", own = VaultRepository.Own(11, titles)), onLater = {}) { deny, _ -> answers += deny } }
         shoot("vault-schluessel-persoenlich-teil-hell", dialog = true)
         rule.onNodeWithText("Der Schlüssel öffnet 10 von 11 Einträgen").assertExists()
+        rule.onNodeWithText("1 Eintrag lässt sich nicht öffnen, er ist vielleicht beschädigt. Es kann aber auch ein fremder Schlüssel sein. Kennst du diese Titel nicht, stimm nicht zu und sag dem Administrator Bescheid. Gelöscht wird nichts.").assertExists()
         for (x in titles) rule.onNodeWithText(x, substring = true).assertExists()
         rule.onNodeWithText("Schlüssel übernehmen").performClick()
         assertEquals(emptyList<Boolean>(), answers)

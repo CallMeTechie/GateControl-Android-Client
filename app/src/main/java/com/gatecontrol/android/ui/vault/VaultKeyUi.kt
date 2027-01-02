@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.gatecontrol.android.R
@@ -108,7 +109,7 @@ internal fun VaultKeyDialog(name: String, q: VaultRepository.Question, onLater: 
                         GcBanner(tone = GcTone.Warn, icon = GcIcons.Alert) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(stringResource(R.string.vault_key_own_part_title, part.titles.size, part.total), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                                Text(stringResource(R.string.vault_key_own_part_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                                Text(pluralStringResource(R.plurals.vault_key_own_part_rest, part.total - part.titles.size, part.total - part.titles.size) + " " + stringResource(R.string.vault_key_own_part_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                             }
                         }
                         // all of them: only so one sees whether something is missing

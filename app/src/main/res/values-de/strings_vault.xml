@@ -521,6 +521,10 @@
     <string name="vault_key_own_not_title">Der Schlüssel passt nicht zu deinen Einträgen</string>
     <string name="vault_key_own_not_text">Er öffnet keinen der Einträge, die auf diesem Handy liegen. Die App nimmt ihn deshalb nicht. Gib vorerst nichts Neues ein und sag dem Administrator Bescheid.</string>
     <string name="vault_key_own_part_title">Der Schlüssel öffnet %1$d von %2$d Einträgen</string>
-    <string name="vault_key_own_part_text">Die übrigen sind vielleicht beschädigt. Es kann aber auch ein fremder Schlüssel sein. Sieh die Titel durch: Fehlt etwas oder kennst du sie nicht, stimm nicht zu und sag dem Administrator Bescheid. Gelöscht wird nichts.</string>
+    <plurals name="vault_key_own_part_rest">
+        <item quantity="one">%1$d Eintrag lässt sich nicht öffnen, er ist vielleicht beschädigt. Es kann aber auch ein fremder Schlüssel sein.</item>
+        <item quantity="other">%1$d Einträge lassen sich nicht öffnen, sie sind vielleicht beschädigt. Es kann aber auch ein fremder Schlüssel sein.</item>
+    </plurals>
+    <string name="vault_key_own_part_text">Kennst du diese Titel nicht, stimm nicht zu und sag dem Administrator Bescheid. Gelöscht wird nichts.</string>
     <string name="vault_key_own_part_sure">Das sind meine Einträge</string>
 </resources>

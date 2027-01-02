@@ -521,6 +521,10 @@
     <string name="vault_key_own_not_title">The key does not fit your entries</string>
     <string name="vault_key_own_not_text">It does not open any of the entries on this phone. So the app does not accept it. Do not enter anything new for now and tell the administrator.</string>
     <string name="vault_key_own_part_title">The key opens %1$d of %2$d entries</string>
-    <string name="vault_key_own_part_text">The others may be damaged. But it can also be somebody else’s key. Go through the titles: if something is missing or you do not know them, do not agree and tell the administrator. Nothing is deleted.</string>
+    <plurals name="vault_key_own_part_rest">
+        <item quantity="one">%1$d entry cannot be opened, it may be damaged. But it can also be somebody else’s key.</item>
+        <item quantity="other">%1$d entries cannot be opened, they may be damaged. But it can also be somebody else’s key.</item>
+    </plurals>
+    <string name="vault_key_own_part_text">If you do not know these titles, do not agree and tell the administrator. Nothing is deleted.</string>
     <string name="vault_key_own_part_sure">These are my entries</string>
 </resources>
