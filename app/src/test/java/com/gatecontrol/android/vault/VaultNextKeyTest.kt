@@ -72,17 +72,30 @@ class VaultNextKeyTest {
     }
 
     @Test
-    fun `confirmed by a person - the others only open what they made, the one before may still be encrypted anew from`() {
+    fun `confirmed by a person - what was written with before may still be encrypted anew from, what was never known may not`() {
         val t = VaultTrust()
         t.add(id, 1, keys[0])
         t.add(id, 2, keys[1])
+        t.add(id, 2, keys[3], VaultTrust.READ)
         t.deny(id, keys[2])
-        t.confirm(id, 3, keys[2], before = keys[1])
+        t.confirm(id, 3, keys[2])
         assertFalse(t.isDenied(id, keys[2]))
         assertEquals(listOf(false, false, true), listOf(t.usable(id, 1, keys[0]), t.usable(id, 2, keys[1]), t.usable(id, 3, keys[2])))
-        assertEquals(listOf(false, true, true), listOf(t.source(id, 1, keys[0]), t.source(id, 2, keys[1]), t.source(id, 3, keys[2])))
+        assertEquals(listOf(true, true, true, false), listOf(t.source(id, 1, keys[0]), t.source(id, 2, keys[1]), t.source(id, 3, keys[2]), t.source(id, 2, keys[3])))
         assertTrue(VaultTrust.open(t.seal(userKey), userKey)!!.confirmed(id, 3, keys[2]))
         t.remove(id, 3, keys[2])
         assertNull(t.latest(id))
+    }
+
+    @Test
+    fun `tried again - only the last one is kept, but never less than what the server names`() {
+        val t = VaultTrust()
+        t.add(id, 1, keys[0])
+        t.tryKey(id, 2, keys[1])
+        t.tryKey(id, 2, keys[2])
+        assertEquals(listOf(true, false, true), listOf(t.usable(id, 1, keys[0]), t.usable(id, 2, keys[1]), t.usable(id, 2, keys[2])))
+        t.name(id, listOf(keys[0], keys[2]))
+        t.tryKey(id, 2, keys[3])
+        assertTrue(t.usable(id, 2, keys[2]))
     }
 }

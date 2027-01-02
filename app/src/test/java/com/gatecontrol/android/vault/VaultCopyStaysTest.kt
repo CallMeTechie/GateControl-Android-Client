@@ -280,6 +280,7 @@ class VaultCopyStaysTest {
         val there = bank.copy(rev = 2, blob = VaultCrypto.encryptItemJson(mine.personalKey, own.id, bank.id, 2, EntryData("note", "Bank neu").toJson()), seq = 55)
         assertTrue(repo.saved(bank.id, own.id, EntryData("note", "Bank neu")) is VaultRepository.Save.Ok)
         refuses("conflict", current = there)
+        coEvery { api.sync(any(), any(), any()) } answers { VSync(55, null, listOf(own, family), listOf(there), false, 55).asked(secondArg()) }
         repeat(2) { repo.synced() }
         assertEquals(0, repo.unsent())
         assertEquals(listOf("Alarmcode", "Bank neu", "WLAN"), repo.titles())

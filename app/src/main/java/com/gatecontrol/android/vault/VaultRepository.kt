@@ -239,6 +239,7 @@ class VaultRepository @Inject constructor(
 
     /** [proven]: by password or recovery key. A fingerprint says nothing about which of them hold. */
     private fun opened(keys: VaultCrypto.Keys, proven: Boolean): Unlock {
+        askable = false
         synchronized(view) { setState(session.open(keys, _state.value)) }
         keys.wipe()
         // (sent without an answer: only the server knows — [settleRecovery]; the copy here still opens with the old ones)
@@ -592,7 +593,7 @@ class VaultRepository @Inject constructor(
         val vaultById = s.vaults.associateBy { it.id }
         val views = s.vaults.map { if (s.gone != null) it.copy(missing = true) else it }.mapNotNull { v ->
             val keys = session.keysOf(v)[v.keyRev] ?: return@mapNotNull null
-            VaultView(v, nameOf(v, keys) ?: "…", checkOf(v), session.denied(v))
+            VaultView(v, nameOf(v, keys) ?: "…", checkOf(v), askable && session.denied(v))
         }
         val pending = s.outbox.associateBy { it.id }
         var unreadable = 0
@@ -672,6 +673,10 @@ class VaultRepository @Inject constructor(
             Sync.Error("internal")
         }
         _sync.value = result
+        if (session.open && !askable) {
+            askable = true
+            rebuild()
+        }
         if (result == Sync.Done && session.open && _state.value.gone == null) runRekeys()
         return result
     }
@@ -709,6 +714,7 @@ class VaultRepository @Inject constructor(
                 VResult.NotConfigured -> return Sync.Error("not_configured")
             }
         }
+        keysNow()?.let { return it }
         flushLocked()?.let { return it }
         when (val r = pull(null, _state.value.seq)) {
             null -> Unit
@@ -769,6 +775,26 @@ class VaultRepository @Inject constructor(
      * POST items for the outbox in requests ≤ ~48 KB; null when done (or nothing to do), else why not. Only while
      * unlocked: a conflict copy or a re-encryption needs the keys, a locked sync only fetches.
      */
+    /**
+     * Before something waiting goes out: the vaults' keys as the server has them now. It compares only their generation, and
+     * another key can have the same one. (Only the keys: the entries come after the saves, as always.)
+     */
+    private suspend fun keysNow(): Sync? {
+        val s = _state.value
+        if (!session.open || s.sendable().isEmpty()) return null
+        return when (val r = api.sync(s.seq, null, 1)) {
+            is VResult.Ok -> {
+                val now = r.value.vaults.associateBy { it.id }
+                val vaults = s.vaults.map { v -> now[v.id]?.let { v.copy(keyRev = it.keyRev, sealedKey = it.sealedKey, pending = it.pending, needsRekey = it.needsRekey, nameEnc = it.nameEnc) } ?: v }
+                if (vaults != s.vaults) setState(_state.value.copy(vaults = vaults))
+                null
+            }
+            VResult.Offline -> Sync.Offline
+            // (what is wrong is said by the fetch that follows)
+            else -> null
+        }
+    }
+
     private suspend fun flushLocked(): Sync? {
         if (!session.open) return null
         refreshKeys()
@@ -1195,6 +1221,8 @@ class VaultRepository @Inject constructor(
     private suspend fun applyVault(r: VResult<VVault>): VResult<VVault> {
         if (r is VResult.Ok) mutex.withLock {
             val s = _state.value
+            // (an answer from before a key change that came late: a sync brings the vault as it is now)
+            if (s.vault(r.value.id)?.let { it.keyRev > r.value.keyRev } == true) return@withLock syncNow()
             setState(s.copy(vaults = s.vaults.filter { it.id != r.value.id } + r.value))
             rebuild()
         }
@@ -1234,22 +1262,37 @@ class VaultRepository @Inject constructor(
     /** A member whose number was never compared here, or ([changed]) has another key than then. */
     data class Member(val userId: Int, val name: String, val safetyNumber: String, val changed: Boolean, internal val publicKey: String)
 
+    @Volatile private var askable = false
+
     private val asks = java.util.concurrent.ConcurrentHashMap<String, List<Member>>()
 
     private fun checkOf(v: VVault): VaultCheck? = when {
-        v.missing -> null
+        // (what lies here may be behind the server: nothing is asked before the first sync since it was opened is through)
+        v.missing || !askable -> null
         session.check(v) != null -> session.check(v)
         v.personal || !v.needsRekey || !v.canManage || !asks.containsKey(v.id) -> null
         else -> VaultCheck.MEMBERS
     }
 
     /** What is asked about vault [id]: [code] names the new key that is shown, [members] whose numbers are to be compared. */
-    data class Question(val check: VaultCheck?, val code: String? = null, val denied: Boolean = false, val members: List<Member> = emptyList(), val personal: Boolean = false)
+    data class Question(val check: VaultCheck?, val code: String? = null, val denied: Boolean = false, val members: List<Member> = emptyList(), val own: Own? = null)
+
+    /** The personal vault: nobody else can be asked, its entries tell. Its key never changes, so the right one opens all of them. */
+    enum class Own { OPENS, OPENS_NOT, EMPTY }
+
+    private fun ownOf(v: VVault): Own? {
+        if (!v.personal) return null
+        val s = _state.value
+        // as they lie here, with this key only: what the list shows may come from another one
+        val all = s.items.values.filter { it.vaultId == v.id && !it.purged && it.blob != null }.map { session.askedOpens(v, it.id, it.rev, it.blob!!) } +
+            s.outbox.filter { it.vaultId == v.id }.map { session.askedOpens(v, it.id, it.baseRev + 1, it.blob) }
+        return if (all.isEmpty()) Own.EMPTY else if (all.all { it }) Own.OPENS else Own.OPENS_NOT
+    }
 
     fun question(id: String): Question {
         val v = _state.value.vault(id) ?: return Question(null)
         return when (val c = checkOf(v)) {
-            VaultCheck.KEY, VaultCheck.EARLIER -> Question(c, code = session.askedCode(v), denied = session.denied(v), personal = v.personal)
+            VaultCheck.KEY, VaultCheck.EARLIER -> Question(c, code = session.askedCode(v), denied = session.denied(v), own = ownOf(v))
             VaultCheck.MEMBERS -> Question(c, members = asks[id].orEmpty())
             null -> Question(null)
         }
@@ -1260,7 +1303,7 @@ class VaultRepository @Inject constructor(
         val done = mutex.withLock {
             val v = _state.value.vault(id) ?: return@withLock false
             when (q.check) {
-                VaultCheck.KEY, VaultCheck.EARLIER -> session.confirm(v, q.code ?: return@withLock false, deny)
+                VaultCheck.KEY, VaultCheck.EARLIER -> (deny || ownOf(v).let { it == q.own && it != Own.OPENS_NOT }) && session.confirm(v, q.code ?: return@withLock false, deny)
                 VaultCheck.MEMBERS -> (checkOf(v) == VaultCheck.MEMBERS && asks[id] == q.members).also { same ->
                     if (same) {
                         q.members.forEach { session.compared(id, it.userId, it.publicKey) }

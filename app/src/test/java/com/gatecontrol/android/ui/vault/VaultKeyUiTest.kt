@@ -88,12 +88,32 @@ class VaultKeyUiTest {
 
     @Test
     fun `the personal vault - nobody else to ask, the entries tell`() {
-        show { VaultKeyDialog("Persönlich", VaultRepository.Question(VaultCheck.KEY, "c", personal = true), onLater = {}) { deny, _ -> answers += deny } }
+        show { VaultKeyDialog("Persönlich", VaultRepository.Question(VaultCheck.KEY, "c", own = VaultRepository.Own.OPENS), onLater = {}) { deny, _ -> answers += deny } }
         shoot("vault-schluessel-persoenlich-hell", dialog = true)
         rule.onNodeWithText("Niemand war es").assertDoesNotExist()
         rule.onNodeWithText("Meine Einträge sind da").performClick()
         rule.onNodeWithText("Schlüssel übernehmen").performClick()
         assertEquals(listOf(false), answers)
+    }
+
+    @Test
+    fun `the personal vault is empty - its own question`() {
+        show { VaultKeyDialog("Persönlich", VaultRepository.Question(VaultCheck.KEY, "c", own = VaultRepository.Own.EMPTY), onLater = {}) { deny, _ -> answers += deny } }
+        shoot("vault-schluessel-persoenlich-leer-hell", dialog = true)
+        rule.onNodeWithText("Schlüssel übernehmen").performClick()
+        assertEquals(emptyList<Boolean>(), answers)
+        rule.onNodeWithText("Ich hatte hier noch keine Einträge").performClick()
+        rule.onNodeWithText("Schlüssel übernehmen").performClick()
+        assertEquals(listOf(false), answers)
+    }
+
+    @Test
+    fun `the personal vault, the key does not open the entries - it cannot be accepted`() {
+        show { VaultKeyDialog("Persönlich", VaultRepository.Question(VaultCheck.KEY, "c", own = VaultRepository.Own.OPENS_NOT), onLater = {}) { deny, _ -> answers += deny } }
+        shoot("vault-schluessel-persoenlich-falsch-hell", dialog = true)
+        rule.onNodeWithText("Schlüssel übernehmen").assertDoesNotExist()
+        rule.onNodeWithText("Meine Einträge sind da").assertDoesNotExist()
+        rule.onNodeWithText("Später").assertIsDisplayed()
     }
 
     @Test

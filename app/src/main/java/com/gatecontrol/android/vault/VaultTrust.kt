@@ -73,18 +73,17 @@ class VaultTrust {
     }
 
     /**
-     * A person says: this key is the vault's. The others then only open what they made; the one it replaces ([before]) may
-     * also be the source of entries encrypted anew, but no key counts as its successor any more. [earlier]: an earlier key is
-     * back, so that holds for all that came after it.
+     * A person says: this key is the vault's. The ones it was written with before then only open what they made, and that may be
+     * encrypted anew; none of them is written with, and none counts as a predecessor any more. What was never known stays out.
      */
-    fun confirm(id: String, rev: Int, key: ByteArray, before: ByteArray? = null, earlier: Boolean = false) {
+    fun confirm(id: String, rev: Int, key: ByteArray) {
         add(id, rev, key)
         val v = vaults.getValue(id)
         v.denied.remove(codeOf(key))
         for (k in v.keys) {
             k.use = when {
                 k.rev == rev && same(k.key, key) -> CONFIRMED
-                k.use != READ && (earlier || (before != null && same(k.key, before))) -> REPLACED
+                k.use != READ -> REPLACED
                 else -> READ
             }
         }
@@ -166,7 +165,7 @@ class VaultTrust {
         const val WRITE = 1
         /** To write with because a person said so: keys not known to follow it are then for reading only. */
         const val CONFIRMED = 2
-        /** The one a confirmed key replaced. */
+        /** One that was written with until a person confirmed another. */
         const val REPLACED = 3
 
         private const val AD = "gcv1:known-keys"

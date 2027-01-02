@@ -207,7 +207,8 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
     private fun advance(v: VVault): Boolean {
         val cur = unseal(v.sealedKey) ?: return false
         if (!trust.usable(v.id, v.keyRev, cur)) return false
-        val top = trust.top(v.id)
+        // (one that no longer counts, or is not known any more: the key of now takes its place)
+        val top = trust.top(v.id)?.takeIf { it.writes }
         if (top != null) {
             if (VaultTrust.same(top.key, cur) || v.keyRev <= top.rev) return false
             if (!followsTop(v.id, v.keyRev, v.sealedKey, cur) && !trust.confirmed(v.id, v.keyRev, cur)) return false
@@ -313,6 +314,11 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
     @Synchronized
     fun askedCode(v: VVault): String? = if (check(v) != null) asked(v)?.let(VaultTrust::codeOf) else null
 
+    /** Does the key asked about ([askedCode]), and no other one, open this? */
+    @Synchronized
+    fun askedOpens(v: VVault, id: String, rev: Int, blob: String): Boolean =
+        asked(v)?.let { key -> runCatching { VaultCrypto.decryptItemJson(key, v.id, id, rev, blob) }.isSuccess } == true
+
     /** A person said who made the key that was shown as [code] — or, [deny], that nobody did. False: it is another one by now. */
     @Synchronized
     fun confirm(v: VVault, code: String, deny: Boolean = false): Boolean {
@@ -321,8 +327,7 @@ class VaultSession @Inject constructor(@ApplicationContext context: Context) {
         val back = earlier(v) != null
         when {
             deny -> trust.deny(v.id, key)
-            back -> trust.confirm(v.id, v.keyRev, key, earlier = true)
-            else -> trust.confirm(v.id, v.wantedKeyRev, key, v.pending?.let { unseal(v.sealedKey) })
+            else -> trust.confirm(v.id, if (back) v.keyRev else v.wantedKeyRev, key)
         }
         // (a change under way: its key counts once it is through)
         if (!deny && (back || v.pending == null)) trust.setTop(v.id, key)

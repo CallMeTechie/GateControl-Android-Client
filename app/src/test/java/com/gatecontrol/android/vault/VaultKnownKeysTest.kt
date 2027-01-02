@@ -13,7 +13,7 @@ import io.mockk.every
 import io.mockk.mockk
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -518,7 +518,9 @@ class VaultKnownKeysTest {
     }
 
     @Test
-    fun `an entry only a key opens that no longer counts - it can be read, the reason is said`() = runBlocking {
+    fun `an entry only a key opens that was never confirmed - it can be read, the reason is said`() = runBlocking {
+        opened()
+        File(context.filesDir, "vault").listFiles()!!.single { it.name.startsWith("known-") }.delete()
         val repo = opened()
         newKey(next, null)
         repo.synced()
@@ -527,6 +529,91 @@ class VaultKnownKeysTest {
         assertNull(repo.family.check)
         val old = repo.entries.value.first { it.data.title == "WLAN" }
         assertEquals(VaultRepository.Save.UnknownKey, repo.save(old.id, family.id, old.data.copy(title = "Geändert")))
+    }
+
+    @Test
+    fun `written after a change, then an older state is back and the key is changed once more before it is answered here - all of it goes out`() = runBlocking {
+        for (step in listOf("done", "under way", "done, and the app starts anew")) {
+            vaults = listOf(own, family)
+            items = listOf(wifi)
+            saved.clear()
+            online()
+            val repo = opened()
+            newKey(next, familyKey)
+            val theirs = item(next, "Dort", 3, 2)
+            items = items + theirs
+            repo.synced()
+            // a new entry and a change, both nowhere else yet
+            coEvery { api.save(any(), any()) } returns VResult.Offline
+            repo.add("Neu")
+            val e = repo.entries.value.first { it.data.title == "Dort" }
+            repo.save(e.id, family.id, e.data.copy(title = "Dort geändert"))
+            repo.background?.join()
+            assertEquals(step, 2, repo.unsent())
+            // the older state is back; somebody else agreed to it and changed the key again
+            val third = VaultCrypto.newVaultKey()
+            vaults = listOf(own, family)
+            items = listOf(wifi)
+            if (step == "under way") change { copy(pending = VPending(2, VaultCrypto.sealNext(third, mine.keys.publicKey, familyKey, id, 2)), role = "write") }
+            else newKey(third, familyKey)
+            online()
+            repo.synced()
+            assertTrue(step, saved.isEmpty())
+            assertTrue(step, repo.answer(family.id, repo.question(family.id)))
+            val last = if (step.endsWith("anew")) opened() else repo
+            last.synced()
+            last.synced()
+            assertNull(step, last.family.check)
+            assertEquals(step, 0, last.unsent())
+            assertEquals(step, 2, saved.map { it.id }.toSet().size)
+            assertTrue(step, saved.all { opens(third, it) })
+            File(context.filesDir, "vault").listFiles()!!.forEach { it.delete() }
+        }
+    }
+
+    @Test
+    fun `a key that was confirmed once, and is back after another one - it is asked about all the same`() = runBlocking {
+        val repo = opened()
+        newKey(next, null)
+        repo.synced()
+        assertTrue(repo.answer(family.id, repo.question(family.id)))
+        val then = shared()
+        newKey(VaultCrypto.newVaultKey(), next)
+        repo.synced()
+        assertNull(repo.family.check)
+        change { then }
+        repo.synced()
+        assertEquals(VaultCheck.EARLIER, repo.family.check)
+    }
+
+    @Test
+    fun `an answer from before a key change comes late - no question`() = runBlocking {
+        val repo = opened()
+        coEvery { api.renameVault(any(), any()) } coAnswers {
+            val before = shared()
+            newKey(next, familyKey)
+            repo.synced()
+            VResult.Ok(before.copy(nameEnc = secondArg()))
+        }
+        repo.renameVault(family.id, "Neu")
+        assertEquals(2, repo.family.vault.keyRev)
+        repo.synced()
+        assertNull(repo.family.check)
+    }
+
+    @Test
+    fun `opened - nothing is asked before the first sync is through, without a connection right after it`() = runBlocking {
+        backup()
+        val wait = CompletableDeferred<Unit>()
+        coEvery { api.sync(any(), any(), any()) } coAnswers { wait.await(); VResult.Offline }
+        val repo = start()
+        assertEquals(VaultRepository.Unlock.Ok, repo.unlock(PASSWORD))
+        assertNull(repo.family.check)
+        // … but nothing is written with it either
+        assertEquals(VaultRepository.KEY_CHECK, (repo.renameVault(family.id, "Neu") as VResult.Failed).code)
+        wait.complete(Unit)
+        repo.background?.join()
+        assertEquals(VaultCheck.EARLIER, repo.family.check)
     }
 
     @Test
@@ -546,6 +633,33 @@ class VaultKnownKeysTest {
             repo.retag(repo.entries.value.mapNotNull { e -> VaultTags.retag(e.data, "alt", "neu")?.let { e to it } }, "alt", "neu")
             repo.synced()
             assertEquals(known, saved.any { it.baseRev == 2 })
+            File(context.filesDir, "vault").listFiles()!!.forEach { it.delete() }
+        }
+    }
+
+    @Test
+    fun `the personal vault, its record is gone - accepted only when the key that is named opens all entries here`() = runBlocking {
+        fun mineItem(key: ByteArray, title: String) = VaultCrypto.newId().let { VItem(it, own.id, 1, 1, VaultCrypto.encryptItemJson(key, own.id, it, 1, EntryData("note", title).toJson()), "live", null, null, 7, null, 9) }
+        val bank = mineItem(mine.personalKey, "Bank")
+        for ((how, want) in listOf("right" to VaultRepository.Own.OPENS, "another" to VaultRepository.Own.OPENS_NOT, "another with entries of its own" to VaultRepository.Own.OPENS_NOT, "empty" to VaultRepository.Own.EMPTY)) {
+            vaults = listOf(own, family)
+            items = if (how == "empty") emptyList() else listOf(bank)
+            opened()
+            File(context.filesDir, "vault").listFiles()!!.single { it.name.startsWith("known-") }.delete()
+            val repo = opened()
+            // the list is there, opened while the right key was still named
+            assertEquals(how, if (how == "empty") emptyList<String>() else listOf("Bank"), repo.entries.value.map { it.data.title })
+            if (how.startsWith("another")) {
+                vaults = vaults.map { if (it.id == own.id) it.copy(sealedKey = VaultCrypto.sealKey(next, mine.keys.publicKey)) else it }
+                if (how != "another") items = items + mineItem(next, "Untergeschoben")
+                repo.synced()
+            }
+            val q = repo.question(own.id)
+            assertEquals(how, VaultCheck.KEY to want, q.check to q.own)
+            assertEquals(how, want != VaultRepository.Own.OPENS_NOT, repo.answer(own.id, q))
+            // … nor by claiming something else than what is the case
+            if (want == VaultRepository.Own.OPENS_NOT) assertFalse(how, repo.answer(own.id, q.copy(own = VaultRepository.Own.OPENS)))
+            assertEquals(how, want != VaultRepository.Own.OPENS_NOT, repo.vaultView(own.id)!!.check == null)
             File(context.filesDir, "vault").listFiles()!!.forEach { it.delete() }
         }
     }
