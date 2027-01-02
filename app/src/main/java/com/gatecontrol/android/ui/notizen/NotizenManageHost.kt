@@ -62,6 +62,8 @@ internal fun NotizenManageHost(
     area: String,
     snack: SnackbarHostState,
     notebookName: (NNotebook) -> String?,
+    /** The safety number of this phone for the Tresor notebooks. */
+    safetyNumber: () -> String? = { null },
     onGone: (kind: String, id: Long) -> Unit = { _, _ -> },
     /** „Rückgängig“ of this deletion shows here (a list's page leaves its own deletion to the tab it goes back to). */
     showsUndo: (NotizenManageViewModel.Undo) -> Boolean = { true },
@@ -70,6 +72,7 @@ internal fun NotizenManageHost(
     val message by vm.message.collectAsStateWithLifecycle()
     val undo by vm.undo.collectAsStateWithLifecycle()
     val text = message?.let { messageText(it) }
+    var safety by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     LaunchedEffect(message) {
         if (text != null) {
             snack.showSnackbar(text)
@@ -179,8 +182,11 @@ internal fun NotizenManageHost(
             onShare = { vm.shareNotebook(nb); state.nbShare = nb },
             onDelete = { vm.loadNotebookUsage(nb); state.nbDelete = nb },
             onLeave = { state.nbLeave = nb },
+            // an open Tresor only: its name is readable then
+            onSafety = if (nb.vault != null && notebookName(nb) != null) ({ safety = safetyNumber() }) else null,
         )
     }
+    safety?.let { n -> SafetyNumberDialog(n) { safety = null } }
     state.nbEdit?.let { nb0 ->
         val nb = freshNb(nb0)
         val actions = NotizenLists.notebookActions(nb, m)

@@ -268,6 +268,9 @@
     <string name="notizen_tresor_locked_note">Diese Notiz liegt in einem Tresor. Entsperren, um sie zu lesen.</string>
     <string name="notizen_tresor_new_key_short">neuer Schlüssel nötig</string>
     <string name="notizen_tresor_open">Der Tresor ist auf diesem Handy offen. Er sperrt sich nach 15 Minuten ohne Nutzung.</string>
+    <string name="notizen_tresor_safety">Sicherheitsnummer</string>
+    <string name="notizen_tresor_safety_text">Zum Vergleichen, wenn ein anderes Gerät dieses bestätigt.</string>
+    <string name="notizen_close">Schließen</string>
     <string name="notizen_tresor_pending">Zugang angefragt. Auf einem Gerät mit Zugang „Freigeben“ – vorher die Sicherheitsnummer vergleichen:</string>
     <string name="notizen_tresor_recover">Mit Wiederherstellungsschlüssel öffnen</string>
     <string name="notizen_tresor_requests">Geräte möchten in den Tresor</string>

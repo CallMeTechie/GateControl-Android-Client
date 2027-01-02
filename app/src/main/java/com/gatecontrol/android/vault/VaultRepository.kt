@@ -143,8 +143,8 @@ class VaultRepository @Inject constructor(
         ensureLoaded()
         val r = api.account()
         if (r is VResult.Ok) mutex.withLock {
-            val s = _state.value
-            setState(if (r.value == null) VaultState(known = true) else s.copy(account = r.value, known = true))
+            setState(_state.value.withAccount(r.value))
+            rebuild()
         }
         return r
     }
@@ -155,6 +155,8 @@ class VaultRepository @Inject constructor(
      */
     suspend fun setup(password: String, personalName: String): VResult<String> {
         ensureLoaded()
+        // a copy of an account is here: a new one on the server would only take its place
+        if (_state.value.account != null) return VResult.Failed("exists", 0)
         val setup = withContext(Dispatchers.Default) { VaultCrypto.createAccount(password, personalName) }
         val r = api.createAccount(setup.body)
         if (r !is VResult.Ok) {
@@ -238,6 +240,7 @@ class VaultRepository @Inject constructor(
 
     private suspend fun updateAccount(make: (VaultCrypto.Account, VaultCrypto.Keys) -> Pair<VaultCrypto.AccountUpdate, String>): VResult<String> {
         val keys = session.keys() ?: return VResult.Failed("locked", 0)
+        if (_state.value.gone != null) return NOT_THERE
         repeat(2) {
             val account = _state.value.account ?: return VResult.Failed("no_account", 0)
             val (update, extra) = withContext(Dispatchers.Default) { make(account, keys) }
@@ -250,7 +253,8 @@ class VaultRepository @Inject constructor(
                     // another device changed it meanwhile: take theirs and do it again on top
                     val current = VaultJson.account(r.body?.obj("account"))
                     if (r.code == "conflict" && current != null) {
-                        mutex.withLock { setState(_state.value.copy(account = current)) }
+                        mutex.withLock { setState(_state.value.withAccount(current)) }
+                        if (_state.value.gone != null) return NOT_THERE
                     } else {
                         return r
                     }
@@ -263,15 +267,33 @@ class VaultRepository @Inject constructor(
 
     /** Deletes the account and everything only this person had (needs the server). */
     suspend fun deleteAccount(): VResult<Unit> {
+        if (_state.value.gone != null) return NOT_THERE
         val r = api.deleteAccount()
-        if (r is VResult.Ok) mutex.withLock {
-            session.lock()
-            decrypted.clear()
-            store.clear()
-            setState(VaultState(known = true))
-            rebuild()
-        }
+        if (r is VResult.Ok) mutex.withLock { forgetCopy() }
         return r
+    }
+
+    private fun forgetCopy() {
+        session.lock()
+        decrypted.clear()
+        store.clear()
+        setState(VaultState(known = true))
+        rebuild()
+    }
+
+    /** "Kopie entfernen", after the person confirmed it: the copy of an account the server does not know goes from this device. */
+    suspend fun dropCopy(): Boolean = mutex.withLock {
+        if (_state.value.gone == null) return false
+        forgetCopy()
+        true
+    }
+
+    /** The same for one vault the server does not list any more. */
+    suspend fun dropMissing(vaultId: String): Boolean = mutex.withLock {
+        if (_state.value.vault(vaultId)?.missing != true) return false
+        setState(_state.value.without(vaultId))
+        rebuild()
+        true
     }
 
     fun lock() {
@@ -301,7 +323,7 @@ class VaultRepository @Inject constructor(
         }
         val s = _state.value
         val vaultById = s.vaults.associateBy { it.id }
-        val views = s.vaults.mapNotNull { v ->
+        val views = s.vaults.map { if (s.gone != null) it.copy(missing = true) else it }.mapNotNull { v ->
             val key = session.keysOf(v)[v.keyRev] ?: return@mapNotNull null
             val name = runCatching { VaultCrypto.decryptName(key, v.id, v.nameEnc) }.getOrNull() ?: "…"
             VaultView(v, name)
@@ -372,20 +394,19 @@ class VaultRepository @Inject constructor(
             Sync.Error("internal")
         }
         _sync.value = result
-        if (result == Sync.Done && session.keys() != null) runRekeys()
+        if (result == Sync.Done && session.keys() != null && _state.value.gone == null) runRekeys()
         return result
     }
 
     private suspend fun syncLocked(): Sync {
-        if (_state.value.account == null) {
+        made.clear()
+        if (_state.value.account == null || _state.value.gone != null) {
             when (val r = api.account()) {
                 is VResult.Ok -> {
-                    if (r.value == null) {
-                        setState(VaultState(known = true))
-                        rebuild()
-                        return Sync.Done
-                    }
-                    setState(_state.value.copy(account = r.value, known = true))
+                    setState(_state.value.withAccount(r.value))
+                    rebuild()
+                    if (_state.value.gone != null) return Sync.Error(NO_ACCOUNT)
+                    if (r.value == null) return Sync.Done
                 }
                 VResult.Offline -> return Sync.Offline
                 is VResult.Failed -> return Sync.Error(r.code)
@@ -393,7 +414,7 @@ class VaultRepository @Inject constructor(
             }
         }
         flushLocked()?.let { return it }
-        val before = _state.value.vaults.map { it.id }.toSet()
+        val before = _state.value.vaults.filter { !it.missing }.map { it.id }.toSet()
         when (val r = pull(null, _state.value.seq)) {
             null -> Unit
             else -> return r
@@ -406,6 +427,16 @@ class VaultRepository @Inject constructor(
         return Sync.Done
     }
 
+    /** Entries the server refused once as unknown: the second time, after a fetch, it counts. */
+    private val refusedOnce = HashSet<String>()
+
+    /** The server has no account, or another one: the copy stays, and nothing of it is sent. */
+    private fun notThere(s: VaultState): Sync {
+        setState(s)
+        rebuild()
+        return Sync.Error(NO_ACCOUNT)
+    }
+
     /** All pages of GET sync from [since]; null when done, else why not. */
     private suspend fun pull(vault: String?, since: Long): Sync? {
         var from = since
@@ -413,6 +444,8 @@ class VaultRepository @Inject constructor(
         while (guard++ < 200) {
             when (val r = api.sync(from, vault)) {
                 is VResult.Ok -> {
+                    // somebody set up Vault anew for this person: their entries do not come over the copy here
+                    r.value.account?.let { a -> _state.value.withAccount(a).takeIf { it.gone != null } }?.let { return notThere(it) }
                     var s = _state.value.merge(r.value, System.currentTimeMillis())
                     if (!r.value.more && vault == null) s = s.copy(seq = r.value.next)
                     setState(s)
@@ -420,11 +453,8 @@ class VaultRepository @Inject constructor(
                     from = r.value.next
                 }
                 VResult.Offline -> return Sync.Offline
-                is VResult.Failed -> return if (r.code == "no_account") {
-                    setState(VaultState(known = true))
-                    session.lock()
-                    rebuild()
-                    Sync.Done
+                is VResult.Failed -> return if (r.code == NO_ACCOUNT) {
+                    notThere(_state.value.withAccount(null))
                 } else {
                     Sync.Error(r.code)
                 }
@@ -442,20 +472,34 @@ class VaultRepository @Inject constructor(
         if (session.keys() == null) return null
         refreshKeys()
         var rounds = 0
-        while (_state.value.outbox.isNotEmpty() && rounds++ < 20) {
+        refusedOnce.retainAll(_state.value.outbox.map { it.id }.toSet())
+        val held = HashSet<String>()
+        while (rounds++ < 20) {
             val batch = ArrayList<VaultJson.SaveItem>()
             var bytes = 0
-            for (p in _state.value.outbox) {
+            for (p in _state.value.sendable()) {
+                if (p.id in held) continue
                 val b = VaultJson.saveItemBytes(p)
                 if (batch.isNotEmpty() && (bytes + b > BATCH_BYTES || batch.size >= BATCH_ITEMS)) break
                 batch += p
                 bytes += b
             }
+            if (batch.isEmpty()) return null
             when (val r = api.save(batch, deviceName)) {
                 // the vault has a newer key we do not know yet: fetch first, the next flush encrypts again
-                is VResult.Ok -> if (applyResults(batch, r.value)) return null
+                is VResult.Ok -> {
+                    // The server does not know the vault or the entry: perhaps an older state was brought back. The fetch
+                    // that follows tells; what was never sent is not given up before.
+                    val wait = r.value.filter { !it.ok && (it.code == "not_found" || it.code == "forbidden") && refusedOnce.add(it.id) }
+                    wait.forEach { held += it.id }
+                    val before = _state.value.outbox.associateBy { it.id }
+                    if (applyResults(batch, r.value - wait.toSet())) return null
+                    // refused and still waiting: not again in this run
+                    val refused = r.value.filter { !it.ok }.map { it.id }.toSet()
+                    _state.value.outbox.forEach { if (it.id in refused && before[it.id] == it) held += it.id }
+                }
                 VResult.Offline -> return Sync.Offline
-                is VResult.Failed -> return Sync.Error(r.code)
+                is VResult.Failed -> return if (r.code == NO_ACCOUNT) notThere(_state.value.withAccount(null)) else Sync.Error(r.code)
                 VResult.NotConfigured -> return Sync.Error("not_configured")
             }
         }
@@ -516,14 +560,15 @@ class VaultRepository @Inject constructor(
                 res.code == "conflict" && res.current != null -> {
                     val before = items[sent.id]
                     items[sent.id] = res.current
-                    outbox = outbox.filter { it.id != sent.id }
+                    val others = outbox.filter { it.id != sent.id }
                     when (val m = backupMerged(s.vault(sent.vaultId), queued ?: sent, res.current, before)) {
                         // plugin 1.8.0: only backup codes ticked on both sides — merged, saved on top of the newer version
-                        is BackupMerge.Save -> outbox = outbox + m.save
-                        BackupMerge.Same -> Unit
-                        // both versions stay: the server's as the entry, ours as a copy
-                        null -> conflictCopy(s.vault(sent.vaultId), queued ?: sent)?.let { copy ->
-                            outbox = outbox + copy
+                        is BackupMerge.Save -> outbox = others + m.save
+                        BackupMerge.Same -> outbox = others
+                        // both versions stay: the server's as the entry, ours as a copy (none possible: ours stays queued)
+                        null -> (queued ?: sent).takeIf { it.id !in made }?.let { conflictCopy(s.vault(sent.vaultId), it) }?.let { copy ->
+                            outbox = others + copy
+                            made += copy.id
                             notice(context.getString(R.string.vault_notice_conflict))
                         }
                     }
@@ -532,10 +577,22 @@ class VaultRepository @Inject constructor(
                     // the vault got a new key: the save stays queued until a fetch brought it (refreshKeys)
                     staleKey = true
                 }
-                else -> {
+                retag != null -> {
                     outbox = outbox.filter { it.id != sent.id }
-                    if (retag != null) retagFailed++
-                    else notice(context.getString(if (res.code == "limit") R.string.vault_notice_limit else R.string.vault_notice_refused))
+                    retagFailed++
+                }
+                queued != null -> {
+                    // what this person wrote is not given up: a copy of its own, else it stays queued, is tried again with
+                    // every sync and told once
+                    val copy = if (queued.id in made) null else refusedCopy(s, queued, res.code)
+                    if (copy != null) {
+                        outbox = outbox.filter { it.id != sent.id } + copy
+                        made += copy.id
+                        // (under the next id, with the title it has: nothing to say)
+                        if (res.code == "forbidden" || queued.baseRev > 0) notice(keptText(res.code, queued.vaultId, copy.vaultId))
+                    } else if (told.add(queued.id + "|" + queued.blob)) {
+                        notice(context.getString(if (res.code == "limit") R.string.vault_notice_limit else R.string.vault_notice_refused))
+                    }
                 }
             }
             s = s.copy(items = items, outbox = outbox)
@@ -576,17 +633,62 @@ class VaultRepository @Inject constructor(
         val mine = plainOf(v, save) ?: return null
         val theirs = current.blob?.let { decryptBlob(v, current.id, current.rev, current.keyRev, it) } ?: return null
         val base = before?.takeIf { it.rev == save.baseRev && it.blob != null }?.let { decryptBlob(v, it.id, it.rev, it.keyRev, it.blob!!) }
+        // the same on both sides (an earlier try got through, only its answer was lost)
+        if (mine.toJson() == theirs.toJson()) return BackupMerge.Same
         val merged = VaultBackupCodes.merge(mine, theirs, base) ?: return null
         if (merged.toJson() == theirs.toJson()) return BackupMerge.Same
         val again = runCatching { encryptSave(v, save.id, current.rev, merged) }.getOrNull() ?: return null
         return BackupMerge.Save(again)
     }
 
-    private fun conflictCopy(vault: VVault?, save: VaultJson.SaveItem): VaultJson.SaveItem? {
-        val v = vault ?: return null
+    /** Refused saves the person was told of (entry and content), so a later sync does not say it again. */
+    private val told = HashSet<String>()
+
+    /** Copies made in this sync: refused as well, they wait for the next one — no copy of a copy. */
+    private val made = HashSet<String>()
+
+    /** Where the copy of a refused change lies, and why. */
+    private fun keptText(code: String?, from: String, into: String): String {
+        fun name(id: String) = _vaults.value.firstOrNull { it.id == id }?.name ?: context.getString(R.string.vault_notice_other)
+        return when {
+            code != "forbidden" -> context.getString(R.string.vault_notice_kept_deleted, name(into))
+            from == into -> context.getString(R.string.vault_notice_kept_moved, name(into))
+            else -> context.getString(R.string.vault_notice_kept_read_only, name(from), name(into))
+        }
+    }
+
+    /**
+     * A save the server refuses for good → what this person wrote, as an entry of its own: the entry was deleted for good
+     * elsewhere (into the same vault), or this person may not write there any more (into the personal vault). Null: it stays queued.
+     */
+    private fun refusedCopy(s: VaultState, save: VaultJson.SaveItem, code: String?): VaultJson.SaveItem? {
+        val v = s.vault(save.vaultId) ?: return null
         val data = plainOf(v, save) ?: return null
-        val copy = data.copy(title = data.title + " " + context.getString(R.string.vault_conflict_suffix))
-        return encryptSave(v, VaultCrypto.newId(), 0, copy)
+        // never on the server as far as this phone knows, and its id was deleted for good there (a copy another device made):
+        // under the next id, with the title it has
+        if (code == "not_found" && save.baseRev == 0) return keyedId("next", save.id)?.let { id -> runCatching { encryptSave(v, id, 0, data) }.getOrNull() }
+        // the same change gives the same id, also after an interrupted sync: one copy
+        val id = keyedId("kept", save.id, save.baseRev, data.toJson()) ?: return null
+        if (code == "not_found") return conflictCopy(v, save, id = id)
+        // (into the personal vault on top of a revision: moved there out of a vault this person may only read now)
+        if (code != "forbidden" || (v.personal && save.baseRev == 0)) return null
+        return conflictCopy(v, save, s.vaults.firstOrNull { it.personal && !it.missing }, id)
+    }
+
+    /** An entry id made from [parts], only with the user key (it goes to the server): the same each time. */
+    private fun keyedId(vararg parts: Any): String? {
+        val key = session.keys()?.userKey ?: return null
+        val json = com.google.gson.JsonArray().apply { parts.forEach { if (it is Number) add(it) else add(it.toString()) } }.toString()
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256")) }
+        return VaultCrypto.b64(mac.doFinal("gcv1:$json".toByteArray()).copyOf(16))
+    }
+
+    /** What [save] holds as an entry "… (Konflikt)" of [into]; null when it cannot be made. */
+    private fun conflictCopy(vault: VVault?, save: VaultJson.SaveItem, into: VVault? = vault, id: String = VaultCrypto.newId()): VaultJson.SaveItem? {
+        val data = plainOf(vault, save) ?: return null
+        val suffix = context.getString(R.string.vault_conflict_suffix)
+        val copy = if (data.title.endsWith(suffix)) data else data.copy(title = (data.title + " " + suffix).trim())
+        return into?.let { runCatching { encryptSave(it, id, 0, copy) }.getOrNull() }
     }
 
     /** [save] encrypted again on top of [baseRev] with the key its vault wants now; null when that is not possible. */
@@ -624,7 +726,7 @@ class VaultRepository @Inject constructor(
             session.keys() ?: return Save.Locked
             val s = _state.value
             val vault = s.vault(vaultId) ?: return Save.ReadOnly
-            if (!vault.canWrite) return Save.ReadOnly
+            if (s.gone != null || !vault.canWrite) return Save.ReadOnly
             val entryId = id ?: VaultCrypto.newId()
             val queued = s.outbox.firstOrNull { it.id == entryId }
             val baseRev = queued?.baseRev ?: s.items[entryId]?.rev ?: 0
@@ -646,7 +748,7 @@ class VaultRepository @Inject constructor(
         val n = mutex.withLock {
             session.keys() ?: return 0
             var s = _state.value
-            val vault = s.vault(vaultId)?.takeIf { it.canWrite } ?: return 0
+            val vault = s.vault(vaultId)?.takeIf { it.canWrite && s.gone == null } ?: return 0
             var count = 0
             for (data in list) {
                 if (!data.known) continue
@@ -674,7 +776,7 @@ class VaultRepository @Inject constructor(
             var count = 0
             for ((e, data) in changes) {
                 if (!data.known) continue
-                val vault = s.vault(e.vaultId)?.takeIf { it.canWrite } ?: continue
+                val vault = s.vault(e.vaultId)?.takeIf { it.canWrite && s.gone == null } ?: continue
                 val baseRev = s.outbox.firstOrNull { it.id == e.id }?.baseRev ?: s.items[e.id]?.rev ?: continue
                 val save = runCatching { encryptSave(vault, e.id, baseRev, data) }.getOrNull() ?: continue
                 s = s.queue(save)
@@ -690,6 +792,7 @@ class VaultRepository @Inject constructor(
     }
 
     private suspend fun online(call: suspend () -> VResult<VItem>): VResult<Unit> {
+        if (_state.value.gone != null) return NOT_THERE
         val r = call()
         if (r is VResult.Ok) mutex.withLock {
             val s = _state.value
@@ -704,6 +807,9 @@ class VaultRepository @Inject constructor(
 
     /** Deleted for good, also from the trash (needs the server). */
     suspend fun purge(id: String): VResult<Unit> {
+        val vault = _state.value.items[id]?.vaultId ?: _state.value.outbox.firstOrNull { it.id == id }?.vaultId
+        // not there is no answer to a vault that is missing there: the entry here may be the last one
+        if (_state.value.gone != null || vault?.let { _state.value.vault(it)?.missing } == true) return NOT_THERE
         val r = api.purge(id)
         if (r is VResult.Ok || (r is VResult.Failed && r.code == "not_found")) mutex.withLock {
             val s = _state.value
@@ -739,6 +845,7 @@ class VaultRepository @Inject constructor(
     /** A new shared vault ("Familie", "Team"); the creator manages it. */
     suspend fun createVault(name: String): VResult<VVault> {
         val keys = session.keys() ?: return VResult.Failed("locked", 0)
+        if (_state.value.gone != null) return NOT_THERE
         val id = VaultCrypto.newId()
         val key = VaultCrypto.newVaultKey()
         val r = api.createVault(id, VaultCrypto.encryptName(key, id, name.trim()), VaultCrypto.sealKey(key, keys.publicKey))
@@ -969,6 +1076,9 @@ class VaultRepository @Inject constructor(
     }
 
     companion object {
+        const val NO_ACCOUNT = "no_account"
+        private val NOT_THERE = VResult.Failed(NO_ACCOUNT, 0)
+
         /** An app request is ≤ 64 KB: batches stay well below. */
         private const val BATCH_BYTES = 48_000
         private const val BATCH_ITEMS = 100

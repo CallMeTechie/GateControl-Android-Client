@@ -103,6 +103,7 @@ object VaultJson {
             items = items(o.arr("items")),
             more = o.bool("more") == true,
             next = o.long("next") ?: return null,
+            ended = o.arr("ended")?.mapNotNull { id(it.objOrNull()?.str("id")) }?.toSet().orEmpty(),
         )
     }
 
