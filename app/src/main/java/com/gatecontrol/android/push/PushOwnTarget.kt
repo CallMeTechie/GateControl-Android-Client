@@ -10,7 +10,8 @@ import com.gatecontrol.android.notify.model.PushMessage
 object PushOwnTarget {
 
     /** The destinations a notification carries (see PushNotifier) → the target; null when it names none. */
-    fun of(id: Long, vaultDest: String?, driveDest: String?, mailDest: String?, notizenDest: String?): PushNavTarget? = when {
+    fun of(id: Long, vaultDest: String?, driveDest: String?, mailDest: String?, notizenDest: String?, dns: Boolean = false): PushNavTarget? = when {
+        dns -> PushNavTarget.Dns
         vaultDest != null -> PushNavTarget.Vault(vaultDest, id)
         driveDest != null -> PushNavTarget.Drive(driveDest, id)
         mailDest != null -> PushNavTarget.Mail(mailDest, id)
@@ -25,6 +26,7 @@ object PushOwnTarget {
         com.gatecontrol.android.drive.DrivePush.destination(message),
         com.gatecontrol.android.mail.MailPush.destination(message),
         com.gatecontrol.android.notizen.NotizenPush.destination(message),
+        com.gatecontrol.android.dnsprotect.DnsPush.opens(message),
     )
 
     /**

@@ -145,6 +145,29 @@ object DnsLogic {
 
     private val NOT_ALLOWED_REASONS = setOf("profile", "admins_only")
 
+    private val HOST = Regex("""^(?:[a-z][a-z0-9+.-]*://)?(?:[^/\\?#\s]*@)?([^/\\:?#@\s]+)""", RegexOption.IGNORE_CASE)
+
+    /** `https://me@Shop.example:8443/x?code=1` → `Shop.example`: a pasted address may carry secrets, only the host leaves the phone. */
+    fun hostOf(typed: String): String? = typed.trim().takeIf { it.length <= 2000 && !it.endsWith("://") }?.let { HOST.find(it)?.groupValues?.get(1) }?.takeIf { it.isNotEmpty() }
+
+    /** The duration a new choice starts with: one hour, else the first the server offers. */
+    fun firstChoice(choices: List<DnsPageChoice>): String? = (choices.firstOrNull { it.wants == "60" } ?: choices.firstOrNull())?.wants
+
+    /** Whether [domain] is open already: itself or something above it ("mit allem darunter"). */
+    fun isOpen(domain: String, running: List<DnsPageGrant>): Boolean = running.any { domain == it.domain || domain.endsWith("." + it.domain) }
+
+    /** When a page's time ends, on this device's clock. */
+    fun endsAtMs(snapshot: DnsSnapshot, untilIso: String?): Long? = endsAtMs(snapshot, untilIso, null)
+
+    /** The next moment one of the open pages ends, on this device's clock. */
+    fun nextPageEndMs(snapshot: DnsSnapshot): Long? {
+        val p = snapshot.status.pages ?: return null
+        return (p.running + p.children.flatMap { it.running }).mapNotNull { endsAtMs(snapshot, it.until) }.minOrNull()
+    }
+
+    /** Whole minutes left, never less than one while it runs. */
+    fun minutesLeft(endMs: Long, nowMs: Long): Int = ((endMs - nowMs + 59_999) / 60_000).toInt().coerceAtLeast(1)
+
     /** "HH:mm" of an ISO time in the device's zone; null when unreadable. */
     fun timeOfDay(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String? =
         parseIso(iso)?.let { TIME.format(Instant.ofEpochMilli(it).atZone(zone)) }
@@ -164,6 +187,8 @@ object DnsLogic {
         // (`reason: plugin_unavailable`, which only the core sets), on older servers a 404 without the plugin's text.
         f.http == 404 && f.reason == REASON_PLUGIN_UNAVAILABLE -> DnsFailure.GONE
         f.http == 404 && f.message == null -> DnsFailure.GONE
+        // a limit of the person, with its sentence — not one of the connection
+        f.code == "ask_limit" || f.code == "home_limit" -> DnsFailure.REFUSED
         f.http == 429 || f.code == "rate_limited" -> DnsFailure.RATE
         f.code == "unavailable" || f.code == "plugin_error" || f.code == "not_running" || f.code == "timeout" || f.http in 502..504 -> DnsFailure.BUSY
         f.code == "not_filtering" || f.code == "forbidden" || f.code == "forever_not_allowed" || f.code == "not_found" -> DnsFailure.STALE

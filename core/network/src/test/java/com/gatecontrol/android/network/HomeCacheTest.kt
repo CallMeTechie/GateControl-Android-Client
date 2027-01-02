@@ -95,6 +95,56 @@ class HomeCacheTest {
 
     private fun ok(body: ByteArray = content) = MockResponse().setResponseCode(200).setBody(Buffer().write(body))
 
+    // ─── the proof at home ──────────────────────────────────────────
+
+    private val nonce = "A".repeat(43)
+    private fun proof(pin: String = pinOf(cert), vararg urls: String = arrayOf(server.url("/home-proof").toString())) = HomeProof(nonce, urls.toList(), pin)
+    private fun answer(code: Int, body: String = "{}") = MockResponse().setResponseCode(code).setBody(body)
+    private fun sender(sockets: (String) -> javax.net.SocketFactory? = { javax.net.SocketFactory.getDefault() }) = HomeProofSender(sockets, timeoutMs = 3_000)
+
+    @Test
+    fun `the number goes to the gateway with the named certificate, once, and nothing of the app with it`() = runBlocking {
+        server.enqueue(answer(200))
+        assertEquals("ok", sender().send(proof()))
+        val req = server.takeRequest()
+        assertEquals("POST /home-proof", "${req.method} ${req.path}")
+        assertEquals("1", req.getHeader("X-GateControl-Proof"))
+        assertEquals("""{"nonce":"$nonce"}""", req.body.readUtf8())
+        assertNull(req.getHeader("Authorization"))
+        assertNull(req.getHeader("X-API-Token"))
+        assertFalse(proof().toString().contains(nonce))
+    }
+
+    @Test
+    fun `another certificate or no way through the home network - the number never leaves`() = runBlocking {
+        server.enqueue(answer(200))
+        assertEquals("failed", sender().send(proof(pin = pinOf(otherCert))))
+        assertEquals("failed", sender { null }.send(proof()))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `what the gateway says, and the next address only when one cannot be reached`() = runBlocking {
+        for ((code, said, want) in listOf(Triple(409, "behind_router", "behind_router"), Triple(409, "unsure", "unsure"), Triple(403, "unknown", "unknown"), Triple(429, "too_many", "too_many"), Triple(409, "something", "failed"))) {
+            server.enqueue(answer(code, """{"code":"$said"}"""))
+            assertEquals(want, sender().send(proof(urls = arrayOf(server.url("/home-proof").toString(), server.url("/second").toString()))))
+        }
+        assertEquals(5, server.requestCount)
+        server.enqueue(answer(200))
+        assertEquals("ok", sender().send(proof(urls = arrayOf("https://127.0.0.1:1/home-proof", server.url("/home-proof").toString()))))
+    }
+
+    @Test
+    fun `only a private address with exactly this path counts`() {
+        fun parsed(url: String, n: String = nonce, pin: String = pinOf(cert)) =
+            HomeProof.parse(JsonParser.parseString("""{"nonce":"$n","urls":["$url"],"tlsSha256":"$pin","seconds":60}""").asJsonObject)
+        assertEquals(listOf("https://192.168.1.2:9080/home-proof"), parsed("https://192.168.1.2:9080/home-proof")!!.urls)
+        for (bad in listOf("http://192.168.1.2/home-proof", "https://8.8.8.8/home-proof", "https://gate.example/home-proof", "https://192.168.1.2/other", "https://a@192.168.1.2/home-proof", "https://192.168.1.2/home-proof?x=1"))
+            assertNull(parsed(bad), bad)
+        assertNull(parsed("https://192.168.1.2/home-proof", n = "kurz"))
+        assertNull(parsed("https://192.168.1.2/home-proof", pin = "00"))
+    }
+
     // ─── loading ────────────────────────────────────────────────────
 
     @Test

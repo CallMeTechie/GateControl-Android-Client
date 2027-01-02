@@ -1,5 +1,9 @@
 package com.gatecontrol.android.ui.dnsprotect
 
+import android.app.Activity
+import android.net.VpnService
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.gatecontrol.android.R
 import com.gatecontrol.android.dnsprotect.DnsDuration
+import com.gatecontrol.android.dnsprotect.DnsHome
 import com.gatecontrol.android.dnsprotect.DnsLogic
 import com.gatecontrol.android.dnsprotect.DnsSnapshot
 import com.gatecontrol.android.dnsprotect.DnsStatus
@@ -85,6 +90,32 @@ fun DnsProtectContent(
             }
         }
     }
+    // What was last blocked: only while the page is open and in front.
+    val asksRecent = ui.snapshot?.status?.pages?.let { it.mode != null && it.recent } == true
+    LaunchedEffect(asksRecent, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.visible(true)
+            try {
+                while (true) {
+                    viewModel.loadRecent()
+                    delay(RECENT_MS)
+                }
+            } finally {
+                viewModel.visible(false)
+            }
+        }
+    }
+    val vpnConsent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (it.resultCode == Activity.RESULT_OK) viewModel.connectVpn() }
+    val context = LocalContext.current
+    val pageActions = DnsPageActions(
+        open = viewModel::openPage, enter = viewModel::enterPage, end = viewModel::endPage, answer = viewModel::answerPage, request = viewModel::requestHome, prove = viewModel::proveAgain,
+        vpn = { VpnService.prepare(context)?.let(vpnConsent::launch) ?: viewModel.connectVpn() },
+    )
+    DnsPageSheets(ui, viewModel)
+    LaunchedEffect(ui.said) { if (ui.said != null) { delay(SAY_MS); viewModel.clearSaid() } }
+    // an opened page ends: what holds then
+    val nextEnd = ui.snapshot?.let { DnsLogic.nextPageEndMs(it) }
+    LaunchedEffect(nextEnd) { if (nextEnd != null) { delay((nextEnd - System.currentTimeMillis()).coerceAtLeast(0) + DnsLogic.AFTER_END_MS); viewModel.refresh() } }
     var others by rememberSaveable { mutableStateOf(false) }
     if (others) DnsOthersSheet(ui = ui, viewModel = viewModel, onDismiss = { others = false })
 
@@ -130,6 +161,7 @@ fun DnsProtectContent(
                             viewModel.loadPeople()
                             others = true
                         },
+                        pages = pageActions,
                     )
                 }
             }
@@ -150,6 +182,7 @@ internal fun DnsProtectCards(
     onResume: () -> Unit,
     onOthers: () -> Unit,
     internetPaused: Boolean = snapshot.status.internet != null,
+    pages: DnsPageActions = DnsPageActions(),
 ) {
     val extra = GateControlTheme.extraColors
     val status = snapshot.status
@@ -158,13 +191,16 @@ internal fun DnsProtectCards(
         DnsNotice.Busy -> NoticeBanner(stringResource(R.string.dns_notice_busy))
         else -> Unit
     }
-    StatusCard(status, remaining)
-    Counters(status)
+    // At home without the VPN the home network's filter holds, not the one of the VPN below.
+    val atHome = status.home != null
+    if (atHome && status.home?.state != DnsHome.FILTER_OFF && status.home?.state != DnsHome.GATEWAY_OLD && status.state != DnsStatus.PAUSED) HomeStatusCard() else StatusCard(status, remaining)
+    DnsPagesCards(ui, snapshot, pages)
+    if (!atHome) Counters(status)
     // The family plugin's pause, whatever the reason in `may` says (the rights' reasons come first there).
     if (internetPaused) InternetBanner(snapshot)
     when {
         status.state == DnsStatus.FALLBACK -> FallbackBanner()
-        DnsLogic.showsPauseCard(status) -> PauseCard(ui, snapshot, remaining, onPause, onResume)
+        DnsLogic.showsPauseCard(status) && (!atHome || status.state == DnsStatus.PAUSED) -> PauseCard(ui, snapshot, remaining, onPause, onResume)
         else -> DnsLogic.notAllowedReason(status)?.let { NotAllowedBanner(it) }
     }
     if (status.today.isNotEmpty()) {
@@ -265,6 +301,25 @@ private fun StatusCard(status: DnsStatus, remaining: Long?) {
         }
     }
 }
+
+@Composable
+private fun HomeStatusCard() {
+    val extra = GateControlTheme.extraColors
+    GcCard(color = extra.accentBg) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            GcIconSquare(size = 48.dp, background = MaterialTheme.colorScheme.surface) {
+                Icon(GcIcons.House, contentDescription = null, tint = extra.accentText, modifier = Modifier.size(24.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.dns_home_status_title), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.dns_home_status_sub), style = MaterialTheme.typography.bodySmall, color = extra.muted)
+            }
+        }
+    }
+}
+
+private const val RECENT_MS = 10_000L
+private const val SAY_MS = 8_000L
 
 @Composable
 internal fun dnsStateIcon(state: String) = when (state) {

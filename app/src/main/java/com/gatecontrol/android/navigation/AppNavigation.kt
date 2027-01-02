@@ -1618,6 +1618,7 @@ private fun openPushTarget(
         PushNavTarget.Vpn -> navigateToTab(Screen.Vpn.route)
         PushNavTarget.Services -> openTab(Screen.Network.create(NetworkTabs.SERVICES))
         PushNavTarget.Remote -> openTab(Screen.Network.create(NetworkTabs.REMOTE))
+        PushNavTarget.Dns -> openTab(Screen.Network.create(NetworkTabs.DNS))
         is PushNavTarget.Familie -> {
             val dest = FamilieDest.parse(target.dest) ?: FamilieDest.Home
             when {

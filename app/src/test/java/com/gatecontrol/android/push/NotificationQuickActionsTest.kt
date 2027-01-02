@@ -33,6 +33,22 @@ class NotificationQuickActionsTest {
     }
 
     @Test
+    fun `a child's question - the answers need an unlocked phone, looking at it does not`() {
+        val buttons = listOf(
+            PushAction("page_allow", "1 Std. erlauben", PushActionType.CALLBACK), PushAction("page_deny", "Ablehnen", PushActionType.CALLBACK),
+            PushAction("open", "Ansehen", PushActionType.OPEN_APP_ROUTE, target = "plg-gatecontrol-dns"),
+        )
+        val plan = NotificationQuickActions.plan(buttons, seen)
+        assertEquals(listOf(true, true, false), plan.map { it.authRequired })
+        assertEquals(listOf(ButtonKind.BACKGROUND, ButtonKind.BACKGROUND, ButtonKind.OPEN), plan.map { it.kind })
+        assertEquals(PushNavTarget.Dns, PushNavTarget.forRoute("plg-gatecontrol-dns", 5))
+        assertEquals(PushNavTarget.Dns, PushOwnTarget.of(msg(buttons).copy(topic = "plugin:gatecontrol-dns:page_ask")))
+        assertEquals(null, PushOwnTarget.of(msg(buttons).copy(topic = "plugin:gatecontrol-dns:weekly")))
+        // other buttons of this kind go on without
+        assertFalse(NotificationQuickActions.plan(listOf(PushAction("later", "In 1 Std.", PushActionType.CALLBACK)), seen).first().authRequired)
+    }
+
+    @Test
     fun `the server's own Gesehen (ack, Hausalarm) takes the place of the app's`() {
         val details = PushAction("details", "Details", PushActionType.OPEN_APP_ROUTE, target = "gateways")
         val portal = PushAction("portal", "Im Portal öffnen", PushActionType.OPEN_PORTAL, target = "/gateways#gw/12/wlan")

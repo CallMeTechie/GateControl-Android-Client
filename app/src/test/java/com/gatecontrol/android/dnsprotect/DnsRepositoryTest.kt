@@ -34,13 +34,14 @@ class DnsRepositoryTest {
     private val api: ApiClient = mockk(relaxed = true)
     private val settings: SettingsRepository = mockk(relaxed = true)
     private val license = LicenseRepository()
+    private val lan: com.gatecontrol.android.homecache.HomeCacheLan = mockk(relaxed = true) { every { localHeaderIfKnown() } returns null }
     private val lang = mapOf("lang" to "de")
 
     private fun json(s: String): JsonObject = JsonParser.parseString(s).asJsonObject
     private fun error(http: Int, body: String): Response<JsonObject> =
         Response.error(http, body.toResponseBody("application/json".toMediaType()))
 
-    private fun repo() = DnsRepository(setup, provider, license, settings)
+    private fun repo() = DnsRepository(setup, provider, license, settings, lan)
 
     private fun reported(plugin: String = "gatecontrol-dns", state: String = "filtering") {
         license.updatePermissions(services = true, traffic = false, dns = false, rdp = false, vpnDns = LicenseRepository.VpnDns(plugin, state))

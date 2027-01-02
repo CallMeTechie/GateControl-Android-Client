@@ -17,6 +17,9 @@ sealed interface PushNavTarget {
     /** RDP hosts: the Remote segment of the Netzwerk tab (until 1.35 an own tab). */
     data object Remote : PushNavTarget
 
+    /** The server's DNS protection: its segment of the Netzwerk tab. */
+    data object Dns : PushNavTarget
+
     /**
      * A screen of the Familie tab ([dest] = FamilieDest key). Without the
      * tab (plugin gone meanwhile) the message [messageId] opens instead.
@@ -117,6 +120,7 @@ sealed interface PushNavTarget {
             "services" -> Services
             "rdp", "remote" -> Remote
             "inbox" -> Inbox
+            com.gatecontrol.android.dnsprotect.DnsPush.ROUTE -> Dns
             FAMILIE_ROUTE -> Familie("home", messageId?.takeIf { it > 0 })
             DOOR_ROUTE -> Door(doorDest ?: "home", messageId?.takeIf { it > 0 })
             com.gatecontrol.android.chat.MESSENGER_ROUTE -> Chat()

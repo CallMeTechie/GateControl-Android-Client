@@ -46,6 +46,7 @@ class DnsProtectViewModelTest {
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         every { repository.snapshot } returns snapshots
+        every { repository.problem } returns MutableStateFlow(null)
         coEvery { repository.refresh(any()) } coAnswers { ok(active) }
     }
 
@@ -61,7 +62,7 @@ class DnsProtectViewModelTest {
     private fun reported(state: String = "filtering") =
         license.updatePermissions(services = true, traffic = false, dns = false, rdp = false, vpnDns = LicenseRepository.VpnDns("gatecontrol-dns", state))
 
-    private fun vm() = DnsProtectViewModel(repository, license) { now }
+    private fun vm() = DnsProtectViewModel(repository, license, mockk(relaxed = true)) { now }.also { it.elapsed = { now } }
 
     private fun idle() = dispatcher.scheduler.advanceUntilIdle()
 
@@ -90,6 +91,87 @@ class DnsProtectViewModelTest {
         idle()
         assertEquals("fallback", vm.ui.value.coarse)
         coVerify(exactly = 2) { repository.refresh(any()) }
+    }
+
+    private fun pages(home: String? = null, recent: Boolean = true) =
+        active.copy(status = active.status.copy(pages = com.gatecontrol.android.dnsprotect.DnsPages("allow", recent = recent), home = home?.let { com.gatecontrol.android.dnsprotect.DnsHome(it) }))
+
+    @Test
+    fun `what was last blocked and the gateway are asked only while the page is open, and nothing of it stays`() = runTest {
+        reported()
+        coEvery { repository.refresh(any()) } coAnswers { ok(pages("prove")) }
+        coEvery { repository.recentPages() } returns DnsResult.Ok(listOf(com.gatecontrol.android.dnsprotect.DnsPage("a.example")))
+        val vm = vm()
+        idle()
+        vm.loadRecent()
+        idle()
+        coVerify(exactly = 0) { repository.recentPages() }
+        coVerify(exactly = 0) { repository.prove(any(), any(), any()) }
+        vm.visible(true)
+        vm.loadRecent()
+        idle()
+        coVerify(exactly = 1) { repository.prove(false, any(), any()) }
+        assertEquals(1, vm.ui.value.recent?.size)
+        vm.visible(false)
+        assertNull(vm.ui.value.recent)
+        // (somebody else signed in)
+        vm.visible(true)
+        vm.openPage(com.gatecontrol.android.dnsprotect.DnsPage("a.example"))
+        snapshots.value = null
+        idle()
+        assertNull(vm.ui.value.page)
+    }
+
+    @Test
+    fun `a typed address for a child's device - only what the server answered for exactly this device`() = runTest {
+        reported()
+        coEvery { repository.refresh(any()) } coAnswers { ok(pages()) }
+        fun answer(peer: Int?, can: String = "allow") = DnsResult.Ok(com.gatecontrol.android.dnsprotect.DnsPage("shop.example", can = can, device = peer?.let { com.gatecontrol.android.dnsprotect.DnsPageDevice(it, "x") }))
+        val vm = vm()
+        idle()
+        vm.enterPage(21, "Lea · Leas Handy")
+        for (peer in listOf(22, null)) {
+            coEvery { repository.checkPage("shop.example", 21) } returns answer(peer)
+            vm.checkPage("https://shop.example/x?y")
+            idle()
+            assertNull(vm.ui.value.page)
+            assertTrue(vm.ui.value.said!!.error)
+        }
+        coEvery { repository.checkPage("shop.example", 21) } returns answer(21)
+        vm.checkPage("https://me:geheim@shop.example:8443/x?code=1")
+        // while it is being checked the sheet stays, with the device it was asked for
+        vm.closePage()
+        assertEquals(21, vm.ui.value.entry?.peerId)
+        idle()
+        // only the host left the phone
+        coVerify(exactly = 0) { repository.checkPage(match { it != "shop.example" }, any()) }
+        assertEquals(21 to "Lea · Leas Handy", vm.ui.value.page!!.peerId to vm.ui.value.page!!.label)
+        coEvery { repository.allowPage(any(), any(), any(), any(), any()) } returns DnsResult.Ok(com.gatecontrol.android.dnsprotect.DnsPageChanged(pages(), false))
+        vm.allowPage("60", false)
+        idle()
+        coVerify(exactly = 1) { repository.allowPage("shop.example", 21, "60", false, now) }
+        assertNull(vm.ui.value.page)
+        assertFalse(vm.ui.value.fresh)
+    }
+
+    @Test
+    fun `a page that cannot be checked or is blocked for good is not offered, a dangerous one shows why`() = runTest {
+        reported()
+        coEvery { repository.refresh(any()) } coAnswers { ok(pages()) }
+        val vm = vm()
+        idle()
+        for (can in listOf("wait", "no")) {
+            vm.enterPage()
+            coEvery { repository.checkPage(any(), null) } returns DnsResult.Ok(com.gatecontrol.android.dnsprotect.DnsPage("a.example", can = can))
+            vm.checkPage("a.example")
+            idle()
+            assertNull(vm.ui.value.page)
+            assertTrue(vm.ui.value.said!!.error)
+        }
+        coEvery { repository.checkPage(any(), null) } returns DnsResult.Ok(com.gatecontrol.android.dnsprotect.DnsPage("a.example", can = "no", danger = true))
+        vm.checkPage("a.example")
+        idle()
+        assertTrue(vm.ui.value.page!!.page.danger)
     }
 
     @Test

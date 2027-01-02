@@ -412,7 +412,7 @@ class PushNotifier @Inject constructor(
             ?: com.gatecontrol.android.notizen.NotizenPush.fileButton(com.gatecontrol.android.notizen.NotizenPush.fileDestination(message), action?.id)
         // Messenger 1.17: the phone warning of a linked service opens „Verknüpfte Dienste“
         val chatDest = com.gatecontrol.android.chat.ChatBridgePush.destination(message)
-        val intent = PushOpenActivity.intent(context, message.id, action, familieDest, doorDest, vaultDest, driveDest, mailDest, notizenDest, notizenList, chatDest).setData(uri(message, slot))
+        val intent = PushOpenActivity.intent(context, message.id, action, familieDest, doorDest, vaultDest, driveDest, mailDest, notizenDest, notizenList, chatDest, dns = com.gatecontrol.android.dnsprotect.DnsPush.opens(message)).setData(uri(message, slot))
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 

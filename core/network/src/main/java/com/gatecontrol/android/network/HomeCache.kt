@@ -178,6 +178,36 @@ class PinnedHostnameVerifier(private val host: String, private val trust: Pinned
 }
 
 /**
+ * A client for one connection to the home gateway at [host]: pinned TLS ([PinnedCertTrustManager],
+ * [PinnedHostnameVerifier]), no proxy, no redirects, nothing of the app's own clients (tokens, cookies).
+ */
+internal fun pinnedClient(base: OkHttpClient, host: String, tlsSha256: String, sockets: SocketFactory, connectTimeoutMs: Long, readTimeoutMs: Long): OkHttpClient {
+    val trust = PinnedCertTrustManager(tlsSha256)
+    val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+    return base.newBuilder()
+        .sslSocketFactory(tls.socketFactory, trust)
+        .hostnameVerifier(PinnedHostnameVerifier(host, trust))
+        .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
+        .socketFactory(sockets)
+        .proxy(Proxy.NO_PROXY)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .retryOnConnectionFailure(false)
+        .cache(null)
+        .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+        .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+        // checked in the handshake already (trust manager, host name check); once more on the socket actually used,
+        // before a byte of the request leaves
+        .addNetworkInterceptor { chain ->
+            val leaf = (chain.connection()?.socket() as? SSLSocket)?.session
+                ?.let { s -> runCatching { s.peerCertificates.firstOrNull() }.getOrNull() }
+            if (leaf == null || !trust.matches(leaf)) throw SSLPeerUnverifiedException("not the pinned certificate")
+            chain.proceed(chain.request())
+        }
+        .build()
+}
+
+/**
  * Loads a [LanHint] from the home gateway into a file: pinned TLS ([PinnedCertTrustManager], [PinnedHostnameVerifier]
  * — for this one connection only), no proxy, no redirects, no credentials of the app. The bytes are checked against
  * [LanHint.sha256] (and the expected size) before the file is there; anything wrong gives [Result.Failed] and no file,
@@ -237,29 +267,7 @@ class HomeCacheFetcher(
     }
 
     private fun load(hint: LanHint, part: File, expectedSize: Long?, onProgress: (Long, Long) -> Unit, job: Job?): Result {
-        val trust = PinnedCertTrustManager(hint.tlsSha256)
-        val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
-        val client = base.newBuilder()
-            .sslSocketFactory(tls.socketFactory, trust)
-            .hostnameVerifier(PinnedHostnameVerifier(hint.host, trust))
-            .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
-            .socketFactory(socketFactoryFor(hint.host) ?: SocketFactory.getDefault())
-            .proxy(Proxy.NO_PROXY)
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .retryOnConnectionFailure(false)
-            .cache(null)
-            .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
-            .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
-            // checked in the handshake already (trust manager, host name check); once more on the socket actually used,
-            // before a byte of the request leaves
-            .addNetworkInterceptor { chain ->
-                val leaf = (chain.connection()?.socket() as? SSLSocket)?.session
-                    ?.let { s -> runCatching { s.peerCertificates.firstOrNull() }.getOrNull() }
-                if (leaf == null || !trust.matches(leaf)) throw SSLPeerUnverifiedException("not the pinned certificate")
-                chain.proceed(chain.request())
-            }
-            .build()
+        val client = pinnedClient(base, hint.host, hint.tlsSha256, socketFactoryFor(hint.host) ?: SocketFactory.getDefault(), connectTimeoutMs, readTimeoutMs)
         // the bytes as they are on the gateway (no transparent gzip): what is hashed is what is stored
         val request = Request.Builder().url(hint.url).header("Accept-Encoding", "identity").get().build()
         val call = client.newCall(request)
