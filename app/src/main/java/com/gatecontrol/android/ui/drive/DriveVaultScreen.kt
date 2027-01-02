@@ -259,6 +259,13 @@ class DriveVaultViewModel @Inject constructor(
     /** The person just confirmed: the next opening may read the device key (and moves it, [DriveVaultSession.protectDeviceKey]). */
     private var confirmed = false
 
+    private val _conflict = MutableStateFlow<Conflict?>(null)
+    private val _gone = MutableStateFlow<Gone?>(null)
+    private val _localAsk = MutableStateFlow<LocalAsk?>(null)
+    private val _move = MutableStateFlow<MovePicker?>(null)
+    /** Marks of Drive read since this page opened (else the marks the copies on this phone came from). */
+    private val marksKnown = MutableStateFlow(false)
+
     init {
         refresh()
         // folders kept here: the monthly reminder of a new export runs
@@ -317,7 +324,6 @@ class DriveVaultViewModel @Inject constructor(
     /** How the vault went (Drive 1.35): deleted here (its question says so) or elsewhere (the page says so as it closes). */
     enum class Gone { HERE, ELSEWHERE }
 
-    private val _gone = MutableStateFlow<Gone?>(null)
     /** The vault is gone: the page closes (null: still there). */
     val gone: StateFlow<Gone?> = _gone.asStateFlow()
 
@@ -408,7 +414,6 @@ class DriveVaultViewModel @Inject constructor(
     /** What the confirmation (A3) shows: the server's numbers of the move begun, the free room here. */
     data class LocalAsk(val node: DNode, val name: String, val start: DriveLoad<com.gatecontrol.android.drive.DVaultLocalStart>, val free: Long = 0)
 
-    private val _localAsk = MutableStateFlow<LocalAsk?>(null)
     val localAsk: StateFlow<LocalAsk?> = _localAsk.asStateFlow()
 
     /**
@@ -671,9 +676,6 @@ class DriveVaultViewModel @Inject constructor(
     /** "Sperren" by hand: every vault. */
     fun lockNow() = lock.lockNow()
 
-    /** Marks of Drive read since this page opened (else the marks the copies on this phone came from). */
-    private val marksKnown = MutableStateFlow(false)
-
     /** The marked nodes ("offline verfügbar"): Drive's, or without a connection those the copies here came from. */
     val offlineMarks: StateFlow<Set<Long>> = combine(marks.ids, offlineStore.copies, marksKnown) { ids, copies, known ->
         if (known) ids else ids + copies.values.filter { it.vaultId == vaultId }.flatMap { it.roots }
@@ -858,7 +860,6 @@ class DriveVaultViewModel @Inject constructor(
     /** A picked file whose (decrypted) name is taken in the folder: new version, keep both or skip. */
     data class Conflict(val name: String, val existing: DNode, val answer: CompletableDeferred<String?>)
 
-    private val _conflict = MutableStateFlow<Conflict?>(null)
     val conflict: StateFlow<Conflict?> = _conflict.asStateFlow()
 
     /** The person chose for [conflict]: `version`, `rename` or null (skip). */
@@ -1031,7 +1032,6 @@ class DriveVaultViewModel @Inject constructor(
     /** A folder of the vault while choosing: its decrypted name, its folders, whether it is the vault's own folder. */
     data class MoveFolder(val folder: DFolder, val title: String, val dirs: List<Pair<DNode, String>>, val root: Boolean)
 
-    private val _move = MutableStateFlow<MovePicker?>(null)
     val move: StateFlow<MovePicker?> = _move.asStateFlow()
 
     fun startMove(node: DNode, name: String) {

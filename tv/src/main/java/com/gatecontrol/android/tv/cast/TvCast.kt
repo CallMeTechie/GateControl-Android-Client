@@ -107,6 +107,9 @@ class TvCast @Inject constructor(
         const val RETRY_MS = 61_000L
     }
 
+    @Volatile
+    private var opened: String? = null
+
     init {
         scope.launch {
             channel.incoming.collect { m ->
@@ -181,9 +184,6 @@ class TvCast @Inject constructor(
         delay(OPEN_TIMEOUT_MS)
         if (session?.session == play.session && opened != play.session) fail(CastProtocol.ERROR_BLOCKED, play)
     }
-
-    @Volatile
-    private var opened: String? = null
 
     private suspend fun fail(error: String, play: CastMessage.Play) {
         val s = lock.withLock { session?.takeIf { it.session == play.session }?.also { session = null } } ?: return

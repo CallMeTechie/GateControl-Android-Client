@@ -350,6 +350,13 @@ class DriveFolderViewModel @Inject constructor(
         onMoved = { nodes, from, target -> workPhotos.learnMoved(nodes, from, target) },
     )
 
+    private var visible = false
+    private var lastLive = 0L
+    /** The folder's area: its label names the top folder, `via` tells whether a child is told. */
+    private val _area = MutableStateFlow<DArea?>(null)
+
+    private var liveJob: Job? = null
+
     init {
         if (folderId > 0) refresh()
         // jobs that still run on the server (the app was closed meanwhile) show their cards again
@@ -361,9 +368,6 @@ class DriveFolderViewModel @Inject constructor(
     }
 
     private var shown = false
-    private var visible = false
-    private var lastLive = 0L
-    private var liveJob: Job? = null
 
     /** On screen again (back from another tab, a page on top or the background): load quietly. */
     fun onResume() {
@@ -434,8 +438,6 @@ class DriveFolderViewModel @Inject constructor(
         refresh(quiet = true)
     }
 
-    /** The folder's area: its label names the top folder, `via` tells whether a child is told. */
-    private val _area = MutableStateFlow<DArea?>(null)
     val area: StateFlow<DArea?> = _area.asStateFlow()
 
     fun refresh(quiet: Boolean = false) {

@@ -106,6 +106,9 @@ class VaultRepository @Inject constructor(
     /** Saves of „Tags verwalten“ by entry id: a conflict changes the newer version once more instead of a copy. */
     private val retagging = HashMap<String, Retag>()
 
+    @Volatile private var askable = false
+    private val asks = java.util.concurrent.ConcurrentHashMap<String, List<Member>>()
+
     init {
         scope.launch {
             session.unlocked.collect {
@@ -1292,10 +1295,6 @@ class VaultRepository @Inject constructor(
 
     /** A member whose number was never compared here, or ([changed]) has another key than then. */
     data class Member(val userId: Int, val name: String, val safetyNumber: String, val changed: Boolean, internal val publicKey: String)
-
-    @Volatile private var askable = false
-
-    private val asks = java.util.concurrent.ConcurrentHashMap<String, List<Member>>()
 
     private fun checkOf(v: VVault): VaultCheck? = when {
         // (what lies here may be behind the server: nothing is asked before the first sync since it was opened is through)

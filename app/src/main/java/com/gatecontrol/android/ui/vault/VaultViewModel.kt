@@ -49,6 +49,9 @@ class VaultViewModel @Inject constructor(
     private val checked = MutableStateFlow(false)
     private val unreachable = MutableStateFlow(false)
 
+    private val _asked = MutableStateFlow<Asked?>(null)
+    private val _recovery = MutableStateFlow<VaultRepository.Recovery?>(null)
+
     init {
         repository.ensureLoaded()
         session.watchLifecycle()
@@ -141,7 +144,6 @@ class VaultViewModel @Inject constructor(
         viewModelScope.launch { done(repository.unlockWithRecovery(text)) }
     }
 
-    private val _recovery = MutableStateFlow<VaultRepository.Recovery?>(null)
     /** The new recovery key on the screen, not in force yet ([finishRecovery]). */
     val recovery: StateFlow<VaultRepository.Recovery?> = _recovery.asStateFlow()
 
@@ -239,7 +241,6 @@ class VaultViewModel @Inject constructor(
     /** A save that met an entry changed meanwhile: the person decides ([VaultChangedDialog], shown by [VaultLockGate]). */
     class Asked(val base: Entry, val vaultId: String, val data: EntryData, val changed: VaultRepository.Save.Changed, val done: (VaultRepository.Save) -> Unit)
 
-    private val _asked = MutableStateFlow<Asked?>(null)
     val asked: StateFlow<Asked?> = _asked.asStateFlow()
 
     /**

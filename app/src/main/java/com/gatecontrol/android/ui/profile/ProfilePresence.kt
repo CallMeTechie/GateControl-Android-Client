@@ -94,6 +94,9 @@ class ProfilePresenceViewModel @Inject constructor(
     private val _shareError = MutableStateFlow<String?>(null)
     val shareError: StateFlow<String?> = _shareError.asStateFlow()
 
+    private val _mine = MutableStateFlow<PresenceMember?>(null)
+    private val _wifi = MutableStateFlow<WifiPresence?>(null)
+
     init {
         viewModelScope.launch {
             // My consents as the server has them now (also whether it knows the place consent yet).
@@ -107,11 +110,9 @@ class ProfilePresenceViewModel @Inject constructor(
 
     // ─── WLAN-Erkennung verwenden (Familie 1.17) ──────────────────────
 
-    private val _mine = MutableStateFlow<PresenceMember?>(null)
     /** My state as the family sees it, with the source it comes from (Wi-Fi / app). */
     val mine: StateFlow<PresenceMember?> = _mine.asStateFlow()
 
-    private val _wifi = MutableStateFlow<WifiPresence?>(null)
     /** My switch and my devices in the home Wi-Fi; null or not available: nothing is shown. */
     val wifi: StateFlow<WifiPresence?> = _wifi.asStateFlow()
 

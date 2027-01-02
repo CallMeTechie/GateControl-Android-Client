@@ -160,6 +160,8 @@ class TvMediaViewModel @Inject constructor(
     @Volatile
     private var held = false
 
+    private var moreJob: Job? = null
+
     init {
         person?.let { p ->
             viewModelScope.launch {
@@ -312,8 +314,6 @@ class TvMediaViewModel @Inject constructor(
         }
         viewModelScope.launch { browse.loadResume(source, shares) }
     }
-
-    private var moreJob: Job? = null
 
     /** The remote came near the end of "Filme" ([movies]) or "Serien": Jellyfin's next page (a share has all). */
     fun more(movies: Boolean) {

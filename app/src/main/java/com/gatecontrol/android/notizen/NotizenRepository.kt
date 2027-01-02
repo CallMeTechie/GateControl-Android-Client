@@ -99,6 +99,10 @@ class NotizenRepository @Inject constructor(
     internal val setup get() = cache.setupRepository
     @Volatile private var sending: String? = null
 
+    private val _unsaved = MutableStateFlow<Map<Long, Unsaved>>(emptyMap())
+    /** Waiting events sent meanwhile: the outbox's id → the server's event number (for „Rückgängig“ only). */
+    private val sentEvents = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+
     init {
         scope.launch { ensureLoaded() }
     }
@@ -569,9 +573,6 @@ class NotizenRepository @Inject constructor(
     /** „Termin angelegt – Rückgängig“: the event just made in the quick entry (shown on the page it goes back to). */
     val eventUndo: StateFlow<NotizenEvents.Undo?> = _eventUndo.asStateFlow()
 
-    /** Waiting events sent meanwhile: the outbox's id → the server's event number (for „Rückgängig“ only). */
-    private val sentEvents = java.util.concurrent.ConcurrentHashMap<Long, Long>()
-
     fun offerEventUndo(u: NotizenEvents.Undo?) { _eventUndo.value = u }
 
     fun consumeEventUndo() { _eventUndo.value = null }
@@ -859,7 +860,6 @@ class NotizenRepository @Inject constructor(
     /** What was typed into the task [id] when its page closed, and the server did not take. */
     data class Unsaved(val id: Long, val title: String, val note: String?, val newTitle: String?)
 
-    private val _unsaved = MutableStateFlow<Map<Long, Unsaved>>(emptyMap())
     val unsaved: StateFlow<Map<Long, Unsaved>> = _unsaved.asStateFlow()
 
     /** The person hears of it, and finds it on the task's page, at once when that is open again ([unsaved]; until the app ends or somebody else signs in). */
