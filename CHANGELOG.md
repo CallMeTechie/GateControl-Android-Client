@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.185.4] - 2027-01-02
+
+### Fixes
+- Text, der während des Speicherns getippt wurde, geht nicht mehr verloren, und ein gesperrter Tresor bleibt zu (#370)
+
+---
+
 ## [1.185.3] - 2027-01-02
 
 ### Fixes
