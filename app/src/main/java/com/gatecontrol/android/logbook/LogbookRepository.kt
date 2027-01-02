@@ -89,11 +89,19 @@ class LogbookRepository @Inject constructor(
     /** Saves [change] of [tripId]; the saved trip replaces the old one in every loaded month. */
     suspend fun updateTrip(tripId: Long, change: LogbookTripChange): LogbookResult<LogbookTrip> = signedIn { signIn ->
         val r = api.updateTrip(tripId, change)
+        if (change.note != null) setupRepository.keep(signIn) { _unsaved.update { if (r is LogbookResult.Ok) it - tripId else it + (tripId to change.note) } }
         if (r is LogbookResult.Ok) setupRepository.keep(signIn) {
             _months.update { all -> all.mapValues { (_, m) -> LogbookLogic.withTrip(m, r.value) } }
         }
         r
     }
+
+    private val _unsaved = MutableStateFlow<Map<Long, String>>(emptyMap())
+
+    /** Notes the server did not take, by trip: shown and tried again when the trip is opened (until the app ends, or another sign-in). */
+    val unsaved: StateFlow<Map<Long, String>> = _unsaved.asStateFlow()
+
+    fun dropUnsaved(tripId: Long) = _unsaved.update { it - tripId }
 
     /** For what was typed when its page closes: goes out on its own, only under the sign-in [signIn] it was typed under. */
     fun updateTripLater(signIn: SignIn, tripId: Long, change: LogbookTripChange) {
@@ -112,6 +120,7 @@ class LogbookRepository @Inject constructor(
 
     fun clear() {
         _months.value = emptyMap()
+        _unsaved.value = emptyMap()
         _listFilter.value = null
         lastVehicleId = null
     }

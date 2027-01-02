@@ -84,6 +84,7 @@ fun LogbookTripScreen(
     viewModel: LogbookTripViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val unsaved by viewModel.unsaved.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var expanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(tripId, vehicleId, month) { viewModel.show(tripId, vehicleId, month) }
@@ -116,6 +117,7 @@ fun LogbookTripScreen(
                         trip = trip,
                         canEdit = ui.canEdit,
                         onPurpose = viewModel::setPurpose,
+                        unsavedNote = unsaved[trip.id],
                         onTyping = viewModel::typingNote,
                         onNote = viewModel::saveNote,
                         onPlaces = viewModel::savePlaces,
@@ -210,6 +212,7 @@ private fun Details(
     trip: LogbookTrip,
     canEdit: Boolean,
     onPurpose: (String?) -> Unit,
+    unsavedNote: String?,
     onTyping: (String) -> Unit,
     onNote: (String) -> Unit,
     onPlaces: (String, String) -> Unit,
@@ -245,7 +248,7 @@ private fun Details(
                 }
             }
         }
-        NoteField(trip, canEdit, onTyping, onNote)
+        NoteField(trip, canEdit, unsavedNote, onTyping, onNote)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InfoBox(stringResource(R.string.logbook_driver), trip.driver?.name ?: "–", Modifier.weight(1f))
             InfoBox(stringResource(R.string.logbook_duration), LogbookLogic.durationMinutes(trip)?.let { durationText(it) } ?: "–", Modifier.weight(1f))
@@ -351,16 +354,19 @@ private fun PurposeChoice(purpose: String?, selected: Boolean, enabled: Boolean,
 
 /** "Anlass / Geschäftspartner": saved when the field is left or on "fertig". */
 @Composable
-private fun NoteField(trip: LogbookTrip, canEdit: Boolean, onTyping: (String) -> Unit, onSave: (String) -> Unit) {
+private fun NoteField(trip: LogbookTrip, canEdit: Boolean, unsaved: String?, onTyping: (String) -> Unit, onSave: (String) -> Unit) {
     val focus = LocalFocusManager.current
-    var text by rememberSaveable(trip.id, trip.note) { mutableStateOf(trip.note ?: "") }
+    var text by rememberSaveable(trip.id, trip.note) { mutableStateOf(unsaved ?: trip.note ?: "") }
     var focused by remember { mutableStateOf(false) }
+    // refused only now, when the trip is open again already
+    LaunchedEffect(unsaved) { if (unsaved != null && !focused && text == (trip.note ?: "")) text = unsaved }
     GcTextField(
         value = text,
         onValueChange = { text = it.take(200); onTyping(text) },
         label = stringResource(R.string.logbook_note),
         placeholder = stringResource(R.string.logbook_note_hint),
         readOnly = !canEdit,
+        error = if (unsaved != null && text.trim() == unsaved) stringResource(R.string.logbook_note_unsaved) else null,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         modifier = Modifier.onFocusChanged { state ->

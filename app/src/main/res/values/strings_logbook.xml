@@ -69,6 +69,7 @@
     <string name="logbook_arrive">Arrival %1$s</string>
     <string name="logbook_purpose">Purpose</string>
     <string name="logbook_note">Reason / business partner</string>
+    <string name="logbook_note_unsaved">Not saved yet. The app tries again the next time this trip is opened.</string>
     <string name="logbook_note_hint">e.g. customer, appointment</string>
     <string name="logbook_driver">Driver</string>
     <string name="logbook_duration">Duration</string>

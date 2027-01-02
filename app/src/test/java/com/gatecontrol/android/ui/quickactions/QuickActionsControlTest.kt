@@ -2,13 +2,19 @@ package com.gatecontrol.android.ui.quickactions
 
 import androidx.lifecycle.ViewModelStore
 import com.gatecontrol.android.account.TestSignIn
+import com.gatecontrol.android.data.SettingsRepository
 import com.gatecontrol.android.data.signIn
+import com.gatecontrol.android.network.ApiClient
+import com.gatecontrol.android.network.ApiClientProvider
+import com.gatecontrol.android.network.QuickActionRunResponse
 import com.gatecontrol.android.quickactions.QuickActionItem
 import com.gatecontrol.android.quickactions.QuickActionRepository
 import com.gatecontrol.android.quickactions.QuickActionResult
+import com.gatecontrol.android.quickactions.QuickActionSurfacesHook
 import com.gatecontrol.android.familie.rules.RuleOpenStore
 import com.gatecontrol.android.familie.FamilieRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -22,6 +28,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import retrofit2.Response
 
 /** A control of a widget: one request after a pause, the last value wins, also when the page closes during the pause. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -79,5 +86,26 @@ class QuickActionsControlTest {
         pause()
         assertEquals(listOf<Any>(20, 21), arrived)
         store.clear()
+    }
+
+    @Test
+    fun `signed in as somebody else during the pause - it does not go to the other server`() {
+        for (other in listOf(false, true)) {
+            app.first()
+            val api = mockk<ApiClient> { coEvery { runQuickAction(any(), any(), any(), any()) } returns Response.success(QuickActionRunResponse(ok = true)) }
+            val provider = mockk<ApiClientProvider> { every { getClient(any()) } returns api }
+            val settings = mockk<SettingsRepository>(relaxed = true) {
+                every { getQuickActionPins() } returns MutableStateFlow<String?>(null)
+                every { getStartWidgets() } returns MutableStateFlow<String?>(null)
+                every { getLocale() } returns MutableStateFlow("de")
+            }
+            val vm = QuickActionsViewModel(QuickActionRepository(app.setup, provider, settings, QuickActionSurfacesHook.NONE), mockk(relaxed = true), reminders, familie)
+            store.put("vm", vm)
+            vm.control(item, "soll", 21)
+            if (other) app.other()
+            pause()
+            coVerify(exactly = if (other) 0 else 1) { api.runQuickAction(any(), any(), any(), any()) }
+            store.clear()
+        }
     }
 }

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -285,7 +286,14 @@ class LogbookTripViewModel @Inject constructor(
         loader.state.update { it.copy(vehicleId = vehicleId ?: repository.lastVehicleId, month = month) }
         val known = repository.months.value.values.any { m -> m.trips.any { it.id == id } }
         if (!known) loader.load(spinner = true)
+        viewModelScope.launch {
+            ui.first { it.trip?.id == id && it.canEdit }
+            unsaved.value[id]?.let { if (tripId.value == id) save(LogbookTripChange(note = it)) }
+        }
     }
+
+    /** By trip: the note the server did not take the last time. It is sent again when the trip is opened. */
+    val unsaved: StateFlow<Map<Long, String>> = repository.unsaved
 
     fun retry() = loader.load(spinner = true)
 
@@ -304,6 +312,7 @@ class LogbookTripViewModel @Inject constructor(
         val (trip, note, signIn) = typed ?: return
         typed = null
         if (note.trim() != (trip.note ?: "")) repository.updateTripLater(signIn, trip.id, LogbookTripChange(note = note.trim()))
+        else repository.dropUnsaved(trip.id)
     }
 
     override fun onCleared() = saveTyped()
@@ -312,7 +321,7 @@ class LogbookTripViewModel @Inject constructor(
     fun saveNote(note: String) {
         typed = null
         val trip = ui.value.trip ?: return
-        if (note.trim() == (trip.note ?: "")) return
+        if (note.trim() == (trip.note ?: "")) return repository.dropUnsaved(trip.id)
         save(LogbookTripChange(note = note.trim()))
     }
 

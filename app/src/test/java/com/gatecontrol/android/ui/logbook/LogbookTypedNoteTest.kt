@@ -2,10 +2,12 @@ package com.gatecontrol.android.ui.logbook
 
 import androidx.lifecycle.ViewModelStore
 import com.gatecontrol.android.account.TestSignIn
+import com.gatecontrol.android.data.signIn
 import com.gatecontrol.android.logbook.LogbookApi
 import com.gatecontrol.android.logbook.LogbookJson
 import com.gatecontrol.android.logbook.LogbookRepository
 import com.gatecontrol.android.logbook.LogbookResult
+import com.gatecontrol.android.logbook.LogbookTrip
 import com.gatecontrol.android.logbook.LogbookTripChange
 import com.google.gson.JsonParser
 import io.mockk.coEvery
@@ -37,6 +39,7 @@ class LogbookTypedNoteTest {
     )!!
     private val sent = CopyOnWriteArrayList<Pair<Long, String?>>()
     private var wait = CompletableDeferred(Unit)
+    private var answer: LogbookResult<LogbookTrip> = LogbookResult.Ok(month.trips.first().copy(note = "Weber GmbH"))
     private val repo = LogbookRepository(app.setup, api)
     private val store = ViewModelStore()
 
@@ -45,7 +48,7 @@ class LogbookTypedNoteTest {
         coEvery { api.updateTrip(any(), any()) } coAnswers {
             wait.await()
             sent += firstArg<Long>() to secondArg<LogbookTripChange>().note
-            LogbookResult.Offline
+            answer
         }
         repo.load(3, "2026-10")
         LogbookTripViewModel(repo).also { store.put("vm", it); it.show(41, 3, "2026-10") }
@@ -82,7 +85,7 @@ class LogbookTypedNoteTest {
         store.clear()
         wait.complete(Unit)
         assertEquals(listOf<Pair<Long, String?>>(41L to "Weber GmbH"), arrived(1))
-        open().typingNote("Alt")
+        open().typingNote("Alt ")
         store.clear()
         assertEquals(1, arrived(1).size)
     }
@@ -93,5 +96,34 @@ class LogbookTypedNoteTest {
         app.other()
         store.clear()
         assertEquals(0, arrived(0).size)
+    }
+
+    @Test
+    fun `not taken when the page closed - it is kept, and tried again when the trip is opened`() {
+        answer = LogbookResult.Offline
+        open().typingNote("Weber GmbH")
+        store.clear()
+        arrived(1)
+        assertEquals(mapOf(41L to "Weber GmbH"), repo.unsaved.value)
+        // another trip does not send it
+        open().show(42, 3, "2026-10")
+        val before = arrived(2).size
+        store.clear()
+        answer = LogbookResult.Ok(month.trips.first().copy(note = "Weber GmbH"))
+        open()
+        assertEquals(41L to "Weber GmbH", arrived(before + 1).last())
+        assertEquals(emptyMap<Long, String>(), repo.unsaved.value)
+        store.clear()
+    }
+
+    @Test
+    fun `not taken, and somebody else signs in - nothing of it stays`() = runBlocking {
+        answer = LogbookResult.Offline
+        open().typingNote("Weber GmbH")
+        store.clear()
+        arrived(1)
+        app.other()
+        repo.dropFormer(app.setup.signIn().owner)
+        assertEquals(emptyMap<Long, String>(), repo.unsaved.value)
     }
 }
